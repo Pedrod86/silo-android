@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Inbox
@@ -214,6 +215,14 @@ fun ProfileMenu(
             onClick = {
                 onDismissRequest()
                 org.siloserver.silo.common.plugins.MultiViewActivity.start(context)
+            },
+        )
+        SiloMenuItem(
+            label = "YouTube",
+            icon = Icons.Rounded.SmartDisplay,
+            onClick = {
+                onDismissRequest()
+                org.siloserver.silo.common.plus.YouTubeActivity.start(context)
             },
         )
         SiloMenuItem(

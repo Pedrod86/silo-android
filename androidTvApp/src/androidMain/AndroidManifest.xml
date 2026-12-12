@@ -213,6 +213,20 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
+        <!-- Silo+ YouTube: play YouTube live streams, videos and playlists. -->
+        <activity
+            android:name="org.siloserver.silo.common.plus.YouTubeActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
+            android:label="YouTube"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity
+            android:name="org.siloserver.silo.common.plus.YouTubePlayerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
+            android:label="YouTube"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
         <!-- Silo+ Speed test: ping, jitter and download speed to the Silo server. -->
         <activity
             android:name="org.siloserver.silo.common.plus.SpeedTestActivity"

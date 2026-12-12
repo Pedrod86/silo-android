@@ -2,6 +2,7 @@ package org.siloserver.silo.tv.ui.shell
 
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.filled.Apps
@@ -2315,6 +2316,15 @@ private fun TvProfileDropdown(
             onClick = {
                 onDismiss()
                 org.siloserver.silo.common.plugins.MultiViewActivity.start(appsContext)
+            },
+        )
+        // Silo+: play YouTube live streams, videos and playlists.
+        ProfileDropdownRow(
+            label = "YouTube",
+            icon = Icons.Filled.SmartDisplay,
+            onClick = {
+                onDismiss()
+                org.siloserver.silo.common.plus.YouTubeActivity.start(appsContext)
             },
         )
         // Silo+: test the connection to the Silo server.
