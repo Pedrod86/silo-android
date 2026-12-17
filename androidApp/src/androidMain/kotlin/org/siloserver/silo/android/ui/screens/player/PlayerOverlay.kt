@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -38,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import org.siloserver.silo.common.ui.LanguageNames
+import org.siloserver.silo.common.player.FormatSplash
 import org.siloserver.silo.common.player.allowsAudioDelay
 import org.siloserver.silo.common.player.formatBadges
 import org.siloserver.silo.common.player.video.markerSkipTarget
@@ -114,6 +117,8 @@ fun PlayerOverlay(
     alwaysShowControls: Boolean = false,
     tabletopMode: Boolean = false,
     tabletopPaneHeight: Dp? = null,
+    // The last title whose formats (Dolby Vision, Dolby Atmos) were announced.
+    formatsShownFor: MutableState<String?> = remember { mutableStateOf(null) },
     onNextUpVideoBoundsChanged: (Rect) -> Unit,
     brightnessFraction: Float,
     onSetBrightness: (Float) -> Unit,
@@ -525,6 +530,24 @@ fun PlayerOverlay(
                 ?.let { it.fileName ?: it.filePath?.substringAfterLast('/') }
                 ?.takeIf { state.selectedAudioIndex == 0 },
         )
+
+        // "Dolby VISION | Dolby ATMOS" for a few seconds as a title starts
+        // (top-right, below the top bar while the controls show).
+        if (!state.showUpNext) {
+            val splashTop by animateDpAsState(if (controlsShown) 76.dp else 16.dp, label = "formatSplashTop")
+            FormatSplash(
+                title = state.contentId,
+                ready = !state.awaitingFirstFrame,
+                labels = formatBadges,
+                large = false,
+                shownFor = formatsShownFor,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = splashTop, end = 16.dp)
+                    .zIndex(2f),
+            )
+        }
 
         // Transport controls (shown/hidden with animation)
         AnimatedVisibility(

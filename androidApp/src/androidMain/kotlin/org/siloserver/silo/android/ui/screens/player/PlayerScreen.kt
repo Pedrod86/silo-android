@@ -632,6 +632,7 @@ fun PlayerScreen(
     // Back in a party opens the party panel over the retained player; the
     // panel's own actions decide whether the player goes away.
     var partyPanelVisible by rememberSaveable { mutableStateOf(false) }
+    val formatsShownFor = rememberSaveable { mutableStateOf<String?>(null) }
     BackHandler(enabled = inRoom && !partyPanelVisible) { partyPanelVisible = true }
 
     // Denied, reconnecting, and undelivered inputs each show, repeats included.
@@ -2196,6 +2197,7 @@ fun PlayerScreen(
                             orientationLockSupported && activeTabletopPaneLayout == null,
                         alwaysShowControls = activeTabletopPaneLayout != null,
                         tabletopMode = activeTabletopPaneLayout != null,
+                        formatsShownFor = formatsShownFor,
                         onNextUpVideoBoundsChanged = { nextUpVideoBounds = it },
                         tabletopPaneHeight = activeTabletopPaneLayout?.let { layout ->
                             with(density) { layout.controlsHeightPx.toDp() }

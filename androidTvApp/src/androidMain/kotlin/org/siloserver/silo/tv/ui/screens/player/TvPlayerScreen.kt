@@ -87,6 +87,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import org.siloserver.silo.common.player.FormatSplash
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
@@ -430,6 +432,7 @@ fun TvPlayerScreen(
     val subtitlesMatchDevice by brightnessState.matchesDevice.collectAsState()
     val playbackSpeed by viewModel.playbackSpeed.collectAsState()
     val sleepTimerState by viewModel.sleepTimerState.collectAsState()
+    val formatsShownFor = rememberSaveable { mutableStateOf<String?>(null) }
     val introSkipMode by viewModel.introSkipMode.collectAsState()
     val autoPlayNextEnabled by viewModel.autoPlayNextEnabled.collectAsState()
     val audioDelayMs by viewModel.audioDelayMs.collectAsState()
@@ -2625,6 +2628,22 @@ fun TvPlayerScreen(
                             },
                         )
                     }
+                }
+
+                // "Dolby VISION | Dolby ATMOS" for a few seconds as a title
+                // starts, below the party and sleep timer chips if one is up.
+                if (!isInPictureInPictureMode && !state.hudOpen && !state.showNextUp) {
+                    val chipAbove = watchParty != null || sleepTimerState is SleepTimerState.Active
+                    FormatSplash(
+                        title = state.contentId,
+                        ready = !state.awaitingFirstFrame,
+                        labels = tvFormatBadges(state),
+                        large = true,
+                        shownFor = formatsShownFor,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = if (chipAbove) 112.dp else 36.dp, end = 40.dp),
+                    )
                 }
 
                 // The first load shows only the spinner; the controls arrive

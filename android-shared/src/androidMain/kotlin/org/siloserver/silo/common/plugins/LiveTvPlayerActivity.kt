@@ -76,6 +76,7 @@ import org.json.JSONObject
 import org.siloserver.silo.common.emby.PlaybackExtrasApi
 import org.siloserver.silo.common.player.AudioFormatHint
 import org.siloserver.silo.common.player.DecodedVideoDynamicRange
+import org.siloserver.silo.common.player.FormatSplashView
 import org.siloserver.silo.common.player.HdrDisplayController
 import org.siloserver.silo.common.player.PlaybackFormatBadges
 import org.siloserver.silo.common.player.RefreshRateMatcher
@@ -187,6 +188,9 @@ class LiveTvPlayerActivity : Activity() {
     private lateinit var infoTitle: TextView
     private lateinit var infoSub: TextView
     private lateinit var infoFormats: LinearLayout
+    private lateinit var formatSplash: FormatSplashView
+    /** Counts the titles played, so each announces its formats once. */
+    private var playCount = 0
     private var shownFormats: List<String> = emptyList()
     /** What the media server says about the file's audio tracks and HDR10+. */
     private var serverExtras: PlaybackExtrasApi.Extras? = null
@@ -536,6 +540,7 @@ class LiveTvPlayerActivity : Activity() {
             controls.visibility = View.GONE
             info.visibility = View.GONE
             statsView.visibility = View.GONE
+            formatSplash.dismiss()
             tickerScroll.visibility = View.GONE
             clockView.visibility = View.GONE
             playerView.useController = false
@@ -685,6 +690,14 @@ class LiveTvPlayerActivity : Activity() {
         }
         info.addView(infoFormats)
         root.addView(info, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+
+        // "Dolby VISION | Dolby ATMOS" for a few seconds as a title starts (top-right).
+        formatSplash = FormatSplashView(this, large = isTv)
+        root.addView(formatSplash, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+            // Below the clock when that has the corner.
+            topMargin = dp(if (isTv) 36 else 16) + if (clockPos == "tr") dp(if (isTv) 60 else 44) else 0
+            rightMargin = dp(if (isTv) 40 else 16)
+        })
 
         // Stream info (top-right).
         statsView = label(if (isTv) 14f else 12f).apply {
@@ -1148,6 +1161,7 @@ class LiveTvPlayerActivity : Activity() {
         hideControls()
         info.visibility = View.GONE
         statsView.visibility = View.GONE
+        formatSplash.dismiss()
         val w = contentWidth()
         val h = contentHeight()
         val gap = dp(if (isTv) 32 else 12)
@@ -1937,6 +1951,7 @@ class LiveTvPlayerActivity : Activity() {
 
     private fun toggleStats() {
         statsView.visibility = if (statsView.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        formatSplash.dismiss()
         updateStats()
     }
 
@@ -1975,16 +1990,18 @@ class LiveTvPlayerActivity : Activity() {
         val v = p.videoFormat
         // The decoder's own input format: player.audioFormat can trail it at a track change.
         val a = lastAudioFormat?.takeIf { p.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) }
-        showFormats(
-            PlaybackFormatBadges.labels(
-                width = v?.width,
-                height = v?.height,
-                range = playingRange(v),
-                audioFormat = a?.sampleMimeType ?: a?.codecs,
-                audioChannels = a?.channelCount,
-                hint = audioHint(p, a),
-            ),
+        val labels = PlaybackFormatBadges.labels(
+            width = v?.width,
+            height = v?.height,
+            range = playingRange(v),
+            audioFormat = a?.sampleMimeType ?: a?.codecs,
+            audioChannels = a?.channelCount,
+            hint = audioHint(p, a),
         )
+        showFormats(labels)
+        if (p.playbackState == Player.STATE_READY && !isInPip() && guide.visibility != View.VISIBLE && statsView.visibility != View.VISIBLE) {
+            formatSplash.offer("$playCount", labels)
+        }
     }
 
     private fun playingRange(v: Format?): DecodedVideoDynamicRange {
@@ -2262,6 +2279,8 @@ class LiveTvPlayerActivity : Activity() {
         serverExtras = null
         lastAudioFormat = null
         showFormats(emptyList())
+        formatSplash.dismiss()
+        playCount++
         flashInfo()
         showStatus(if (e.type == "live") "Tuning…" else "Loading…")
         playerView.useController = false
@@ -2418,6 +2437,7 @@ class LiveTvPlayerActivity : Activity() {
                     Player.STATE_BUFFERING -> if (status.visibility != View.VISIBLE) showStatus("Buffering…")
                     Player.STATE_READY -> {
                         retries = 0
+                        updateFormats()
                         // Network shares keep resume points here and need the length to know when it's watched.
                         embyPlaying?.let { if (it.optString("kind") == org.siloserver.silo.common.plus.shares.ShareResume.KIND && p.duration > 0) it.put("duration", p.duration) }
                         showStatus("")
