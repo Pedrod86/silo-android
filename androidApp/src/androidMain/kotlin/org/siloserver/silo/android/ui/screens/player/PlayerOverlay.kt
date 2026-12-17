@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import org.siloserver.silo.common.ui.LanguageNames
 import org.siloserver.silo.common.player.allowsAudioDelay
+import org.siloserver.silo.common.player.formatBadges
 import org.siloserver.silo.common.player.video.markerSkipTarget
 import org.siloserver.silo.common.player.video.ManualMarkerKind
 import androidx.compose.ui.res.pluralStringResource
@@ -517,6 +518,14 @@ fun PlayerOverlay(
         // controls, so the skip pills sit above it rather than over it.
         var tabletopPillClearance by remember { mutableStateOf<Dp?>(null) }
 
+        val formatBadges = state.stats.formatBadges(
+            plan = state.playbackPlan,
+            audioTrack = state.audioTracks.getOrNull(state.selectedAudioIndex),
+            fileName = state.versions.getOrNull(state.selectedVersionIndex)
+                ?.let { it.fileName ?: it.filePath?.substringAfterLast('/') }
+                ?.takeIf { state.selectedAudioIndex == 0 },
+        )
+
         // Transport controls (shown/hidden with animation)
         AnimatedVisibility(
             visible = controlsShown,
@@ -530,6 +539,7 @@ fun PlayerOverlay(
                 title = state.title,
                 subtitle = state.displaySubtitle(),
                 eyebrow = playerEyebrow(state),
+                formatBadges = remember(formatBadges) { formatBadges },
                 tracksValue = playerTracksValue(state),
                 chapterValue = chapterTitleAt(state.chapters, shownPosition),
                 qualityValue = playbackQualityValueLabel(qualityOptions, activeQualityId, state.qualityPreference).text(),

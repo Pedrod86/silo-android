@@ -229,6 +229,8 @@ internal fun TvPlayerHud(
     subtitlePresentation: TvSubtitleHudPresentation,
     stats: PlayerStatsSnapshot,
     playbackPlan: PlaybackExecutionPlan? = null,
+    /** What is playing: "4K", "Dolby Vision", "Dolby Atmos". */
+    formatBadges: List<String> = emptyList(),
     desiredAudioOrdinal: Int? = null,
     desiredAudioConfirmed: Boolean = false,
     videoFillMode: VideoFillMode,
@@ -580,6 +582,7 @@ internal fun TvPlayerHud(
                         airDate = airDate,
                         stats = stats,
                         playbackPlan = playbackPlan,
+                        formatBadges = formatBadges,
                         subtitleLabel = subtitlePresentation.rows
                             .firstOrNull { row -> row.checked }
                             ?.let { row -> tvSubtitleRowParts(row.label).title }
@@ -893,6 +896,7 @@ private fun HudInfoPane(
     airDate: String? = null,
     stats: PlayerStatsSnapshot,
     playbackPlan: PlaybackExecutionPlan?,
+    formatBadges: List<String>,
     subtitleLabel: String,
     chapters: List<VersionChapter>,
 ) {
@@ -927,10 +931,6 @@ private fun HudInfoPane(
         add(subtitlesLabel to subtitleLabel)
         currentChapter?.let { add(chapterLabel to it) }
     }
-    val badges = buildList {
-        playbackPlan.validatedHdrBadge()?.let { add(it) }
-        stats.resolution?.let { add(it) }
-    }
 
     HudColumns(
         left = {
@@ -951,12 +951,12 @@ private fun HudInfoPane(
                 if (durationSec > 0) {
                     Text(text = formatTime(durationSec), style = TvPlayerType.Figures)
                 }
-                if (badges.isNotEmpty()) {
+                if (formatBadges.isNotEmpty()) {
                     Row(
                         modifier = Modifier.padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        badges.forEach { badge -> HudChip(badge) }
+                        formatBadges.forEach { badge -> TvFormatBadge(badge) }
                     }
                 }
             }
@@ -984,17 +984,6 @@ private fun videoCodecShortName(codecOrMime: String?): String? {
         id.startsWith("mp4v") || id == "mpeg4" -> "MPEG-4"
         id == "mpeg2" || id == "mpeg2video" -> "MPEG-2"
         else -> id.substringBefore('.').uppercase(java.util.Locale.US).take(12)
-    }
-}
-
-private fun PlaybackExecutionPlan?.validatedHdrBadge(): String? {
-    val claims = this?.claims?.video ?: return null
-    return when {
-        claims.dolbyVision -> "Dolby Vision"
-        claims.hdr10Plus -> "HDR10+"
-        claims.hdr10 -> "HDR10"
-        claims.hlg -> "HLG"
-        else -> null
     }
 }
 

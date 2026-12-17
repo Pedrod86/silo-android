@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 import org.siloserver.silo.common.emby.EmbyClient.Account
+import org.siloserver.silo.common.player.AudioFormatHint
 import java.util.Locale
 
 /**
@@ -34,6 +35,10 @@ object PlaybackExtrasApi {
         val segments: List<Segment> = emptyList(),
         val chapters: List<Chapter> = emptyList(),
         val subs: List<ExternalSub> = emptyList(),
+        /** What the server knows of each audio track in the file, in file order. */
+        val audio: List<AudioFormatHint> = emptyList(),
+        /** The server says the picture carries HDR10+ metadata, which the player can't see. */
+        val hdr10Plus: Boolean = false,
     )
 
     /** One subtitle the server's providers found. */
@@ -115,8 +120,23 @@ object PlaybackExtrasApi {
         val version = item.optJSONArray("MediaSources").objects().firstOrNull { it.optString("Id") == source }
             ?: item.optJSONArray("MediaSources").objects().firstOrNull()
         val subs = version?.let { embySubs(a, id, it) }.orEmpty()
-        return Extras(segments.sortedBy { it.startMs }, chapters, subs)
+        val streams = version?.optJSONArray("MediaStreams").objects()
+        val audio = streams.filter { it.optString("Type") == "Audio" && !it.optBoolean("IsExternal") }.map { s ->
+            formatHint(s, "Codec", "Profile", "AudioSpatialFormat", "DisplayTitle", "Title")
+        }
+        // Emby: ExtendedVideoType / ExtendedVideoSubType; Jellyfin: VideoRangeType ("HDR10Plus", "DOVIWithHDR10Plus").
+        val hdr10Plus = streams.firstOrNull { it.optString("Type") == "Video" }
+            ?.let { v -> listOf("ExtendedVideoType", "ExtendedVideoSubType", "VideoRangeType", "VideoRange").any { isHdr10Plus(v.optString(it)) } } == true
+        return Extras(segments.sortedBy { it.startMs }, chapters, subs, audio, hdr10Plus)
     }
+
+    private fun formatHint(stream: JSONObject, codecKey: String, vararg keys: String) = AudioFormatHint(
+        codec = stream.optString(codecKey).ifBlank { null },
+        description = keys.map { stream.optString(it) }.filter { it.isNotBlank() && it != "null" }.joinToString(" "),
+    )
+
+    private fun isHdr10Plus(s: String): Boolean =
+        s.replace(" ", "").let { it.contains("HDR10+", ignoreCase = true) || it.contains("HDR10Plus", ignoreCase = true) }
 
     private fun segmentKind(type: Any?): SegmentKind? = when (type) {
         "Intro", 5 -> SegmentKind.INTRO
@@ -178,7 +198,18 @@ object PlaybackExtrasApi {
         val chapters = m.optJSONArray("Chapter").objects().mapIndexed { i, ch ->
             Chapter(ch.optString("tag").ifBlank { "Chapter ${i + 1}" }, ch.optLong("startTimeOffset"))
         }
-        return Extras(segments, chapters, plexSubs(a, m))
+        val streams = plexStreams(m)
+        // Streams of every version are listed; only a single version can be matched to what plays.
+        val single = m.optJSONArray("Media").objects().singleOrNull()?.optJSONArray("Part").objects().size == 1
+        val audio = if (single) {
+            streams.filter { it.optInt("streamType") == 2 }
+                .map { formatHint(it, "codec", "profile", "extendedDisplayTitle", "displayTitle", "title") }
+        } else {
+            emptyList()
+        }
+        val hdr10Plus = single && streams.firstOrNull { it.optInt("streamType") == 1 }
+            ?.let { v -> listOf("displayTitle", "extendedDisplayTitle", "title").any { isHdr10Plus(v.optString(it)) } } == true
+        return Extras(segments, chapters, plexSubs(a, m), audio, hdr10Plus)
     }
 
     private fun plexStreams(m: JSONObject): List<JSONObject> =

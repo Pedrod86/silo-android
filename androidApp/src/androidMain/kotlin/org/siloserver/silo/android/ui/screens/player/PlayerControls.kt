@@ -143,6 +143,8 @@ fun PlayerControls(
     skipForwardSeconds: Int = PlayerViewModel.LEGACY_VIDEO_SEEK_INTERVALS.forwardSeconds,
     // "MOVIE · 2026" or "SEVERANCE · S2:E4" above the title.
     eyebrow: String = subtitle,
+    // What is playing: "4K", "Dolby Vision", "Dolby Atmos".
+    formatBadges: List<String> = emptyList(),
     // Current values shown on the action pills.
     tracksValue: String? = null,
     chapterValue: String? = null,
@@ -257,6 +259,7 @@ fun PlayerControls(
             PlayerTopBar(
                 eyebrow = eyebrow,
                 title = title,
+                formatBadges = formatBadges,
                 isOrientationLocked = isOrientationLocked,
                 orientationLockSupported = orientationLockSupported,
                 pictureInPictureAvailable = pictureInPictureAvailable,
@@ -395,6 +398,7 @@ private fun Modifier.playerScrim(boost: Float): Modifier = drawBehind {
 private fun PlayerTopBar(
     eyebrow: String,
     title: String,
+    formatBadges: List<String>,
     isOrientationLocked: Boolean,
     orientationLockSupported: Boolean,
     pictureInPictureAvailable: Boolean,
@@ -404,57 +408,68 @@ private fun PlayerTopBar(
     castSlot: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        PlayerIconDisc(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = stringResource(CommonR.string.common_back),
-            onClick = onBack,
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 8.dp),
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (eyebrow.isNotBlank()) {
+            PlayerIconDisc(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(CommonR.string.common_back),
+                onClick = onBack,
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 8.dp),
+            ) {
+                if (eyebrow.isNotBlank()) {
+                    Text(
+                        text = eyebrow.uppercase(),
+                        style = PlayerType.Eyebrow,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
-                    text = eyebrow.uppercase(),
-                    style = PlayerType.Eyebrow,
+                    text = title,
+                    style = PlayerType.HudTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp),
                 )
             }
-            Text(
-                text = title,
-                style = PlayerType.HudTitle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 1.dp),
-            )
+            if (pictureInPictureAvailable) {
+                PlayerIconDisc(
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    contentDescription = stringResource(CommonR.string.player_controls_pictureInPicture),
+                    onClick = onEnterPictureInPicture,
+                )
+            }
+            castSlot(Modifier.playerDiscSurface())
+            if (orientationLockSupported) {
+                PlayerIconDisc(
+                    icon = if (isOrientationLocked) Icons.Rounded.ScreenLockRotation else Icons.Rounded.ScreenRotation,
+                    contentDescription = stringResource(
+                        if (isOrientationLocked) {
+                            CommonR.string.player_controls_landscapeLocked
+                        } else {
+                            CommonR.string.player_orientation_rotateFreely
+                        },
+                    ),
+                    onClick = onToggleOrientationLock,
+                )
+            }
         }
-        if (pictureInPictureAvailable) {
-            PlayerIconDisc(
-                icon = Icons.Rounded.PictureInPictureAlt,
-                contentDescription = stringResource(CommonR.string.player_controls_pictureInPicture),
-                onClick = onEnterPictureInPicture,
-            )
-        }
-        castSlot(Modifier.playerDiscSurface())
-        if (orientationLockSupported) {
-            PlayerIconDisc(
-                icon = if (isOrientationLocked) Icons.Rounded.ScreenLockRotation else Icons.Rounded.ScreenRotation,
-                contentDescription = stringResource(
-                    if (isOrientationLocked) {
-                        CommonR.string.player_controls_landscapeLocked
-                    } else {
-                        CommonR.string.player_orientation_rotateFreely
-                    },
-                ),
-                onClick = onToggleOrientationLock,
-            )
+        // Below the bar, level with the title, so narrow screens fit them all.
+        if (formatBadges.isNotEmpty()) {
+            Row(
+                modifier = Modifier.padding(start = 60.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                formatBadges.forEach { badge -> PlayerChip(badge) }
+            }
         }
     }
 }

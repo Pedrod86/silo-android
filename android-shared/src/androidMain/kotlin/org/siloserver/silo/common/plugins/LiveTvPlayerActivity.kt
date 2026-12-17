@@ -74,8 +74,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.siloserver.silo.common.emby.PlaybackExtrasApi
+import org.siloserver.silo.common.player.AudioFormatHint
+import org.siloserver.silo.common.player.DecodedVideoDynamicRange
 import org.siloserver.silo.common.player.HdrDisplayController
+import org.siloserver.silo.common.player.PlaybackFormatBadges
 import org.siloserver.silo.common.player.RefreshRateMatcher
+import org.siloserver.silo.common.player.decodedVideoDynamicRange
 import org.siloserver.silo.common.player.audio.DelayAudioProcessor
 import java.net.CookieHandler
 import java.lang.ref.WeakReference
@@ -182,6 +186,10 @@ class LiveTvPlayerActivity : Activity() {
     private lateinit var info: LinearLayout
     private lateinit var infoTitle: TextView
     private lateinit var infoSub: TextView
+    private lateinit var infoFormats: LinearLayout
+    private var shownFormats: List<String> = emptyList()
+    /** What the media server says about the file's audio tracks and HDR10+. */
+    private var serverExtras: PlaybackExtrasApi.Extras? = null
     private lateinit var status: TextView
     private lateinit var statsView: TextView
     private lateinit var ticker: TextView
@@ -669,6 +677,13 @@ class LiveTvPlayerActivity : Activity() {
         }
         info.addView(infoTitle)
         info.addView(infoSub)
+        // What is playing: 4K, Dolby Vision, Dolby Atmos.
+        infoFormats = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+            visibility = View.GONE
+        }
+        info.addView(infoFormats)
         root.addView(info, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
         // Stream info (top-right).
@@ -1953,6 +1968,70 @@ class LiveTvPlayerActivity : Activity() {
         statsView.text = lines.joinToString("\n")
     }
 
+    // ---------- format badges ----------
+
+    private fun updateFormats() {
+        val p = player ?: return
+        val v = p.videoFormat
+        // The decoder's own input format: player.audioFormat can trail it at a track change.
+        val a = lastAudioFormat?.takeIf { p.currentTracks.isTypeSelected(C.TRACK_TYPE_AUDIO) }
+        showFormats(
+            PlaybackFormatBadges.labels(
+                width = v?.width,
+                height = v?.height,
+                range = playingRange(v),
+                audioFormat = a?.sampleMimeType ?: a?.codecs,
+                audioChannels = a?.channelCount,
+                hint = audioHint(p, a),
+            ),
+        )
+    }
+
+    private fun playingRange(v: Format?): DecodedVideoDynamicRange {
+        if (v == null || decoderName.isEmpty()) return DecodedVideoDynamicRange.Unknown
+        // A Dolby Vision stream on a device without its decoder plays its HDR10 or HLG layer.
+        val dolbyVision = v.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION && runCatching {
+            MediaCodecSelector.DEFAULT.getDecoderInfos(MimeTypes.VIDEO_DOLBY_VISION, false, false).any { it.name == decoderName }
+        }.getOrDefault(false)
+        return decodedVideoDynamicRange(
+            decoderMimeType = if (dolbyVision) MimeTypes.VIDEO_DOLBY_VISION else null,
+            colorTransfer = v.colorInfo?.colorTransfer,
+            hasHdr10PlusMetadata = serverExtras?.hdr10Plus == true,
+        )
+    }
+
+    /** The server's word on the audio track playing, or the file name's for the first track. */
+    private fun audioHint(p: Player, playing: Format?): AudioFormatHint? {
+        val groups = p.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        val at = groups.indexOfFirst { it.isSelected }
+        if (at < 0) return null
+        val server = serverExtras?.audio?.takeIf { it.size == groups.size }?.get(at)
+        if (server != null) return server
+        val label = (0 until groups[at].length).firstOrNull { groups[at].isTrackSelected(it) }
+            ?.let { groups[at].getTrackFormat(it).label }
+        val e = entries.getOrNull(index)?.takeIf { at == 0 && it.type != "live" && it.server == null }
+        val file = e?.let { it.emby?.optString("key")?.substringAfterLast('/')?.ifBlank { null } ?: it.name }
+        return AudioFormatHint(playing?.sampleMimeType, listOfNotNull(label, file).joinToString(" "))
+    }
+
+    private fun showFormats(labels: List<String>) {
+        if (labels == shownFormats) return
+        shownFormats = labels
+        infoFormats.removeAllViews()
+        labels.forEach { text ->
+            infoFormats.addView(
+                label(if (isTv) 14f else 11.5f, bold = true).apply {
+                    this.text = text
+                    maxLines = 1
+                    background = pill(Color.argb(70, 255, 255, 255), Color.argb(60, 255, 255, 255), 5)
+                    setPadding(dp(7), dp(2), dp(7), dp(2))
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6) },
+            )
+        }
+        infoFormats.visibility = if (labels.isEmpty()) View.GONE else View.VISIBLE
+    }
+
     private fun enterPip() {
         if (sportsVisible) closeSports()
         if (Build.VERSION.SDK_INT < 26) return
@@ -2180,6 +2259,9 @@ class LiveTvPlayerActivity : Activity() {
         resetFrameRate()
         infoTitle.text = (if (e.num > 0 && e.type == "live") "${e.num} · " else "") + e.name
         infoSub.text = ""
+        serverExtras = null
+        lastAudioFormat = null
+        showFormats(emptyList())
         flashInfo()
         showStatus(if (e.type == "live") "Tuning…" else "Loading…")
         playerView.useController = false
@@ -2248,6 +2330,7 @@ class LiveTvPlayerActivity : Activity() {
                 val x = withTimeoutOrNull(5_000) { runCatching { PlaybackExtrasApi.load(this@LiveTvPlayerActivity, spec) }.getOrNull() }
                 if (x != null) {
                     extras?.setExtras(x)
+                    serverExtras = x
                     extraSubs.clear()
                     extraSubs.addAll(x.subs)
                 }
@@ -2317,6 +2400,7 @@ class LiveTvPlayerActivity : Activity() {
                 initializationDurationMs: Long,
             ) {
                 this@LiveTvPlayerActivity.decoderName = decoderName
+                updateFormats()
             }
 
             override fun onAudioInputFormatChanged(
@@ -2325,6 +2409,7 @@ class LiveTvPlayerActivity : Activity() {
                 decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
             ) {
                 lastAudioFormat = format
+                updateFormats()
             }
         })
         p.addListener(object : Player.Listener {
@@ -2357,9 +2442,11 @@ class LiveTvPlayerActivity : Activity() {
                 if (stated > 0f && measuredFps == 0f) measuredFps = snapFps(stated)
                 if (measuredFps > 0f) applyFrameRate(measuredFps)
                 extras?.applyZoom()
+                updateFormats()
             }
 
             override fun onTracksChanged(tracks: Tracks) {
+                updateFormats()
                 selectPendingSubtitle(tracks)
                 if (controls.visibility == View.VISIBLE) refreshLabels()
             }

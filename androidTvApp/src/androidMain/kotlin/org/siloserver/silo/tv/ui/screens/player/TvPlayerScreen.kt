@@ -2644,6 +2644,7 @@ fun TvPlayerScreen(
                     TvPlayerIdleOverlay(
                         title = state.title,
                         eyebrow = tvPlayerEyebrow(state),
+                        formatBadges = tvFormatBadges(state),
                         subtitlesValue = subtitlePresentation.rows
                             .firstOrNull { row -> row.checked }
                             ?.let { row -> tvSubtitleRowParts(row.label).title }
@@ -2758,6 +2759,7 @@ fun TvPlayerScreen(
                             subtitlePresentation = subtitlePresentation,
                             stats = state.stats,
                             playbackPlan = state.playbackPlan,
+                            formatBadges = tvFormatBadges(state),
                             desiredAudioOrdinal = state.desiredAudioOrdinal,
                             desiredAudioConfirmed = state.desiredAudioConfirmed,
                             videoFillMode = state.videoFillMode,
@@ -3332,6 +3334,8 @@ private fun TvPlayerIdleOverlay(
     title: String,
     // "MOVIE · 2026" or "SEVERANCE · S2:E4" above the title.
     eyebrow: String?,
+    // What is playing: "4K", "Dolby Vision", "Dolby Atmos".
+    formatBadges: List<String>,
     // What the Subtitles button says when focused ("English", "Off").
     subtitlesValue: String?,
     positionSec: Double,
@@ -3487,20 +3491,33 @@ private fun TvPlayerIdleOverlay(
                 ),
         ) {
             if (title.isNotBlank()) {
-                if (!eyebrow.isNullOrBlank()) {
-                    androidx.tv.material3.Text(
-                        text = eyebrow.uppercase(),
-                        style = TvPlayerType.Eyebrow,
-                        maxLines = 1,
-                    )
+                // The badges share the title's line, so the heights above hold.
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (!eyebrow.isNullOrBlank()) {
+                            androidx.tv.material3.Text(
+                                text = eyebrow.uppercase(),
+                                style = TvPlayerType.Eyebrow,
+                                maxLines = 1,
+                            )
+                        }
+                        androidx.tv.material3.Text(
+                            text = title,
+                            style = TvPlayerType.Title,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
+                        )
+                    }
+                    if (formatBadges.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.padding(start = 24.dp, bottom = 21.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            formatBadges.forEach { badge -> TvFormatBadge(badge) }
+                        }
+                    }
                 }
-                androidx.tv.material3.Text(
-                    text = title,
-                    style = TvPlayerType.Title,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
-                )
             }
 
             // Interactive scrubber — capsule track with chapter ticks, interval
