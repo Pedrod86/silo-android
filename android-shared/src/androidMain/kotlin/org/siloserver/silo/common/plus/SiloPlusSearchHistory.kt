@@ -4,14 +4,14 @@ import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -112,7 +112,6 @@ fun RememberSearch(query: String, found: Boolean) {
  * Recent searches, for an empty search screen: tap (or OK) one to search it
  * again, × to drop it, Clear for all. Shows nothing while the history is empty.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecentSearches(
     onPick: (String) -> Unit,
@@ -138,7 +137,13 @@ fun RecentSearches(
             Chip("Clear", tv, subtleColor, Color.Transparent, accent) { SiloPlusSearchHistory.clear(context) }
         }
         Spacer(Modifier.padding(top = 8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // A scrolling row, not FlowRow: FlowRow's signature differs between the
+        // Compose this module compiles against and the one the apps ship, which
+        // crashed the search screen with NoSuchMethodError.
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             list.toList().forEach { q ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Chip("🕘  $q", tv, textColor, chipColor, accent) { onPick(q) }
