@@ -123,7 +123,7 @@ fun ServerSetupScreen(
     var fieldFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { MarqueeScene.showGeneric() }
-    // Silo+: no Silo server here but a media server signed in, so open that.
+    // Omniplay: no Silo server here but a media server signed in, so open that.
     PlusOtherServers.AutoOpenWithoutSilo(hasSiloServer = entries.isNotEmpty())
     LaunchedEffect(prefillUrl) {
         prefillUrl?.takeIf { it.isNotBlank() }?.let(viewModel::prefill)
@@ -264,7 +264,7 @@ fun ServerSetupScreen(
             modifier = Modifier.padding(top = 22.dp),
         )
 
-        // Silo+: Emby, Jellyfin and Plex work without a Silo server.
+        // Omniplay: Emby, Jellyfin and Plex work without a Silo server.
         if (!fieldFocused) {
             PlusOtherServers.PhoneSection(Modifier.padding(top = 28.dp))
         }

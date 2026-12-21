@@ -39,7 +39,7 @@ import org.siloserver.silo.common.emby.MediaServersActivity
 import org.siloserver.silo.common.ui.marquee.MarqueeColors
 
 /**
- * Silo+ without a Silo server: the sign-in pages offer Emby, Jellyfin and
+ * Omniplay without a Silo server: the sign-in pages offer Emby, Jellyfin and
  * Plex too, so the app is usable with only one of those. Their screens
  * ([org.siloserver.silo.common.emby.EmbyActivity]) need no Silo session.
  */
@@ -52,7 +52,7 @@ object PlusOtherServers {
     @Volatile private var autoOpened = false
 
     const val HEADING = "No Silo server?"
-    const val BODY = "Use Silo+ with your Emby, Jellyfin or Plex server instead."
+    const val BODY = "Use Omniplay with your Emby, Jellyfin or Plex server instead."
 
     /** Remembered by the server screen, so the next launch opens the same one. */
     fun rememberKind(context: Context, kind: String) {
@@ -195,7 +195,7 @@ object PlusOtherServers {
         }
     }
 
-    /** Silo+ VPN on the phone's sign-in pages: sign in to the VPN before (or without) Silo. */
+    /** Omniplay VPN on the phone's sign-in pages: sign in to the VPN before (or without) Silo. */
     @Composable
     fun VpnRow(modifier: Modifier = Modifier) {
         val context = LocalContext.current

@@ -40,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Silo+ Games: plays one game full screen with a libretro emulator.
+ * Omniplay Games: plays one game full screen with a libretro emulator.
  *
  * Controls: a Bluetooth gamepad, the on-screen controller on touch screens,
  * or the TV remote (arrows, OK = A). Back (or ☰ on screen) opens the menu:
@@ -74,7 +74,7 @@ class GamePlayerActivity : Activity(), LifecycleOwner {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Games run in their own process (":game"), so an emulator crash
-        // can't take Silo+ down. Note what's running and catch Java crashes,
+        // can't take Omniplay down. Note what's running and catch Java crashes,
         // so the Games screen can say what happened.
         GameCrashReport.armFor(this, intent.getStringExtra(EXTRA_GAME).orEmpty())
         GameStore.reload(this)

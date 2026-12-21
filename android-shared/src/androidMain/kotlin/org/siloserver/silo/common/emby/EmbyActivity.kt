@@ -58,9 +58,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Silo+ media servers: sign in to Emby, Jellyfin (address, username and
+ * Omniplay media servers: sign in to Emby, Jellyfin (address, username and
  * password) or Plex (a plex.tv/link code, or the Plex account's email or
- * username and password), browse the libraries and play them in the Silo+
+ * username and password), browse the libraries and play them in the Omniplay
  * player. Resume points and watched state go back to the server.
  *
  * Also the title page Silo's search opens: one movie or show with every
@@ -290,7 +290,7 @@ class EmbyActivity : Activity() {
         if (accountToken.isEmpty()) {
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("Plex Home")
-                .setMessage("To add the people in your Plex Home, sign out of Plex and sign in again once. Silo+ then keeps what it needs to switch between them.")
+                .setMessage("To add the people in your Plex Home, sign out of Plex and sign in again once. Omniplay then keeps what it needs to switch between them.")
                 .setPositiveButton("OK", null)
                 .show()
             return
@@ -654,7 +654,7 @@ class EmbyActivity : Activity() {
         headerTitle.text = "$service · ${a.serverName}"
         headerActions.removeAllViews()
         headerActions.addView(chip("Player") { SiloPlusPlayer.showChooser(this) })
-        // Silo+ profiles: each person signs in as their own user, as in Infuse.
+        // Omniplay profiles: each person signs in as their own user, as in Infuse.
         MediaProfiles.remember(this, a)
         headerActions.addView(chip("👤 ${a.userName}") { profiles() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
         tabsScroll.visibility = View.VISIBLE
@@ -1084,7 +1084,7 @@ class EmbyActivity : Activity() {
         }
     }
 
-    /** This server's results, then the same search on every other server Silo+ is signed in to. */
+    /** This server's results, then the same search on every other server Omniplay is signed in to. */
     private fun searchView(a: Account): View {
         val others = EmbyClient.accounts(this).filter { it.kind != a.kind }
         val col = column()
@@ -1984,7 +1984,7 @@ class EmbyActivity : Activity() {
     // ---------- playback ----------
 
     /**
-     * Plays [item] (its [version], when it has several) in the Silo+ player.
+     * Plays [item] (its [version], when it has several) in the Omniplay player.
      * An episode brings the rest of its season along, so Next and the end of
      * an episode carry on to the next one.
      */
@@ -2000,7 +2000,7 @@ class EmbyActivity : Activity() {
                 if (list.none { it.optString("Id") == id }) list = listOf(MediaApi.item(this@EmbyActivity, a, id))
                 val items = JSONArray()
                 var index = 0
-                // Silo+: Emby / Plex player (server converts audio), Silo+ player, or another app.
+                // Omniplay: Emby / Plex player (server converts audio), Omniplay player, or another app.
                 val player = SiloPlusPlayer.mode(this@EmbyActivity)
                 list.forEach { ep ->
                     val versions = MediaApi.versions(ep)

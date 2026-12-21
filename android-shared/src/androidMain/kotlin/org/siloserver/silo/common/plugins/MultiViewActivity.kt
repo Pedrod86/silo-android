@@ -51,7 +51,7 @@ import java.io.File
 import java.net.URLEncoder
 
 /**
- * Silo+ Multi view: up to four things at once, live IPTV channels mixed with
+ * Omniplay Multi view: up to four things at once, live IPTV channels mixed with
  * films and episodes from Emby, Jellyfin and Plex. One tile has the sound;
  * pick a tile to give it the sound, show it full screen, replace or remove it.
  */

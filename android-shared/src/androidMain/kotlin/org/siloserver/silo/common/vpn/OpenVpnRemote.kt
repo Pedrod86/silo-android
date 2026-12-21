@@ -13,9 +13,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 
 /**
- * Silo+ VPN, OpenVPN side: drives the "OpenVPN for Android" app
+ * Omniplay VPN, OpenVPN side: drives the "OpenVPN for Android" app
  * (de.blinkt.openvpn, by Arne Schwabe) through its public remote-control
- * service, IOpenVPNAPIService. That app runs the OpenVPN engine; Silo+ hands it
+ * service, IOpenVPNAPIService. That app runs the OpenVPN engine; Omniplay hands it
  * the .ovpn file (with the VPN username and password filled in), starts and
  * stops it, and listens for its status.
  *
@@ -28,7 +28,7 @@ internal class OpenVpnRemote private constructor(
     private val binder: IBinder,
     private val connection: ServiceConnection,
 ) {
-    /** Asks OpenVPN for Android whether Silo+ may control it; non-null means show this first. */
+    /** Asks OpenVPN for Android whether Omniplay may control it; non-null means show this first. */
     fun prepare(packageName: String): Intent? = call(TX_PREPARE, { writeString(packageName) }) {
         if (readInt() != 0) Intent.CREATOR.createFromParcel(this) else null
     }

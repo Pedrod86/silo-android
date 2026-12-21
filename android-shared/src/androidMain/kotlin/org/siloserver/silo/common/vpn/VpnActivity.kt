@@ -35,7 +35,7 @@ import kotlinx.coroutines.withContext
 import org.siloserver.silo.common.plus.SiloPlusThemes
 
 /**
- * Silo+ VPN page (phone and TV): VPN account (username and password), the
+ * Omniplay VPN page (phone and TV): VPN account (username and password), the
  * connection, and your WireGuard / OpenVPN server files. Opened from Settings
  * and from the sign-in pages.
  */
@@ -195,7 +195,7 @@ class VpnActivity : Activity() {
         col.add(adds, 10)
         if (isTv) {
             col.add(text(13f, muted = true).apply {
-                text = "Easier on your phone: add your servers and sign in on Silo+ for phone, then on this TV open " +
+                text = "Easier on your phone: add your servers and sign in on Omniplay for phone, then on this TV open " +
                     "the profile menu › Set up from phone. Your VPN comes across with your other settings."
             }, 10)
         }
@@ -205,8 +205,8 @@ class VpnActivity : Activity() {
         col.add(openVpnNote, 18)
 
         col.add(text(13f, muted = true).apply {
-            text = "WireGuard runs inside Silo+. OpenVPN servers run through the free OpenVPN for Android app, " +
-                "which Silo+ starts and stops for you with your username and password filled in. " +
+            text = "WireGuard runs inside Omniplay. OpenVPN servers run through the free OpenVPN for Android app, " +
+                "which Omniplay starts and stops for you with your username and password filled in. " +
                 "Your files and password are stored encrypted on this device."
         }, 22)
 
@@ -422,8 +422,8 @@ class VpnActivity : Activity() {
         if (!needs) return
         openVpnNote.add(text(16f, bold = true).apply { text = "OpenVPN needs one more app" }, 0)
         openVpnNote.add(text(14f, muted = true).apply {
-            text = "Install the free OpenVPN for Android app (by Arne Schwabe). Silo+ uses it to run your OpenVPN servers; " +
-                "you'll only see it to approve Silo+ the first time."
+            text = "Install the free OpenVPN for Android app (by Arne Schwabe). Omniplay uses it to run your OpenVPN servers; " +
+                "you'll only see it to approve Omniplay the first time."
         }, 4)
         openVpnNote.add(button("Get OpenVPN for Android") { getOpenVpn() }, 12, fill = false)
     }
@@ -519,7 +519,7 @@ class VpnActivity : Activity() {
         }
         val prof = pending ?: return
         if (resultCode != RESULT_OK) {
-            toast(if (requestCode == REQ_OPENVPN_API) "Silo+ needs OpenVPN for Android's OK to connect." else "The VPN needs your OK to connect.")
+            toast(if (requestCode == REQ_OPENVPN_API) "Omniplay needs OpenVPN for Android's OK to connect." else "The VPN needs your OK to connect.")
             return
         }
         when (requestCode) {

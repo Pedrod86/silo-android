@@ -19,7 +19,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Silo+ Live TV"
+            android:text="Omniplay Live TV"
             android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:textStyle="bold" />
@@ -39,7 +39,7 @@
         android:layout_height="match_parent"
         android:gravity="center"
         android:padding="8dp"
-        android:text="Watch a channel in Silo+ Live TV and it appears here."
+        android:text="Watch a channel in Omniplay Live TV and it appears here."
         android:textColor="#AAB0D2"
         android:textSize="13sp"
         android:visibility="gone" />

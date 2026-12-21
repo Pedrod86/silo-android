@@ -34,7 +34,7 @@ import java.io.InputStream
 import java.text.DecimalFormat
 
 /**
- * Silo+ Games: browse a saved network location (Windows/NAS share, FTP,
+ * Omniplay Games: browse a saved network location (Windows/NAS share, FTP,
  * SFTP or WebDAV) and bring games into the library, or straight into play.
  */
 class RemoteBrowserActivity : Activity() {
@@ -200,7 +200,7 @@ class RemoteBrowserActivity : Activity() {
         }
         val total = games.sumOf { it.size }
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setMessage("Copy ${games.size} games (${size(total)}) into Silo+ on this device?")
+            .setMessage("Copy ${games.size} games (${size(total)}) into Omniplay on this device?")
             .setPositiveButton("Add") { _, _ -> fetch(games, play = false) }
             .setNegativeButton("Cancel", null)
             .show()

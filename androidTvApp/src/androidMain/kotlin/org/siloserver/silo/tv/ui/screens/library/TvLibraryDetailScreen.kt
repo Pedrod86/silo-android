@@ -544,7 +544,7 @@ private fun LibraryGrid(
     onShuffle: (() -> Unit)? = null,
 ) {
     var attachedRestoreItemId by remember { mutableStateOf<String?>(null) }
-    // Silo+: picking several titles; a new filter or sort starts afresh.
+    // Omniplay: picking several titles; a new filter or sort starts afresh.
     val selection = remember(state.browseFilter) { org.siloserver.silo.common.plus.CatalogSelection() }
     val nearEnd by remember(
         gridState,

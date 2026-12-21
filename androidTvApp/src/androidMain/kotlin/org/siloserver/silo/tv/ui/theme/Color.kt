@@ -3,7 +3,7 @@ package org.siloserver.silo.tv.ui.theme
 import androidx.compose.ui.graphics.Color
 import org.siloserver.silo.common.plus.SiloPlusThemes
 
-// Silo+: the colours below follow the theme picked in Themes & fonts. With
+// Omniplay: the colours below follow the theme picked in Themes & fonts. With
 // Silo's own theme every value is exactly what Silo ships.
 private val plus get() = SiloPlusThemes.p
 private val themed get() = SiloPlusThemes.p.id != SiloPlusThemes.Default.id

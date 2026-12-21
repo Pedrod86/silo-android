@@ -23,7 +23,7 @@ private val InterBase = FontFamily(
 )
 
 // Retain the legacy name for existing hero consumers.
-/** Inter, or the font picked in Silo+'s Themes & fonts. */
+/** Inter, or the font picked in Omniplay's Themes & fonts. */
 val InterFamily: FontFamily get() = SiloPlusThemes.family(InterBase)
 
 val OutfitFamily: FontFamily get() = InterFamily

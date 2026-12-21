@@ -41,7 +41,7 @@ import org.siloserver.silo.common.player.probe.BandwidthProbeScheduler
 import org.siloserver.silo.common.player.probe.ProbeOutcome
 
 /**
- * Silo+ Speed test (phone and TV): measures the link between this device and
+ * Omniplay Speed test (phone and TV): measures the link between this device and
  * the Silo server it's signed in to.
  *
  * - Ping and jitter: timed requests to `GET /api/v2/system/info`.

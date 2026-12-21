@@ -129,7 +129,7 @@ fun ChangeAccountScreen(
             ChangeAccountDestination.SignIn -> onSignIn()
         }
     }
-    // Silo+ "Silo servers": the Media Servers hub asked to open a saved
+    // Omniplay "Silo servers": the Media Servers hub asked to open a saved
     // server. Its most recently used account opens as a tap on it would, and
     // a server with no account goes to sign-in.
     val plusPending by org.siloserver.silo.common.plus.SiloPlusSiloServers.pending.collectAsState()

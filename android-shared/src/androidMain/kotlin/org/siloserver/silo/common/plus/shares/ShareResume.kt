@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 /**
  * Resume points and watched marks for videos on network shares, kept on this
- * device (a share has no server to remember them). The Silo+ player reports
+ * device (a share has no server to remember them). The Omniplay player reports
  * here through the "share" report spec.
  */
 object ShareResume {

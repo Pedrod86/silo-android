@@ -37,7 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Width of the Silo+ phone sidebar. */
+/** Width of the Omniplay phone sidebar. */
 val PlusSideRailWidth = 76.dp
 
 /** Every section the sidebar lists, top to bottom. */
@@ -53,8 +53,8 @@ val plusSideTabs: List<Tab> = listOf(
 )
 
 /**
- * Silo+ phone sidebar: the menu down the left instead of the bottom bar
- * (Settings › Silo+ › Menu). It scrolls when the screen is too short for
+ * Omniplay phone sidebar: the menu down the left instead of the bottom bar
+ * (Settings › Omniplay › Menu). It scrolls when the screen is too short for
  * every section, e.g. a phone on its side.
  */
 @Composable

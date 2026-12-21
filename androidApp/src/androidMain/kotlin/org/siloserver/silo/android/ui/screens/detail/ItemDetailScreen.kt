@@ -332,7 +332,7 @@ fun ItemDetailScreen(
         mutableStateOf<org.siloserver.silo.model.download.DownloadSizeEstimate?>(null)
     }
     var showDownloadQualityPicker by remember { mutableStateOf(false) }
-    // Silo+: the version-then-quality download sheet (versions + what to do with the choice).
+    // Omniplay: the version-then-quality download sheet (versions + what to do with the choice).
     var plusDownloadVersions by remember { mutableStateOf<List<FileVersion>>(emptyList()) }
     var plusDownloadStart by remember { mutableStateOf<((FileVersion, DownloadQuality) -> Unit)?>(null) }
     val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(
@@ -409,7 +409,7 @@ fun ItemDetailScreen(
     }
 
     /**
-     * Silo+: a fresh download asks which version and which quality: each
+     * Omniplay: a fresh download asks which version and which quality: each
      * version's original, then only the smaller copies below it. With one
      * version and nothing to transcode to, it starts straight away.
      */
@@ -491,7 +491,7 @@ fun ItemDetailScreen(
             state.error != null -> "error"
             else -> "loading"
         }
-        // Silo+: "Missing metadata" on movie and series pages, for admins.
+        // Omniplay: "Missing metadata" on movie and series pages, for admins.
         val canFixMetadata by produceState(false) { value = org.siloserver.silo.common.plus.MissingMetadata.canUse() }
         val metadataDetail = state.detail
         val fixMetadata: (() -> Unit)? = metadataDetail

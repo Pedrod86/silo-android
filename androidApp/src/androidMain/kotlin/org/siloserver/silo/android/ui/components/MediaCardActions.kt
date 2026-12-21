@@ -30,7 +30,7 @@ data class MediaCardActions(
     val onRemoveFromHome: (() -> Unit)? = null,
     /** Null names Continue Watching. */
     val removeFromHomeLabel: String? = null,
-    /** Silo+: starts picking several titles in the grid, starting with this one. */
+    /** Omniplay: starts picking several titles in the grid, starting with this one. */
     val onSelectSeveral: (() -> Unit)? = null,
 ) {
     val isEmpty: Boolean

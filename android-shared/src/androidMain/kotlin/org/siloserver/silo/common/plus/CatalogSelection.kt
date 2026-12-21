@@ -10,7 +10,7 @@ import org.siloserver.silo.model.catalog.withWatched
 import org.siloserver.silo.network.ApiResult
 
 /**
- * Silo+: several titles in a library grid (phone and TV) picked at once, as in Plex and
+ * Omniplay: several titles in a library grid (phone and TV) picked at once, as in Plex and
  * Emby, to mark them all watched or unwatched. Long-press a card › Select
  * several starts it; taps then pick and unpick, and Back or Cancel ends it.
  * Silo's app API has no way to delete media, so there is no Delete here (the

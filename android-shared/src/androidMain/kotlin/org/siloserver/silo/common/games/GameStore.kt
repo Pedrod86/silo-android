@@ -23,9 +23,9 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 /**
- * Silo+ Games storage on this device: installed emulators, the game
+ * Omniplay Games storage on this device: installed emulators, the game
  * library, BIOS files, saves and box art. Everything lives in the app's
- * private storage, so removing Silo+ removes it all.
+ * private storage, so removing Omniplay removes it all.
  */
 object GameStore {
 
@@ -275,7 +275,7 @@ object GameStore {
     }
 
     /**
-     * Copies games into Silo+ and adds them to the library. Disc games (.cue
+     * Copies games into Omniplay and adds them to the library. Disc games (.cue
      * and .m3u with their tracks) are kept together in a folder of their own.
      */
     suspend fun import(context: Context, files: List<Incoming>, progress: (String) -> Unit): ImportResult = withContext(Dispatchers.IO) {
@@ -326,7 +326,7 @@ object GameStore {
             val inner = if (ext == "zip") zipNames(f) else emptyList()
             val system = GameSystems.forFile(f.name, inner)
             if (system == null) {
-                if (!lower.startsWith(".")) skipped += "${f.name}: not a game file Silo+ knows"
+                if (!lower.startsWith(".")) skipped += "${f.name}: not a game file Omniplay knows"
                 return@forEach
             }
             if (state.value.any { it.system == system.id && File(it.path).name.equals(f.name, ignoreCase = true) } ||

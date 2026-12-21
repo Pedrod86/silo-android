@@ -163,7 +163,7 @@ fun TvChangeAccountScreen(
         }
     }
 
-    // Silo+ "Silo servers": the Media Servers hub asked to open a saved
+    // Omniplay "Silo servers": the Media Servers hub asked to open a saved
     // server. Its most recently used account opens as choosing it would, and
     // a server with no account goes to sign-in.
     val plusPending by org.siloserver.silo.common.plus.SiloPlusSiloServers.pending.collectAsState()
@@ -234,7 +234,7 @@ fun TvChangeAccountScreen(
         ) {
             Image(
                 painter = painterResource(R.drawable.silo_wordmark),
-                contentDescription = "Silo", // i18n-ignore
+                contentDescription = "Omniplay", // i18n-ignore
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.height(32.dp).width(63.dp),
             )

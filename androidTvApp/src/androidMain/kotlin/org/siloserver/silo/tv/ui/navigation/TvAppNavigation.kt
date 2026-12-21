@@ -1059,7 +1059,7 @@ fun TvAppNavigation(
         }
     }
 
-    // Silo+ "Silo servers": a switch or an add asked for in the Media Servers
+    // Omniplay "Silo servers": a switch or an add asked for in the Media Servers
     // hub. A switch goes through Change Account, which runs the app's own
     // account switch (see TvChangeAccountScreen); an add opens server setup.
     val plusSiloRequest by org.siloserver.silo.common.plus.SiloPlusSiloServers.pending.collectAsState()
@@ -1967,7 +1967,7 @@ fun TvAppNavigation(
             remember(earlyPlaybackDisplayId, capabilityDetector) {
                 capabilityDetector.bindPlaybackDisplay(earlyPlaybackDisplayId)
             }
-            // Silo+: no seasonal decorations over the video.
+            // Omniplay: no seasonal decorations over the video.
             org.siloserver.silo.common.plus.SiloPlusSeasons.HideWhilePlaying()
             TvPlayerScreen(
                 libraryId = backStack.arguments?.getString("libraryId")?.toIntOrNull(),

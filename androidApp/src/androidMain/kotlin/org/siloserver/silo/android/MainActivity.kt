@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
     private val requestLegacyPublicDownloadPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* fire-and-forget */ }
 
-    /** Silo+: seasonal decorations over the app's screens (Themes → Decorations). */
+    /** Omniplay: seasonal decorations over the app's screens (Themes → Decorations). */
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
         org.siloserver.silo.common.plus.SiloPlusSeasons.attach(this)
@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         maybeRequestNotificationPermission()
         maybeRequestLegacyPublicDownloadPermission()
-        // Silo+: offer new versions from GitHub releases.
+        // Omniplay: offer new versions from GitHub releases.
         org.siloserver.silo.common.plugins.SiloPlusUpdater.checkOnLaunch(this)
 
         // Recents and a warm return to Silo show a snapshot of its last screen.

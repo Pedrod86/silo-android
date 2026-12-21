@@ -556,7 +556,7 @@ fun MainScreen(
         else -> null
     }
     val plusContext = androidx.compose.ui.platform.LocalContext.current
-    // Silo+: the menu down the left instead of the bottom bar (Settings › Silo+ › Menu).
+    // Omniplay: the menu down the left instead of the bottom bar (Settings › Omniplay › Menu).
     val plusSideMenu = org.siloserver.silo.common.plus.SiloPlusThemes.phoneMenu == "side"
     val openTab: (Tab) -> Unit = { tab ->
         if (tab.isPlusScreen) {
@@ -659,7 +659,7 @@ fun MainScreen(
                     .siloPageBackdrop(),
             ) {
                 when (currentTab) {
-                    // Silo+ screen tabs open their own activity; never a page here.
+                    // Omniplay screen tabs open their own activity; never a page here.
                     Tab.LiveTv, Tab.MediaServers, Tab.Media -> Unit
                     Tab.Home -> {
                         val homeViewModel = koinViewModel<HomeViewModel>()

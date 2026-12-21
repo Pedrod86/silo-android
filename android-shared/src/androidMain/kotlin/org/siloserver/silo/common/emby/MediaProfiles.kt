@@ -6,7 +6,7 @@ import org.json.JSONObject
 import org.siloserver.silo.common.emby.EmbyClient.Account
 
 /**
- * Silo+ profiles for Emby, Jellyfin and Plex, as in Infuse: each person signs
+ * Omniplay profiles for Emby, Jellyfin and Plex, as in Infuse: each person signs
  * in as their own server user (or Plex Home user), so watch history, resume
  * points, Continue watching and favourites stay theirs. One profile is active
  * per server; switching makes another the active sign-in.
@@ -76,7 +76,7 @@ object MediaProfiles {
 
     /** Signs in to [current]'s server as another Plex Home user and returns that profile (not yet active). */
     suspend fun plexHomeProfile(c: Context, current: Account, user: JSONObject, pin: String): Account {
-        val accountToken = plexAccountToken(c).ifEmpty { throw PlexClient.PlexException("Sign out of Plex and sign in again once, so Silo+ can see your Plex Home") }
+        val accountToken = plexAccountToken(c).ifEmpty { throw PlexClient.PlexException("Sign out of Plex and sign in again once, so Omniplay can see your Plex Home") }
         val userToken = PlexClient.switchHomeUser(c, accountToken, user.optString("uuid"), pin)
         val server = PlexClient.servers(c, userToken).firstOrNull { it.id == current.serverId }
             ?: throw PlexClient.PlexException("${user.optString("title")} can't use ${current.serverName}")

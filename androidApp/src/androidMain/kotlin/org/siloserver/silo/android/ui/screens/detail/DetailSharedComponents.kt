@@ -1600,7 +1600,7 @@ fun VersionPillButton(
     }
 }
 
-/** Silo+: the detail page's "Missing metadata" action; null hides the button. */
+/** Omniplay: the detail page's "Missing metadata" action; null hides the button. */
 val LocalMissingMetadata = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /**

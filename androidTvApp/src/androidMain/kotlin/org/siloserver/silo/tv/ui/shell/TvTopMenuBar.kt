@@ -416,7 +416,7 @@ fun TvTopMenuBar(
             delay(if (openPanel == null) TopMenuInitialPreviewDelayMillis else TopMenuPanelSwitchDelayMillis)
             onDwell(TvTopMenuPanel.Root(TvRootDestination.ForYou))
         } else if (focus == TvTopMenuFocus.LiveTv) {
-            // Silo+: Live TV's dropdown shows while the tab is focused.
+            // Omniplay: Live TV's dropdown shows while the tab is focused.
             delay(if (openPanel == null) TopMenuInitialPreviewDelayMillis else TopMenuPanelSwitchDelayMillis)
             onDwell(TvTopMenuPanel.LiveTv)
         } else if (focus == TvTopMenuFocus.Profile) {
@@ -669,7 +669,7 @@ fun TvTopMenuBar(
                 }
             }
 
-            // Silo+: Live TV. OK opens it; resting on it (or Down) shows its
+            // Omniplay: Live TV. OK opens it; resting on it (or Down) shows its
             // dropdown: Recently watched, Favourites, TV guide.
             TvTopMenuTab(
                 label = "Live TV",
@@ -689,7 +689,7 @@ fun TvTopMenuBar(
                 modifier = Modifier.onGloballyPositioned { onTabAnchor(TvTopMenuPanel.LiveTv, it) },
             )
 
-            // Silo+: Games (emulators downloaded per console).
+            // Omniplay: Games (emulators downloaded per console).
             TvTopMenuTab(
                 label = "Games",
                 icon = Icons.Rounded.SportsEsports,
@@ -707,7 +707,7 @@ fun TvTopMenuBar(
                 onClick = { org.siloserver.silo.common.games.GamesActivity.start(liveTvContext) },
             )
 
-            // Silo+: Emby, Jellyfin and Plex in one Media Servers page.
+            // Omniplay: Emby, Jellyfin and Plex in one Media Servers page.
             TvTopMenuTab(
                 label = "Media Servers",
                 icon = androidx.compose.material.icons.Icons.Rounded.Dns,
@@ -775,7 +775,7 @@ internal fun TvAccountState.shownName(): String =
 /** The Silo brand lockup image, sized to the bar. */
 @Composable
 private fun TvSiloWordmark() {
-    // Silo+: Silo's wordmark, or the logo picked in Themes & fonts.
+    // Omniplay: Silo's wordmark, or the logo picked in Themes & fonts.
     org.siloserver.silo.common.plus.SiloPlusLogoImage(
         silo = painterResource(id = R.drawable.silo_wordmark),
         contentDescription = stringResource(CommonR.string.app_name),

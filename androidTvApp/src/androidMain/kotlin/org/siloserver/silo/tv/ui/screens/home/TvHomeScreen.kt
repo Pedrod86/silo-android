@@ -105,7 +105,7 @@ fun TvHomeScreen(
     val normalizedSections = remember(state.sections, homeCollectionLibraryIds) {
         state.sections.normalizeTvHomeSections().withTvShownCollections(homeCollectionLibraryIds)
     }
-    // Silo+: recently watched live channels and Continue watching on your
+    // Omniplay: recently watched live channels and Continue watching on your
     // media servers lead Home; both follow you across devices.
     val liveTvContext = androidx.compose.ui.platform.LocalContext.current
     val liveRecents by remember(liveTvContext) {

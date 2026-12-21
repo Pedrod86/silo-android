@@ -20,12 +20,12 @@ import org.siloserver.silo.common.player.audio.HdmiSinkDtsSupport
 import org.siloserver.silo.common.player.audio.PassthroughSuppressingAudioSink
 
 /**
- * Silo+ player audio: per-format passthrough (Auto, On or Off), an audio
+ * Omniplay player audio: per-format passthrough (Auto, On or Off), an audio
  * delay, and a wait after the TV changes frame rate. Mainly for Fire TV,
  * where bitstreaming DTS-HD and E-AC3 often fails:
  *
  * - The Fire TV Cube passes only the DTS core of DTS-HD and DTS:X, and
- *   asking it for full DTS-HD goes silent or freezes. On Auto, Silo+
+ *   asking it for full DTS-HD goes silent or freezes. On Auto, Omniplay
  *   decodes DTS-HD itself (bundled FFmpeg) to multichannel PCM on Fire TV.
  * - E-AC3 (Dolby Digital Plus) bitstreaming fails or drifts out of sync on
  *   some Fire TVs; Off decodes it to PCM instead (Kodi's workaround).
@@ -111,7 +111,7 @@ object SiloPlusAudio {
         }
     }
 
-    /** The audio output for a Silo+ player: passthrough per the settings, plus the delay. */
+    /** The audio output for a Omniplay player: passthrough per the settings, plus the delay. */
     fun buildSink(context: Context, delay: DelayAudioProcessor? = null): AudioSink {
         val app = context.applicationContext
         val forced = Codec.entries.filter { mode(app, it) == ON }
@@ -225,7 +225,7 @@ object SiloPlusAudio {
         AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Audio")
             .setMessage(
-                "Passthrough sends surround formats to your TV or receiver to decode. If a format plays silent, stutters or drifts out of sync, set it to Off and Silo+ decodes it here instead." +
+                "Passthrough sends surround formats to your TV or receiver to decode. If a format plays silent, stutters or drifts out of sync, set it to Off and Omniplay decodes it here instead." +
                     (if (isFireTv) " On Fire TV, Auto decodes DTS-HD here because Fire TV may pass only its DTS core." else "") +
                     " On sends the format to your receiver even when the device says it can't, which some Fire TV Cube and receiver setups need for DTS-HD and TrueHD. If On plays silent or fails, go back to Auto.",
             )

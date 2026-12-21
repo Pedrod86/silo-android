@@ -68,18 +68,18 @@ kotlin {
             // Reproducibly built JNI bridge for client-side Dolby Vision
             // Profile 7 RPU conversion. See scripts/build-dovi-aar.sh.
             implementation(files("libs/silo-dovi-bridge-2.3.1.aar"))
-            // Silo+ Games: LibretroDroid 0.14.0 (GPL-3.0, github.com/Swordfish90/LibretroDroid),
+            // Omniplay Games: LibretroDroid 0.14.0 (GPL-3.0, github.com/Swordfish90/LibretroDroid),
             // the libretro frontend Lemuroid uses, as published on JitPack
             // (sha256 cd987ed8d0e2af1410b1ad81f53df2163339e3ae4105b8906a7fdc314998b414).
             // The emulators themselves are downloaded per console at runtime.
             implementation(files("libs/libretrodroid-0.14.0.aar"))
-            // Silo+ Games network locations, from Maven Central:
+            // Omniplay Games network locations, from Maven Central:
             // smbj 0.13.0 + asn-one 0.6.0 + mbassador 1.3.2 (Windows/NAS shares,
             // Apache-2.0/MIT) and JSch 2.28.9 by mwiede (SFTP, BSD; its
             // META-INF/versions entries removed). SLF4J and BouncyCastle,
             // which smbj needs, are already in the app.
             implementation(files("libs/smbj-0.13.0.jar", "libs/asn-one-0.6.0.jar", "libs/mbassador-1.3.2.jar", "libs/jsch-2.28.9.jar"))
-            // Silo+ VPN: WireGuard's own Android tunnel library 1.0.20260102
+            // Omniplay VPN: WireGuard's own Android tunnel library 1.0.20260102
             // (Apache-2.0, com.wireguard.android:tunnel from Maven Central,
             // sha256 2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119):
             // GoBackend and its VpnService, with wireguard-go for every ABI.

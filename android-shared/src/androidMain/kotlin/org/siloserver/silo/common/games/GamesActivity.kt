@@ -40,7 +40,7 @@ import org.siloserver.silo.common.plus.SiloPlusThemes
 import java.io.File
 
 /**
- * Silo+ Games: the library (Continue playing, then each console's games),
+ * Omniplay Games: the library (Continue playing, then each console's games),
  * the system store (download or remove each console's emulator, add BIOS
  * files) and Add games (from this device, or sent from a phone/computer).
  */
@@ -103,10 +103,10 @@ class GamesActivity : Activity() {
         GameCrashReport.takeReport(this)?.let { report ->
             AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("The game closed unexpectedly")
-                .setMessage("Silo+ is fine; the emulator stopped. Copy this and send it to whoever looks after your Silo+ so it can be fixed:\n\n$report")
+                .setMessage("Omniplay is fine; the emulator stopped. Copy this and send it to whoever looks after your Omniplay so it can be fixed:\n\n$report")
                 .setPositiveButton("Copy details") { _, _ ->
                     val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Silo+ game crash", report))
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Omniplay game crash", report))
                     Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
                 }
                 .setNegativeButton("Close", null)
@@ -259,7 +259,7 @@ class GamesActivity : Activity() {
         val hasContinue = GameStore.stateFile(this, game, GameStore.AUTO_SLOT).length() > 0
         val items = mutableListOf("▶  Play")
         if (hasContinue) items += "↺  Start from the beginning"
-        items += "🗑  Remove from Silo+"
+        items += "🗑  Remove from Omniplay"
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(game.title)
             .setItems(items.toTypedArray()) { _, which ->
@@ -378,7 +378,7 @@ class GamesActivity : Activity() {
     private fun addView(): View {
         val col = column()
         col.addView(text(14f, muted = true).apply {
-            text = "Games are copied into Silo+ on this device. Zipped games are fine. For PlayStation discs add the .cue together with its .bin files (or a .chd/.pbp)."
+            text = "Games are copied into Omniplay on this device. Zipped games are fine. For PlayStation discs add the .cue together with its .bin files (or a .chd/.pbp)."
             setPadding(0, 0, 0, dp(12))
         })
         col.addView(button("📄  Choose game files") {
@@ -414,7 +414,7 @@ class GamesActivity : Activity() {
             col.addView(text(12f, muted = true).apply { text = if (isTv) "Press Menu on a location to edit or remove it." else "Press and hold a location to edit or remove it." })
         }
         col.addView(text(13f, muted = true).apply {
-            text = "Using a file manager like ES or X-plore? Open or share a game file with Silo+ and it's added here."
+            text = "Using a file manager like ES or X-plore? Open or share a game file with Omniplay and it's added here."
             setPadding(0, dp(10), 0, 0)
         })
 

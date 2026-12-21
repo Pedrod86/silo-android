@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import org.siloserver.silo.common.R
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -46,8 +48,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Silo+: the logo in the app's top bar. Silo's own wordmark, one of a few
- * Silo+ logos (drawn in the theme's colours), or your own picture from a file
+ * Omniplay: the logo in the app's top bar. The Omniplay wordmark, one of a few
+ * text logos (drawn in the theme's colours), or your own picture from a file
  * or a link. Kept on the device.
  */
 object SiloPlusLogo {
@@ -58,8 +60,8 @@ object SiloPlusLogo {
     const val CUSTOM = "custom"
 
     val choices = listOf(
-        Choice(SILO, "Silo"),
-        Choice("plus", "Silo+"),
+        Choice(SILO, "Omniplay"),
+        Choice("plus", "Wordmark"),
         Choice("outline", "Outline"),
         Choice("gradient", "Gradient"),
         Choice("badge", "Badge"),
@@ -103,7 +105,7 @@ object SiloPlusLogo {
         ensureLoaded(context)
     }
 
-    fun name(id: String = logoId) = choices.firstOrNull { it.id == id }?.name ?: "Silo"
+    fun name(id: String = logoId) = choices.firstOrNull { it.id == id }?.name ?: "Omniplay"
 
     fun select(context: Context, id: String) {
         if (id == CUSTOM && !customFile(context).exists()) return
@@ -140,11 +142,11 @@ object SiloPlusLogo {
     private suspend fun save(context: Context, bytes: ByteArray) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("That isn't a picture Silo+ can read")
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("That isn't a picture Omniplay can read")
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_SIDE * 2) sample *= 2
         var bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: throw IOException("That isn't a picture Silo+ can read")
+            ?: throw IOException("That isn't a picture Omniplay can read")
         val side = maxOf(bmp.width, bmp.height)
         if (side > MAX_SIDE) {
             val f = MAX_SIDE.toFloat() / side
@@ -181,27 +183,28 @@ fun SiloPlusLogoImage(
     val id = show ?: SiloPlusLogo.logoId
     val version = SiloPlusLogo.customVersion
     when (id) {
-        SiloPlusLogo.SILO -> Image(painter = silo, contentDescription = contentDescription, contentScale = ContentScale.Fit, modifier = with(SiloPlusHat) { modifier.santaHatOnWordmark() })
+        SiloPlusLogo.SILO -> Image(painter = painterResource(R.drawable.omniplay_logo), contentDescription = contentDescription, contentScale = ContentScale.Fit, modifier = with(SiloPlusHat) { modifier.santaHatOnWordmark() })
         SiloPlusLogo.CUSTOM -> {
             val bmp = remember(version) { SiloPlusLogo.customBitmap(context, version) }
             if (bmp != null) {
                 Image(bitmap = bmp, contentDescription = contentDescription, contentScale = ContentScale.Fit, modifier = modifier)
             } else {
-                Image(painter = silo, contentDescription = contentDescription, contentScale = ContentScale.Fit, modifier = with(SiloPlusHat) { modifier.santaHatOnWordmark() })
+                Image(painter = painterResource(R.drawable.omniplay_logo), contentDescription = contentDescription, contentScale = ContentScale.Fit, modifier = with(SiloPlusHat) { modifier.santaHatOnWordmark() })
             }
         }
         else -> DrawnLogo(id, modifier)
     }
 }
 
-/** The Silo+ logos, drawn as text in the theme's colours so they suit every theme. */
+/** The Omniplay logos, drawn as text in the theme's colours so they suit every theme. */
 @Composable
 private fun DrawnLogo(id: String, modifier: Modifier) {
     val p = SiloPlusThemes.p
     val density = LocalDensity.current
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
         val h = maxHeight
-        val size = with(density) { (h * 0.62f).toSp() }
+        // Sized to the slot as well as the bar, so the full name is never clipped.
+        val size = with(density) { minOf(h * 0.62f, maxWidth / 5f).toSp() }
         val bold = FontWeight.Bold
         // Christmas: a Santa hat on the first letter (see SiloPlusHat).
         var layout by remember(id) { mutableStateOf<TextLayoutResult?>(null) }
@@ -210,8 +213,8 @@ private fun DrawnLogo(id: String, modifier: Modifier) {
         when (id) {
             "plus" -> BasicText(
                 text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = p.text)) { append("Silo") }
-                    withStyle(SpanStyle(color = p.primary)) { append("+") }
+                    withStyle(SpanStyle(color = p.text)) { append("Omni") }
+                    withStyle(SpanStyle(color = p.primary)) { append("play") }
                 },
                 style = TextStyle(fontSize = size, fontWeight = bold, letterSpacing = (-0.02).em),
                 maxLines = 1,
@@ -227,8 +230,8 @@ private fun DrawnLogo(id: String, modifier: Modifier) {
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
-                    text = "SILO+",
-                    style = TextStyle(color = p.text, fontSize = with(density) { (h * 0.42f).toSp() }, fontWeight = bold, letterSpacing = 0.12.em),
+                    text = "OMNIPLAY",
+                    style = TextStyle(color = p.text, fontSize = with(density) { minOf(h * 0.42f, maxWidth / 7.5f).toSp() }, fontWeight = bold, letterSpacing = 0.04.em),
                     maxLines = 1,
                     overflow = TextOverflow.Clip,
                     modifier = hat,
@@ -236,7 +239,7 @@ private fun DrawnLogo(id: String, modifier: Modifier) {
                 )
             }
             "gradient" -> BasicText(
-                text = "silo+",
+                text = "Omniplay",
                 style = TextStyle(
                     brush = Brush.linearGradient(listOf(p.primary, Color(0xFF6EC6FF), p.text)),
                     fontSize = size,
@@ -256,7 +259,7 @@ private fun DrawnLogo(id: String, modifier: Modifier) {
                 contentAlignment = Alignment.Center,
             ) {
                 BasicText(
-                    text = "S+",
+                    text = "O",
                     style = TextStyle(color = p.onPrimary, fontSize = with(density) { (h * 0.48f).toSp() }, fontWeight = FontWeight.ExtraBold),
                     maxLines = 1,
                     modifier = hat,

@@ -37,7 +37,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Silo+ Set up a TV: copies a phone's Silo+ settings to a TV on the same
+ * Omniplay Set up a TV: copies a phone's Omniplay settings to a TV on the same
  * Wi-Fi. The TV shows a 6-digit code; the phone sends everything encrypted
  * with a key only the two of them can work out (an ECDH key exchange, tied to
  * the code so nobody else on the network can take the TV's place).
@@ -163,7 +163,7 @@ object SiloPlusTransfer {
         ka.doPhase(theirs, true)
         val md = MessageDigest.getInstance("SHA-256")
         md.update(ka.generateSecret())
-        md.update("silo+ setup v1".toByteArray())
+        md.update("Omniplay setup v1".toByteArray())
         md.update(code.toByteArray())
         md.update(tvPub)
         md.update(phonePub)
@@ -295,7 +295,7 @@ object SiloPlusTransfer {
     suspend fun send(context: Context, address: String, code: String): List<String> = withContext(Dispatchers.IO) {
         val base = "http://" + address.trim().removePrefix("http://").trimEnd('/')
         val hello = call("GET", "$base/hello", null)
-        val tvPubB64 = hello.optString("pub").takeIf { it.isNotEmpty() } ?: throw IOException("That isn't a Silo+ TV waiting for setup")
+        val tvPubB64 = hello.optString("pub").takeIf { it.isNotEmpty() } ?: throw IOException("That isn't a Omniplay TV waiting for setup")
         val mine = keyPair()
         val tvPub = Base64.decode(tvPubB64, Base64.NO_WRAP)
         val key = sessionKey(mine, publicKey(tvPubB64), code.trim(), tvPub, mine.public.encoded)

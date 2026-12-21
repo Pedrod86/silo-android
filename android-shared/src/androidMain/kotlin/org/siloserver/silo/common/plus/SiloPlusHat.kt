@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextLayoutResult
 
 /**
- * Silo+: a Santa hat on the S of the logo at Christmas (while the Christmas
+ * Omniplay: a Santa hat on the S of the logo at Christmas (while the Christmas
  * decorations are showing). The same shape is baked into the Christmas
  * startup splash (res/raw/startup_splash_christmas*.mp4).
  *
@@ -60,8 +60,8 @@ object SiloPlusHat {
     }
 
     /**
-     * The hat on Silo's wordmark (silo_wordmark: a 764×400 canvas with the S
-     * at x 195–393, top 73), drawn with ContentScale.Fit, centred.
+     * The hat on the Omniplay wordmark (a 764×400 canvas with the mark at
+     * x 19–190, top 115), drawn with ContentScale.Fit, centred.
      */
     fun Modifier.santaHatOnWordmark(): Modifier = drawWithContent {
         drawContent()
@@ -69,7 +69,7 @@ object SiloPlusHat {
         val scale = minOf(size.width / 764f, size.height / 400f)
         val ox = (size.width - 764f * scale) / 2f
         val oy = (size.height - 400f * scale) / 2f
-        drawSantaHat(ox + 195f * scale, oy + 73f * scale, 199f * scale)
+        drawSantaHat(ox + 22f * scale, oy + 139f * scale, 72f * scale)
     }
 
     /** The hat on the first letter of a text logo, once [layout] is known. */

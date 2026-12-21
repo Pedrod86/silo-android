@@ -351,7 +351,7 @@ fun TvMainShell(
         showAudiobooksTab = runCatching { tvLibraryScopeStore.getShowAudiobooksTab() }.getOrDefault(false)
         showAudiobooksTabResolved = true
     }
-    // Silo+: For You and Calendar only when switched on in Themes & fonts.
+    // Omniplay: For You and Calendar only when switched on in Themes & fonts.
     val plusShowExtraTabs = org.siloserver.silo.common.plus.SiloPlusThemes.showForYouCalendar
     val plusSideMenu = org.siloserver.silo.common.plus.SiloPlusThemes.tvMenu == "side"
     val visibleRoots = remember(libraries, showAudiobooksTab, plusShowExtraTabs) {
@@ -1283,7 +1283,7 @@ fun TvMainShell(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // Silo+ sidebar menu: leave its strip free on the left.
+                // Omniplay sidebar menu: leave its strip free on the left.
                 .padding(start = if (plusSideMenu) TvPlusRailWidth else 0.dp)
                 .nestedScroll(nestedScrollConnection)
                 .onFocusChanged { contentHasFocus = it.hasFocus }
@@ -1776,7 +1776,7 @@ fun TvMainShell(
                 .zIndex(1f),
         )
 
-        // Silo+: the menu as a sidebar (Themes & fonts → Menu → Sidebar).
+        // Omniplay: the menu as a sidebar (Themes & fonts → Menu → Sidebar).
         if (plusSideMenu && currentRoute != TvMainRoute.Settings.route && currentRoute != TvMainRoute.RequestDetail.ROUTE) {
             TvPlusSideRail(
                 destinations = visibleRoots,
@@ -1823,7 +1823,7 @@ fun TvMainShell(
         // a collapsed panel is just the library list and it grows rightward when
         // the flyout opens, instead of a fixed slab with dead space.
         val maxPanelWidthDp = TvCascadeSelectorMaxPanelWidth
-        // Silo+: Live TV's dropdown, persistently composed like For You's.
+        // Omniplay: Live TV's dropdown, persistently composed like For You's.
         run {
             val panel = TvTopMenuPanel.LiveTv
             val active = focusState.openPanel == panel
@@ -2309,7 +2309,7 @@ private fun TvProfileDropdown(
                 org.siloserver.silo.tv.plus.TvThemesActivity.start(appsContext)
             },
         )
-        // Silo+: several channels, films and shows at once.
+        // Omniplay: several channels, films and shows at once.
         ProfileDropdownRow(
             label = "Multi view",
             icon = Icons.Filled.GridView,
@@ -2318,7 +2318,7 @@ private fun TvProfileDropdown(
                 org.siloserver.silo.common.plugins.MultiViewActivity.start(appsContext)
             },
         )
-        // Silo+: play YouTube live streams, videos and playlists.
+        // Omniplay: play YouTube live streams, videos and playlists.
         ProfileDropdownRow(
             label = "YouTube",
             icon = Icons.Filled.SmartDisplay,
@@ -2327,7 +2327,7 @@ private fun TvProfileDropdown(
                 org.siloserver.silo.common.plus.YouTubeActivity.start(appsContext)
             },
         )
-        // Silo+: test the connection to the Silo server.
+        // Omniplay: test the connection to the Silo server.
         ProfileDropdownRow(
             label = "Speed test",
             icon = Icons.Filled.Speed,
@@ -2336,7 +2336,7 @@ private fun TvProfileDropdown(
                 org.siloserver.silo.common.plus.SpeedTestActivity.start(appsContext)
             },
         )
-        // Silo+: take a phone's Silo+ settings (sign-ins, theme, logo…).
+        // Omniplay: take a phone's Omniplay settings (sign-ins, theme, logo…).
         ProfileDropdownRow(
             label = "Set up from phone",
             icon = Icons.Filled.PhoneAndroid,
@@ -2346,7 +2346,7 @@ private fun TvProfileDropdown(
             },
         )
         ProfileDropdownRow(
-            label = "About Silo+",
+            label = "About Omniplay",
             icon = Icons.Filled.Info,
             onClick = {
                 onDismiss()
@@ -2354,7 +2354,7 @@ private fun TvProfileDropdown(
             },
         )
         ProfileDropdownRow(
-            label = "Silo+ updates",
+            label = "Omniplay updates",
             icon = Icons.Filled.SystemUpdate,
             onClick = {
                 onDismiss()

@@ -43,7 +43,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Silo+ Games network locations: Windows/NAS shares (SMB), FTP, SFTP and
+ * Omniplay Games network locations: Windows/NAS shares (SMB), FTP, SFTP and
  * WebDAV (Nextcloud, ownCloud). Saved with the password encrypted by the
  * device's keystore; browsed and copied from in [RemoteBrowserActivity].
  */
@@ -84,7 +84,7 @@ interface RemoteFs : Closeable {
     fun open(path: String): InputStream
 
     /**
-     * Reads from [offset] on, for streaming video with seeking (Silo+ network
+     * Reads from [offset] on, for streaming video with seeking (Omniplay network
      * shares). Each type overrides this with a real seek; this fallback skips.
      */
     fun openAt(path: String, offset: Long): InputStream {

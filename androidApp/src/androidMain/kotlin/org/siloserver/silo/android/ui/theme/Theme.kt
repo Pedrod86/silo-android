@@ -13,7 +13,7 @@ import org.siloserver.silo.common.plus.SiloPlusThemes
 
 // iOS pins .preferredColorScheme(.dark) in ContentView.swift, so Android matches by
 // always emitting the Plezy OLED scheme regardless of system or preference toggles.
-// Silo+: built from the active theme (SiloPlusThemes), so a theme recolours
+// Omniplay: built from the active theme (SiloPlusThemes), so a theme recolours
 // everything that reads the Material scheme as well as the Silo constants.
 private fun siloDarkColorScheme(palette: SiloPlusThemes.Palette) = darkColorScheme(
     primary = SiloPrimary,

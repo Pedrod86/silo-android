@@ -424,7 +424,7 @@ internal enum class TvSettingsCategory(
  * may not manage diagnostics (a kids profile, or a server that hides it).
  */
 internal fun tvSettingsVisibleCategories(diagnosticsEligible: Boolean): List<TvSettingsCategory> =
-    // Silo+: no Diagnostics category.
+    // Omniplay: no Diagnostics category.
     TvSettingsCategory.entries.filter { it != TvSettingsCategory.Diagnostics }
 
 /**
@@ -2426,7 +2426,7 @@ private fun TvServerSettingsPane(
                 )
             }
         }
-        // Silo+: sign in to Emby, Jellyfin and Plex from here (address,
+        // Omniplay: sign in to Emby, Jellyfin and Plex from here (address,
         // username and password; Plex also takes a link code).
         item {
             val context = androidx.compose.ui.platform.LocalContext.current
@@ -2434,7 +2434,7 @@ private fun TvServerSettingsPane(
             @Suppress("UNUSED_VARIABLE")
             val changes = org.siloserver.silo.common.emby.EmbyClient.changes.intValue
             SettingsGroup(title = "Media Servers") {
-                // Silo+: every saved Silo server, switched to from the hub.
+                // Omniplay: every saved Silo server, switched to from the hub.
                 val siloCount = org.siloserver.silo.common.plus.SiloPlusSiloServers.rows().size
                 SettingsValueRow(
                     label = "Silo servers",
@@ -2462,7 +2462,7 @@ private fun TvServerSettingsPane(
                 }
             }
         }
-        // Silo+ VPN: account, WireGuard/OpenVPN servers and the connection.
+        // Omniplay VPN: account, WireGuard/OpenVPN servers and the connection.
         item {
             val context = androidx.compose.ui.platform.LocalContext.current
             val vpnChanges = org.siloserver.silo.common.vpn.SiloVpn.changes.intValue

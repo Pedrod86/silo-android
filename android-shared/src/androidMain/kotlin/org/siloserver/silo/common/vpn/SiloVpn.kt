@@ -27,11 +27,11 @@ import org.json.JSONObject
 import org.siloserver.silo.common.emby.EmbyClient
 
 /**
- * Silo+ VPN (phone and TV): your VPN servers as WireGuard (.conf) and OpenVPN
+ * Omniplay VPN (phone and TV): your VPN servers as WireGuard (.conf) and OpenVPN
  * (.ovpn) files, plus your VPN username and password.
  *
- * - WireGuard runs inside Silo+, on WireGuard's own Android library.
- * - OpenVPN runs in the free OpenVPN for Android app ([OpenVpnRemote]); Silo+
+ * - WireGuard runs inside Omniplay, on WireGuard's own Android library.
+ * - OpenVPN runs in the free OpenVPN for Android app ([OpenVpnRemote]); Omniplay
  *   fills the username and password into the file before handing it over.
  *
  * Files and the password are kept encrypted with this device's keystore key.
@@ -276,7 +276,7 @@ object SiloVpn {
     /** Android's VPN permission for WireGuard; non-null means show this first. */
     fun wireGuardPermission(context: Context): Intent? = VpnService.prepare(context)
 
-    /** OpenVPN for Android: first may Silo+ control it, then its own VPN permission. */
+    /** OpenVPN for Android: first may Omniplay control it, then its own VPN permission. */
     suspend fun openVpnApiPermission(context: Context): Intent? = withContext(Dispatchers.IO) {
         remote(context).prepare(context.packageName)
     }
@@ -302,7 +302,7 @@ object SiloVpn {
 
     /** OpenVPN for Android's status levels (ConnectionStatus names). */
     private fun onOpenVpnStatus(state: String, message: String, level: String) {
-        // Silo+ was restarted while OpenVPN stayed up: show it again.
+        // Omniplay was restarted while OpenVPN stayed up: show it again.
         if (activeType == null && phase == Phase.OFF && level == "LEVEL_CONNECTED") {
             val last = lastOpenVpn ?: return
             activeType = OPENVPN
@@ -361,7 +361,7 @@ object SiloVpn {
                     else -> {
                         val config = openVpnConfig(context, text)
                         val r = remote(context)
-                        // Registering fails until Silo+ is allowed to control OpenVPN, so retry now.
+                        // Registering fails until Omniplay is allowed to control OpenVPN, so retry now.
                         if (remoteCallback == null) remoteCallback = r.registerStatus(::onOpenVpnStatus)
                         openVpnStartedAt = SystemClock.elapsedRealtime()
                         r.startVpn(config)
@@ -433,7 +433,7 @@ object SiloVpn {
         }
     }
 
-    // ---------- Set up a TV (copied with the other Silo+ settings) ----------
+    // ---------- Set up a TV (copied with the other Omniplay settings) ----------
 
     fun export(context: Context): JSONObject? {
         val list = profiles(context)

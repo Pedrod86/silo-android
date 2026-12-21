@@ -19,6 +19,6 @@ sealed class TvTopMenuPanel {
     /** The profile dropdown anchored under the avatar. */
     data object Profile : TvTopMenuPanel()
 
-    /** Silo+: Live TV's dropdown (Recently watched, Favourites, TV guide). */
+    /** Omniplay: Live TV's dropdown (Recently watched, Favourites, TV guide). */
     data object LiveTv : TvTopMenuPanel()
 }

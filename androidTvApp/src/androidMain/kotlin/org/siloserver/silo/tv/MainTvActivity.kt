@@ -130,10 +130,10 @@ class MainTvActivity : ComponentActivity() {
         TvFocusLog.d { "window focus ${if (hasFocus) "GAINED" else "LOST"}" }
     }
 
-    /** The Silo+ theme this screen was built with; see [onStart]. */
+    /** The Omniplay theme this screen was built with; see [onStart]. */
     private var plusThemeVersion = -1
 
-    /** Silo+: seasonal decorations over the app's screens (Themes → Decorations). */
+    /** Omniplay: seasonal decorations over the app's screens (Themes → Decorations). */
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
         org.siloserver.silo.common.plus.SiloPlusSeasons.attach(this)
@@ -155,7 +155,7 @@ class MainTvActivity : ComponentActivity() {
         // the navigation collector observes it as soon as it subscribes.
         handleIntent(intent)
 
-        // Silo+: offer new versions from GitHub releases.
+        // Omniplay: offer new versions from GitHub releases.
         org.siloserver.silo.common.plugins.SiloPlusUpdater.checkOnLaunch(this)
 
         // Recents and a warm return to Silo show a snapshot of its last screen.
@@ -296,7 +296,7 @@ class MainTvActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Silo+: back from Themes & fonts with a new theme or font. Parts of the
+        // Omniplay: back from Themes & fonts with a new theme or font. Parts of the
         // home screen keep the colours they were built with, so rebuild it.
         val plusVersion = org.siloserver.silo.common.plus.SiloPlusThemes.version
         if (plusThemeVersion != -1 && plusThemeVersion != plusVersion && !isInPictureInPictureMode) {

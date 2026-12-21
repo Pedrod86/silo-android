@@ -206,7 +206,7 @@ enum class Tab(
         Icons.Filled.Download,
     ),
 
-    // Silo+: tabs that open their own screens rather than a page in the
+    // Omniplay: tabs that open their own screens rather than a page in the
     // tab shell (see [isPlusScreen]). Their routes aren't destinations.
     LiveTv("plus/live-tv", CommonR.string.plus_tab_live_tv, Icons.Outlined.LiveTv, Icons.Filled.LiveTv),
     MediaServers("plus/media-servers", CommonR.string.plus_tab_media_servers, Icons.Outlined.Dns, Icons.Filled.Dns),

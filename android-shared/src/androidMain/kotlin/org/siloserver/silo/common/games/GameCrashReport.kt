@@ -7,7 +7,7 @@ import android.os.Build
 import java.io.File
 
 /**
- * Silo+ Games: notices when a game closed by itself, and why. The game
+ * Omniplay Games: notices when a game closed by itself, and why. The game
  * process leaves a marker while it runs and writes Java crashes to a file;
  * on Android 11+ the system also tells us how the process ended (including
  * native crashes inside an emulator).

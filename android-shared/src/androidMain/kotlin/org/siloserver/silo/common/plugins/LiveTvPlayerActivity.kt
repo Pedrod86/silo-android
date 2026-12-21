@@ -91,7 +91,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Silo+'s native player for the Xtream IPTV plugin: live channels and
+ * Omniplay's native player for the Xtream IPTV plugin: live channels and
  * movies/episodes, played by Media3.
  *
  * Live TV: channel zapping (D-pad, channel keys, number entry, last channel),
@@ -122,7 +122,7 @@ class LiveTvPlayerActivity : Activity() {
         val startMs: Long = 0L,
         /** Set for Emby items: who to tell about playback, so resume points and watched state sync. */
         val emby: JSONObject? = null,
-        /** Subtitle files to load beside the video (Silo+ network shares): url, mime, language, label. */
+        /** Subtitle files to load beside the video (Omniplay network shares): url, mime, language, label. */
         val subs: JSONArray? = null,
     ) {
         /** An Emby, Jellyfin or Plex item (not a network-share file, which reports only to this device). */
@@ -250,7 +250,7 @@ class LiveTvPlayerActivity : Activity() {
     private var wasInPip = false
     private var stoppedInBackground = false
 
-    // Silo+ Infuse-style extras: skip markers, Up Next, picture modes, gestures, track lists.
+    // Omniplay Infuse-style extras: skip markers, Up Next, picture modes, gestures, track lists.
     private var extras: PlusPlayerExtras? = null
     /** Subtitle files loaded beside the video (the server's own, or found online). */
     private val extraSubs = ArrayList<PlaybackExtrasApi.ExternalSub>()
@@ -414,7 +414,7 @@ class LiveTvPlayerActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // No spec: Silo+ just brought Live TV back to the front (out of PiP).
+        // No spec: Omniplay just brought Live TV back to the front (out of PiP).
         val spec = specOf(intent) ?: return
         // Report where the old item stopped before its list is replaced.
         embyStop()
@@ -496,7 +496,7 @@ class LiveTvPlayerActivity : Activity() {
         guideOnStart = spec.optBoolean("guide")
         gridOnStart = spec.optBoolean("grid")
         rawSpec = spec
-        // Silo+ Multi view can pick from this channel list later, from the menu too.
+        // Omniplay Multi view can pick from this channel list later, from the menu too.
         if (newEntries.any { it.type == "live" }) MultiViewActivity.saveChannels(this, spec)
         return true
     }
@@ -605,7 +605,7 @@ class LiveTvPlayerActivity : Activity() {
     private fun label(sizeSp: Float, color: Int = Color.WHITE, bold: Boolean = false): TextView = TextView(this).apply {
         setTextColor(color)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
-        // The font picked in Silo+'s Themes & fonts.
+        // The font picked in Omniplay's Themes & fonts.
         (if (bold) boldFace else plainFace)?.let { typeface = it } ?: run { if (bold) typeface = Typeface.DEFAULT_BOLD }
     }
 
@@ -821,7 +821,7 @@ class LiveTvPlayerActivity : Activity() {
         add(row2, audioBtn)
         add(row2, subsBtn)
         if (!hasLive) {
-            // Silo+: Infuse-style controls for films and episodes.
+            // Omniplay: Infuse-style controls for films and episodes.
             add(row2, button("Chapters") { extras?.showChapters() })
             if (entries.any { it.server != null }) add(row2, button("Find subtitles") { extras?.searchSubtitles() })
             add(row2, skipModeBtn)
@@ -841,7 +841,7 @@ class LiveTvPlayerActivity : Activity() {
         add(row2, sleepBtn)
         add(row2, clockBtn)
         add(row2, button("Multi view") {
-            // Silo+: this channel plus others, or films and shows from your servers.
+            // Omniplay: this channel plus others, or films and shows from your servers.
             val spec = rawSpec ?: return@button
             val e = entries.getOrNull(index)
             hideControls()
@@ -852,11 +852,11 @@ class LiveTvPlayerActivity : Activity() {
             SiloPlusAudio.showSettings(this) { rebuildForAudio() }
         })
         add(row2, button("Open in another app") {
-            // Silo+: hand this stream to VLC, Kodi, MX Player or another installed player.
+            // Omniplay: hand this stream to VLC, Kodi, MX Player or another installed player.
             val url = currentUrl ?: return@button
             val pos = player?.takeIf { it.isCurrentMediaItemLive != true }?.currentPosition ?: 0L
             hideControls()
-            if (SiloPlusPlayer.openExternal(this, url, entries.getOrNull(index)?.name ?: "Silo+", pos)) finish()
+            if (SiloPlusPlayer.openExternal(this, url, entries.getOrNull(index)?.name ?: "Omniplay", pos)) finish()
         })
         add(row2, button("Stream info") { toggleStats() })
         if (Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
@@ -2197,7 +2197,7 @@ class LiveTvPlayerActivity : Activity() {
     }
 
     /**
-     * Silo+: hold playback while the TV and receiver change frame rate, so HD
+     * Omniplay: hold playback while the TV and receiver change frame rate, so HD
      * audio (DTS-HD, TrueHD, E-AC3) isn't sent into a link that's re-syncing.
      */
     private fun settleAfterSwitch() {
@@ -2214,7 +2214,7 @@ class LiveTvPlayerActivity : Activity() {
 
     private var settleToken = 0
 
-    /** Silo+: rebuild the player so new audio settings apply, keeping the position. */
+    /** Omniplay: rebuild the player so new audio settings apply, keeping the position. */
     private fun rebuildForAudio() {
         val url = currentUrl ?: return
         val p = player
@@ -2344,7 +2344,7 @@ class LiveTvPlayerActivity : Activity() {
                 return@launch
             }
             if (entries.size > 1) infoSub.text = "${index + 1} of ${entries.size}"
-            // Silo+: skip markers, chapters and the server's subtitle files, before the stream starts.
+            // Omniplay: skip markers, chapters and the server's subtitle files, before the stream starts.
             e.server?.let { spec ->
                 val x = withTimeoutOrNull(5_000) { runCatching { PlaybackExtrasApi.load(this@LiveTvPlayerActivity, spec) }.getOrNull() }
                 if (x != null) {
@@ -2383,7 +2383,7 @@ class LiveTvPlayerActivity : Activity() {
 
     private fun buildPlayer(): ExoPlayer {
         val mode = decoder
-        // Silo+ audio: passthrough per format, delay, Fire TV DTS-HD handling.
+        // Omniplay audio: passthrough per format, delay, Fire TV DTS-HD handling.
         val delay = DelayAudioProcessor().apply { setDelayMs(SiloPlusAudio.delayMs(this@LiveTvPlayerActivity)) }
         val renderers = SiloPlusAudio.renderersFactory(this, delay)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
@@ -2477,12 +2477,12 @@ class LiveTvPlayerActivity : Activity() {
                     p.prepare()
                     return
                 }
-                // Silo+: the TV or receiver refused the passthrough audio: decode it here instead, as Infuse does.
+                // Omniplay: the TV or receiver refused the passthrough audio: decode it here instead, as Infuse does.
                 if ((error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
                         error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED) &&
                     SiloPlusAudio.fallBackToDecoding(this@LiveTvPlayerActivity, lastAudioFormat)
                 ) {
-                    showStatus("Passthrough failed for this audio, so Silo+ is decoding it instead", 4000)
+                    showStatus("Passthrough failed for this audio, so Omniplay is decoding it instead", 4000)
                     rebuildForAudio()
                     return
                 }
@@ -2692,7 +2692,7 @@ class LiveTvPlayerActivity : Activity() {
             pokeControls()
             return super.dispatchKeyEvent(event)
         }
-        // Silo+: OK on a Skip Intro button or the Up Next card.
+        // Omniplay: OK on a Skip Intro button or the Up Next card.
         if (extras?.handleKey(event) == true) return true
         if (code >= KeyEvent.KEYCODE_0 && code <= KeyEvent.KEYCODE_9 && live) {
             digits = (digits + (code - KeyEvent.KEYCODE_0)).takeLast(5)

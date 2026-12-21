@@ -3,7 +3,7 @@ package org.siloserver.silo.common.games
 import com.swordfish.libretrodroid.Variable
 
 /**
- * Silo+ Games: the consoles Silo+ can emulate. Nothing is built in: each
+ * Omniplay Games: the consoles Omniplay can emulate. Nothing is built in: each
  * console's emulator (a libretro core, the same ones RetroArch uses) is
  * downloaded from libretro's build server when the viewer installs it.
  */

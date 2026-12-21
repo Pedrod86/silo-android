@@ -106,7 +106,7 @@ fun SiloWordmark(
     modifier: Modifier = Modifier,
     width: Dp = 72.dp,
 ) {
-    // Silo+: Silo's wordmark, or the logo picked in Themes.
+    // Omniplay: Silo's wordmark, or the logo picked in Themes.
     org.siloserver.silo.common.plus.SiloPlusLogoImage(
         silo = painterResource(id = R.drawable.silo_wordmark),
         contentDescription = stringResource(CommonR.string.app_name),

@@ -20,7 +20,7 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
-        <!-- Silo+ VPN: OpenVPN for Android runs OpenVPN servers for Silo+. -->
+        <!-- Omniplay VPN: OpenVPN for Android runs OpenVPN servers for Omniplay. -->
         <package android:name="de.blinkt.openvpn" />
     </queries>
 
@@ -58,18 +58,18 @@
         <receiver
             android:name=".cast.SiloCastMediaIntentReceiver"
             android:exported="false" />
-        <!-- Silo+ themes and custom CSS (phone only). -->
+        <!-- Omniplay themes and custom CSS (phone only). -->
         <activity
             android:name=".ui.screens.settings.ThemeSettingsActivity"
             android:exported="false"
             android:label="Themes &amp; CSS"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Silo+ Live TV home-screen widget (phone only). -->
+        <!-- Omniplay Live TV home-screen widget (phone only). -->
         <receiver
             android:name=".widget.LiveTvWidget"
             android:exported="true"
-            android:label="Silo+ Live TV">
+            android:label="Omniplay Live TV">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="org.siloserver.silo.plus.LIVE_RECENTS_CHANGED" />
@@ -79,12 +79,12 @@
                 android:resource="@xml/silo_plus_live_widget_info" />
         </receiver>
 
-        <!-- Silo+ in-app updates: the package installer reports back here. -->
+        <!-- Omniplay in-app updates: the package installer reports back here. -->
         <receiver
             android:name="org.siloserver.silo.common.plugins.SiloPlusUpdater$UpdateStatusReceiver"
             android:exported="false" />
 
-        <!-- Silo+ native player for the Xtream IPTV plugin. -->
+        <!-- Omniplay native player for the Xtream IPTV plugin. -->
         <activity
             android:name="org.siloserver.silo.common.plugins.LiveTvPlayerActivity"
             android:exported="false"
@@ -237,7 +237,7 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
-        <!-- Silo+ updates: hands the downloaded APK to Android's installer. -->
+        <!-- Omniplay updates: hands the downloaded APK to Android's installer. -->
         <provider
             android:name="org.siloserver.silo.common.plugins.SiloPlusUpdateProvider"
             android:authorities="${applicationId}.plusupdate"
@@ -247,7 +247,7 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/silo_plus_update_paths" />
         </provider>
-        <!-- Silo+ Multi view: up to four live channels, films and episodes at once. -->
+        <!-- Omniplay Multi view: up to four live channels, films and episodes at once. -->
         <activity
             android:name="org.siloserver.silo.common.plugins.MultiViewActivity"
             android:exported="false"
@@ -255,7 +255,7 @@
             android:label="Multi view"
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
-        <!-- Silo+ VPN: VPN account, WireGuard/OpenVPN server files and the connection. -->
+        <!-- Omniplay VPN: VPN account, WireGuard/OpenVPN server files and the connection. -->
         <activity
             android:name="org.siloserver.silo.common.vpn.VpnActivity"
             android:exported="false"
@@ -272,7 +272,7 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
-        <!-- Silo+ YouTube: play YouTube live streams, videos and playlists. -->
+        <!-- Omniplay YouTube: play YouTube live streams, videos and playlists. -->
         <activity
             android:name="org.siloserver.silo.common.plus.YouTubeActivity"
             android:exported="true"
@@ -280,8 +280,8 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="YouTube"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-            <!-- Share a video from the YouTube app (or any link) to Silo+. -->
-            <intent-filter android:label="Play in Silo+">
+            <!-- Share a video from the YouTube app (or any link) to Omniplay. -->
+            <intent-filter android:label="Play in Omniplay">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
@@ -294,14 +294,14 @@
             android:label="YouTube"
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
-        <!-- Silo+ Speed test: ping, jitter and download speed to the Silo server. -->
+        <!-- Omniplay Speed test: ping, jitter and download speed to the Silo server. -->
         <activity
             android:name="org.siloserver.silo.common.plus.SpeedTestActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="Speed test"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Silo+ Set up a TV (phone) and Set up from phone (TV): copies Silo+ settings over the Wi-Fi. -->
+        <!-- Omniplay Set up a TV (phone) and Set up from phone (TV): copies Omniplay settings over the Wi-Fi. -->
         <activity
             android:name="org.siloserver.silo.common.plus.SetupTvActivity"
             android:exported="false"
@@ -314,21 +314,21 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="Set up from phone"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Silo+ Media Servers: Emby, Jellyfin and Plex in one place. -->
+        <!-- Omniplay Media Servers: Emby, Jellyfin and Plex in one place. -->
         <activity
             android:name="org.siloserver.silo.common.emby.MediaServersActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="Media Servers"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Silo+ network shares: videos straight off a NAS or computer (SMB, FTP, SFTP, WebDAV). -->
+        <!-- Omniplay network shares: videos straight off a NAS or computer (SMB, FTP, SFTP, WebDAV). -->
         <activity
             android:name="org.siloserver.silo.common.plus.shares.SharesActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="Network shares"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Silo+ media servers (Emby, Jellyfin, Plex) and the title page with every source of a search result. -->
+        <!-- Omniplay media servers (Emby, Jellyfin, Plex) and the title page with every source of a search result. -->
         <activity
             android:name="org.siloserver.silo.common.emby.EmbyActivity"
             android:exported="false"
@@ -336,7 +336,7 @@
             android:label="Emby"
             android:windowSoftInputMode="adjustResize"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Silo+ Games: library, system store and the emulator screen. -->
+        <!-- Omniplay Games: library, system store and the emulator screen. -->
         <!-- Games is offered in "Open with" and "Share" from file managers
              (ES, X-plore, Files) so a game file can be added in one step. -->
         <activity
@@ -344,9 +344,9 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
-            android:label="Silo+ Games"
+            android:label="Omniplay Games"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-            <intent-filter android:label="Add to Silo+ Games">
+            <intent-filter android:label="Add to Omniplay Games">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
@@ -365,7 +365,7 @@
                 <data android:mimeType="application/x-nintendo-ds-rom" />
                 <data android:mimeType="application/x-cue" />
             </intent-filter>
-            <intent-filter android:label="Add to Silo+ Games">
+            <intent-filter android:label="Add to Omniplay Games">
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />

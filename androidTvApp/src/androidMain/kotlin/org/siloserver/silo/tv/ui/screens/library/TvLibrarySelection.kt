@@ -36,7 +36,7 @@ import org.siloserver.silo.tv.ui.components.TvMediaCardActions
 import org.siloserver.silo.tv.ui.components.TvMenuExtra
 
 /*
- * Silo+ on TV: picking several titles in a library grid to mark them watched
+ * Omniplay on TV: picking several titles in a library grid to mark them watched
  * or unwatched, as in Plex and Emby. Hold OK on a card › Select several
  * starts it; OK then picks and unpicks, holding OK opens the actions for what
  * is picked, and Back stops picking.

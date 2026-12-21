@@ -256,7 +256,7 @@ object ShareMetadata {
             c.connectTimeout = 10_000
             c.readTimeout = 15_000
             c.setRequestProperty("Accept", "application/json")
-            c.setRequestProperty("User-Agent", "Silo+ (Android)")
+            c.setRequestProperty("User-Agent", "Omniplay (Android)")
             if (c.responseCode !in 200..299) return null
             val t = c.inputStream.bufferedReader().use { it.readText() }.trim()
             return when {

@@ -16,11 +16,11 @@ import org.siloserver.silo.model.section.SectionCollectionCard
 import java.time.Instant
 
 /**
- * Silo+: a "Continue watching" row on Home for the Emby, Jellyfin and Plex
+ * Omniplay: a "Continue watching" row on Home for the Emby, Jellyfin and Plex
  * servers you signed in to. Silo's own Continue watching only lists Silo
  * titles, so films and episodes started on a server were missing from Home.
  *
- * The servers keep the resume points (the Silo+ player reports them), so
+ * The servers keep the resume points (the Omniplay player reports them), so
  * every device signed in to the same server shows the same row. The last
  * answer is kept on the device so Home can show it straight away.
  */

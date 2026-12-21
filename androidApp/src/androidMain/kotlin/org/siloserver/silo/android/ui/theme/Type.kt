@@ -98,7 +98,7 @@ private fun buildTypography() = Typography(
     labelSmall = SiloSmallStyle,
 )
 
-// Silo+: the picked font replaces the system face in these styles.
+// Omniplay: the picked font replaces the system face in these styles.
 private fun TextStyle.plusFont(): TextStyle {
     val family = SiloPlusThemes.family(FontFamily.Default)
     return if (family == FontFamily.Default) this else copy(fontFamily = family)

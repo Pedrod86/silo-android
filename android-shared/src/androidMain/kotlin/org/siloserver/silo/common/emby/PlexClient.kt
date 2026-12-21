@@ -11,10 +11,10 @@ import java.net.URL
 import java.net.URLEncoder
 
 /**
- * Silo+ Plex: sign-in through plex.tv (a link code or the account's
+ * Omniplay Plex: sign-in through plex.tv (a link code or the account's
  * email/username and password), finding the account's servers, and the
  * server API. Plex items are turned into the same shape Emby uses
- * (Id, Name, Type, UserData, MediaSources…) so the Silo+ screens show
+ * (Id, Name, Type, UserData, MediaSources…) so the Omniplay screens show
  * every server the same way.
  */
 object PlexClient {
@@ -32,11 +32,11 @@ object PlexClient {
         val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1.0"
         c.setRequestProperty("Accept", "application/json")
         c.setRequestProperty("X-Plex-Client-Identifier", EmbyClient.deviceId(context))
-        c.setRequestProperty("X-Plex-Product", "Silo+")
+        c.setRequestProperty("X-Plex-Product", "Omniplay")
         c.setRequestProperty("X-Plex-Version", version)
         c.setRequestProperty("X-Plex-Platform", "Android")
         c.setRequestProperty("X-Plex-Device", android.os.Build.MODEL ?: "Android")
-        c.setRequestProperty("X-Plex-Device-Name", "Silo+ on " + (android.os.Build.MODEL ?: "Android"))
+        c.setRequestProperty("X-Plex-Device-Name", "Omniplay on " + (android.os.Build.MODEL ?: "Android"))
         if (token != null) c.setRequestProperty("X-Plex-Token", token)
     }
 
@@ -311,7 +311,7 @@ object PlexClient {
         }
     }
 
-    // ---------- Plex → the shape the Silo+ screens use ----------
+    // ---------- Plex → the shape the Omniplay screens use ----------
 
     private fun toItem(m: JSONObject): JSONObject {
         val type = m.optString("type")
@@ -350,7 +350,7 @@ object PlexClient {
             ud.put("PlaybackPositionTicks", offset * 10_000)
             if (m.optLong("duration") > 0) ud.put("PlayedPercentage", offset * 100.0 / m.optLong("duration"))
         }
-        // When it was last watched, for Silo+'s Continue watching row on Home.
+        // When it was last watched, for Omniplay's Continue watching row on Home.
         if (m.optLong("lastViewedAt") > 0) ud.put("_lastAt", m.optLong("lastViewedAt") * 1000)
         o.put("UserData", ud)
         // Episodes and seasons

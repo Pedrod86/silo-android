@@ -126,7 +126,7 @@ fun SearchScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            // Silo+: remember searches that found something.
+            // Omniplay: remember searches that found something.
             org.siloserver.silo.common.plus.SiloPlusSearchHistory.ensureLoaded(androidx.compose.ui.platform.LocalContext.current)
             org.siloserver.silo.common.plus.RememberSearch(state.query, found = state.results.isNotEmpty() || state.people.isNotEmpty() || state.boxSets.isNotEmpty())
             SearchBar(
@@ -207,7 +207,7 @@ fun SearchScreen(
             @Composable
             fun RequestSearchFooter() {
                 Column {
-                // Silo+: the same search on every connected Emby and Jellyfin server.
+                // Omniplay: the same search on every connected Emby and Jellyfin server.
                 org.siloserver.silo.common.emby.MediaServerSearchSection(
                     query = state.query,
                     tv = false,
@@ -253,7 +253,7 @@ fun SearchScreen(
                     }
                 }
                 !state.hasSearched && state.query.isBlank() && org.siloserver.silo.common.plus.SiloPlusSearchHistory.items.isNotEmpty() -> {
-                    // Silo+: recent searches, tap one to search it again.
+                    // Omniplay: recent searches, tap one to search it again.
                     org.siloserver.silo.common.plus.RecentSearches(
                         onPick = { viewModel.onQueryChanged(it) },
                         tv = false,

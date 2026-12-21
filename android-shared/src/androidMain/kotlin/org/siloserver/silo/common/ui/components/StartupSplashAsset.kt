@@ -24,7 +24,7 @@ import org.siloserver.silo.common.plus.SiloPlusSeasons
  */
 @RawRes
 fun startupSplashRes(context: Context): Int {
-    // Silo+: at Christmas the S wears a Santa hat (same timing and sizes).
+    // Omniplay: at Christmas the S wears a Santa hat (same timing and sizes).
     SiloPlusSeasons.ensureLoaded(context)
     val christmas = SiloPlusSeasons.current() == SiloPlusSeasons.Season.CHRISTMAS
     return when {

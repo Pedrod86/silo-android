@@ -16,7 +16,7 @@ import org.siloserver.silo.common.plugins.LiveTvRecents
 import java.io.File
 
 /**
- * Silo+ home-screen widget (phone): the four channels watched most
+ * Omniplay home-screen widget (phone): the four channels watched most
  * recently, one tap from playing, plus a shortcut into the TV guide.
  */
 class LiveTvWidget : AppWidgetProvider() {
@@ -50,7 +50,7 @@ class LiveTvWidget : AppWidgetProvider() {
             views.setViewVisibility(R.id.widget_empty, if (recent.isEmpty()) View.VISIBLE else View.GONE)
             views.setViewVisibility(R.id.widget_tiles, if (recent.isEmpty()) View.GONE else View.VISIBLE)
 
-            // "Guide ›": the newest channel, with the guide open. Without one, open Silo+.
+            // "Guide ›": the newest channel, with the guide open. Without one, open Omniplay.
             val guideIntent = recent.firstOrNull()?.let { r ->
                 LiveTvRecents.specFor(context, r.id, true)?.let { LiveTvPlayerActivity.intent(context, it) }
             } ?: context.packageManager.getLaunchIntentForPackage(context.packageName)

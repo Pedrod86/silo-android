@@ -65,7 +65,7 @@ internal val TvPlusRailWidth = 76.dp
 private val TvPlusRailOpenWidth = 248.dp
 
 /**
- * Silo+ on TV: the menu as a sidebar on the left instead of Silo's top bar
+ * Omniplay on TV: the menu as a sidebar on the left instead of Silo's top bar
  * (Themes & fonts → Menu). Icons only until it has focus, then it widens to
  * show labels. Left from the content's left edge reaches it; Right goes back.
  */
@@ -104,7 +104,7 @@ internal fun TvPlusSideRail(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                text = if (open) "Silo+" else "S+",
+                text = if (open) "Omniplay" else "S+",
                 color = SiloOnSurface,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Black,

@@ -177,7 +177,7 @@ fun TvForYouSelector(
 }
 
 /**
- * Silo+: Live TV's dropdown under its top-bar tab. Recently watched opens
+ * Omniplay: Live TV's dropdown under its top-bar tab. Recently watched opens
  * your last channels, Favourites your favourite channels, and TV guide the
  * full guide.
  */
@@ -231,7 +231,7 @@ fun TvLiveTvSelector(
             focusRequester = guideFocus,
             onSelect = onGuide,
         )
-        // Silo+: the IPTV plugin's own page, for playlists, the channel
+        // Omniplay: the IPTV plugin's own page, for playlists, the channel
         // editor, settings and the IPTV panel.
         CascadeActionRow(
             title = "IPTV page & editor",

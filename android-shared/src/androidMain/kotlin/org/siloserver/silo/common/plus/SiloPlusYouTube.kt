@@ -47,8 +47,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Silo+ YouTube (phone and TV): play YouTube live streams, videos and
- * playlists inside Silo+.
+ * Omniplay YouTube (phone and TV): play YouTube live streams, videos and
+ * playlists inside Omniplay.
  *
  * Playback uses YouTube's own embedded player (the IFrame player) in a
  * full-screen WebView, so it follows YouTube's rules: ads play as YouTube
@@ -348,9 +348,9 @@ class YouTubeActivity : Activity() {
 
         add(text(if (isTv) 30f else 24f, bold = true).apply { text = "YouTube" }, 0)
         add(text(15f, muted = true).apply {
-            text = "Play a YouTube live stream, video or playlist in Silo+. Paste a link, a video ID, " +
+            text = "Play a YouTube live stream, video or playlist in Omniplay. Paste a link, a video ID, " +
                 "or a channel's link or @handle to watch that channel live." +
-                if (isTv) "" else " You can also share a video from the YouTube app to Silo+."
+                if (isTv) "" else " You can also share a video from the YouTube app to Omniplay."
         }, 6)
 
         input = EditText(this).apply {
@@ -402,7 +402,7 @@ class YouTubeActivity : Activity() {
 
         add(text(13f, muted = true).apply {
             text = "Plays with YouTube's own player, so YouTube's ads and rules apply. Some owners only let their videos " +
-                "play on YouTube; for those, Silo+ offers to open the YouTube app."
+                "play on YouTube; for those, Omniplay offers to open the YouTube app."
         }, 22)
 
         handleShare(intent)

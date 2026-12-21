@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 import kotlin.random.Random
 
 /**
- * Silo+ Games: a small web page on this device, so games can be sent to it
+ * Omniplay Games: a small web page on this device, so games can be sent to it
  * from a phone or computer on the same Wi-Fi (TVs rarely have a file
  * browser). Only works while the Add games screen is open, and only with
  * the code shown on screen.
@@ -77,7 +77,7 @@ class GameUploadServer(
 
         // Every address carries the code from the screen.
         if (!path.startsWith("/$code")) {
-            send(out, 403, "text/plain", "Use the address shown on your Silo+ screen.".toByteArray())
+            send(out, 403, "text/plain", "Use the address shown on your Omniplay screen.".toByteArray())
             return
         }
         val rest = path.removePrefix("/$code")
@@ -148,12 +148,12 @@ class GameUploadServer(
     }.getOrNull()
 
     private fun page(): String = """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Send games to Silo+</title>
+<title>Send games to Omniplay</title>
 <style>body{font:16px system-ui,sans-serif;background:#0b0a1e;color:#eeeaff;margin:0;padding:24px;max-width:640px}
 h1{font-size:24px}.box{border:2px dashed #7c5cff;border-radius:16px;padding:28px;text-align:center;margin:18px 0}
 button,label.btn{background:#7c5cff;color:#fff;border:0;border-radius:999px;padding:12px 22px;font-size:16px;font-weight:600;cursor:pointer;display:inline-block}
 li{margin:6px 0}.ok{color:#5eead4}.bad{color:#ff8a9a}small{color:#a9a3cc}progress{width:100%;height:10px}</style></head><body>
-<h1>🎮 Send games to Silo+</h1>
+<h1>🎮 Send games to Omniplay</h1>
 <p><small>Pick game files (and BIOS-free discs: the .cue with its .bin files). They're copied to the device showing this address and appear in its Games library.</small></p>
 <div class="box" id="drop"><label class="btn">Choose files<input id="f" type="file" multiple hidden></label><p><small>or drop files here</small></p></div>
 <progress id="p" value="0" max="1" hidden></progress><ul id="l"></ul>
@@ -166,7 +166,7 @@ async function send(files){
       x.upload.onprogress=function(e){p.value=done+e.loaded};x.onload=function(){x.status==200?ok():bad(x.responseText)};x.onerror=function(){bad('network')};x.send(f)});
       done+=f.size;li.textContent=f.name+' ✓';li.className='ok';}
     catch(e){li.textContent=f.name+' ✗ '+e;li.className='bad';}}
-  await fetch('done',{method:'POST'});var li=document.createElement('li');li.textContent='Done. Check the Games library on your Silo+ screen.';li.className='ok';l.appendChild(li);
+  await fetch('done',{method:'POST'});var li=document.createElement('li');li.textContent='Done. Check the Games library on your Omniplay screen.';li.className='ok';l.appendChild(li);
 }
 document.getElementById('f').onchange=function(e){send(Array.from(e.target.files))};
 var d=document.getElementById('drop');d.ondragover=function(e){e.preventDefault()};d.ondrop=function(e){e.preventDefault();send(Array.from(e.dataTransfer.files))};

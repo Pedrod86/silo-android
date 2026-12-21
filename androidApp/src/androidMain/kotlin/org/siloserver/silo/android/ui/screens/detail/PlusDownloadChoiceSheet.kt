@@ -64,7 +64,7 @@ internal fun plusVersionLabel(v: FileVersion): String {
 }
 
 /**
- * Silo+: what to download. Each version (file) of the title, its original
+ * Omniplay: what to download. Each version (file) of the title, its original
  * first, then only the smaller copies the server can make from it: a preset
  * appears under a version only when it is below that version's picture
  * height (or bitrate, when the height is unknown).

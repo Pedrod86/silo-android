@@ -19,7 +19,7 @@ import org.siloserver.silo.tv.ui.components.marquee.TvMarqueeButton
 import org.siloserver.silo.tv.ui.components.marquee.TvMarqueeButtonKind
 
 /**
- * Silo+ on TV sign-in: Emby, Jellyfin and Plex buttons, for using the app
+ * Omniplay on TV sign-in: Emby, Jellyfin and Plex buttons, for using the app
  * without a Silo server. Each opens that server, or its sign-in.
  */
 @Composable
@@ -62,7 +62,7 @@ internal fun TvPlusOtherServers(modifier: Modifier = Modifier) {
                     )
                 }
             }
-            // Silo+ VPN: sign in to the VPN before (or without) Silo.
+            // Omniplay VPN: sign in to the VPN before (or without) Silo.
             TvMarqueeButton(
                 onClick = { org.siloserver.silo.common.vpn.VpnActivity.start(context) },
                 kind = TvMarqueeButtonKind.Glass,

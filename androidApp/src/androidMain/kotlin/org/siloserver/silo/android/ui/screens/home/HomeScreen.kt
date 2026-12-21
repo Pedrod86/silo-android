@@ -160,7 +160,7 @@ fun HomeScreen(
     val populatedServerSections = remember(sections) { sections.filter { it.hasCards } }
     // No hero billboard on phone (matches iOS): a `featured` section is just
     // another row, rendered in the order the server configured it.
-    // Silo+: recently watched live channels and Continue watching on your
+    // Omniplay: recently watched live channels and Continue watching on your
     // media servers lead Home; both follow you across devices.
     val context = LocalContext.current
     val liveRecents by remember(context) {

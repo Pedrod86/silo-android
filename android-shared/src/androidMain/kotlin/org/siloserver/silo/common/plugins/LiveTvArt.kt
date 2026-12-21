@@ -16,7 +16,7 @@ import android.text.TextPaint
 import android.text.TextUtils
 
 /**
- * Silo+ artwork for live channels: a television showing the channel, as a
+ * Omniplay artwork for live channels: a television showing the channel, as a
  * 2:3 poster for Home's cards and a 16:9 backdrop for the TV home screen's
  * hero. Drawn on the device from the channel's logo.
  */

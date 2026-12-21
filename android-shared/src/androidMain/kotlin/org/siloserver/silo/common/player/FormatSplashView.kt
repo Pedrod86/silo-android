@@ -11,11 +11,11 @@ import android.view.View
 import kotlin.math.ceil
 
 /**
- * Silo+: the format names shown in the top-right corner for a few seconds when
+ * Omniplay: the format names shown in the top-right corner for a few seconds when
  * a title starts, such as "Dolby VISION | Dolby ATMOS", as an Android TV box
  * does. Plain lettering, not Dolby's or DTS's logo, which need a licence.
  *
- * A plain view, so the Compose players and the Silo+ player share it.
+ * A plain view, so the Compose players and the Omniplay player share it.
  */
 class FormatSplashView(context: Context, private val large: Boolean) : View(context) {
 

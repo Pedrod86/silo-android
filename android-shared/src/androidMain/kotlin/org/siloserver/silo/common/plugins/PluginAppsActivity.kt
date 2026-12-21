@@ -143,7 +143,7 @@ class PluginAppsActivity : Activity() {
         window.decorView.setBackgroundColor(BG)
         buildList()
         setContentView(root)
-        // Silo+ screen fit (overscan) on TV, as set in Themes & fonts.
+        // Omniplay screen fit (overscan) on TV, as set in Themes & fonts.
         if (isTv) {
             org.siloserver.silo.common.plus.SiloPlusThemes.ensureLoaded(this)
             val f = org.siloserver.silo.common.plus.SiloPlusThemes.insetFraction
@@ -418,7 +418,7 @@ class PluginAppsActivity : Activity() {
         return wv
     }
 
-    /** Silo+ (phone): the chosen theme's colours and the custom CSS from Settings → Themes & CSS. */
+    /** Omniplay (phone): the chosen theme's colours and the custom CSS from Settings → Themes & CSS. */
     private fun injectCustomCss(view: WebView) {
         val css = getSharedPreferences("silo_plus_theme", Context.MODE_PRIVATE).getString("plugin_css", "").orEmpty()
         if (css.isBlank()) return
@@ -503,7 +503,7 @@ class PluginAppsActivity : Activity() {
     }
 
     companion object {
-        // Silo+: the list follows the theme picked in Themes & fonts.
+        // Omniplay: the list follows the theme picked in Themes & fonts.
         private val theme get() = org.siloserver.silo.common.plus.SiloPlusThemes.p
         private val BG get() = theme.page.toArgb()
         private val ROW get() = theme.surfaceElevated.toArgb()
@@ -538,7 +538,7 @@ class PluginAppsActivity : Activity() {
             if (spec != null) LiveTvPlayerActivity.start(context, spec) else startLiveTv(context)
         }
 
-        /** Live TV › Favourites: your favourite channels; the page's Favourites tab until Silo+ has them. */
+        /** Live TV › Favourites: your favourite channels; the page's Favourites tab until Omniplay has them. */
         fun startLiveTvFavourites(context: Context) {
             val spec = MultiViewActivity.favouritesSpec(context)
             if (spec != null) {
@@ -572,7 +572,7 @@ class PluginAppsActivity : Activity() {
         fun startLiveTv(context: Context) {
             // A channel already playing (full screen or in PiP) comes back to the front.
             if (LiveTvPlayerActivity.resumeIfRunning(context)) return
-            // Silo+: straight into Live TV (the last channel list, the last
+            // Omniplay: straight into Live TV (the last channel list, the last
             // channel, with the TV guide open). The plugin page only opens the
             // first time, before there is a list; it stays under Apps.
             val spec = MultiViewActivity.liveTvSpec(context)

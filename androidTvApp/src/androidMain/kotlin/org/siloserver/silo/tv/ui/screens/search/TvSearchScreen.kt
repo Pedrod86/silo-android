@@ -137,7 +137,7 @@ fun TvSearchScreen(
     requestSearchViewModel: RequestSearchViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
-    // Silo+: remember searches that found something.
+    // Omniplay: remember searches that found something.
     org.siloserver.silo.common.plus.SiloPlusSearchHistory.ensureLoaded(androidx.compose.ui.platform.LocalContext.current)
     org.siloserver.silo.common.plus.RememberSearch(state.query, found = state.items.isNotEmpty() || state.people.isNotEmpty())
     OnViewerAccessChanged(koinInject<AccessChangeSignals>(), viewModel.accessChanges) { viewModel.refreshForAccessChange() }
@@ -798,7 +798,7 @@ fun TvSearchScreen(
             },
             footer = {
                 Column {
-                // Silo+: the same search on every connected Emby and Jellyfin server.
+                // Omniplay: the same search on every connected Emby and Jellyfin server.
                 org.siloserver.silo.common.emby.MediaServerSearchSection(
                     query = state.query,
                     tv = true,
@@ -859,7 +859,7 @@ fun TvSearchScreen(
             },
             emptyState = {
                 when {
-                    // Silo+: recent searches, OK on one to search it again.
+                    // Omniplay: recent searches, OK on one to search it again.
                     state.query.isBlank() && org.siloserver.silo.common.plus.SiloPlusSearchHistory.items.isNotEmpty() ->
                         org.siloserver.silo.common.plus.RecentSearches(
                             onPick = {

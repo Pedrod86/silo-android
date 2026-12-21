@@ -25,7 +25,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Silo+ updates itself from its GitHub releases
+ * Omniplay updates itself from its GitHub releases
  * (github.com/Pedrod86/silo-android, tags `plus-vX.Y.Z`).
  *
  * On launch (at most every 6 hours) it checks the latest release; if it is
@@ -53,7 +53,7 @@ object SiloPlusUpdater {
 
     /** From Settings: always checks and says when it's up to date. */
     fun checkNow(activity: Activity) {
-        Toast.makeText(activity, "Checking for Silo+ updates…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(activity, "Checking for Omniplay updates…", Toast.LENGTH_SHORT).show()
         check(activity, quiet = false)
     }
 
@@ -79,7 +79,7 @@ object SiloPlusUpdater {
                     if (quiet && skipped == release.version) return@launch
                     offer(activity, release, current)
                 }
-                else -> if (!quiet) Toast.makeText(activity, "Silo+ is up to date ($current)", Toast.LENGTH_SHORT).show()
+                else -> if (!quiet) Toast.makeText(activity, "Omniplay is up to date ($current)", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -158,7 +158,7 @@ object SiloPlusUpdater {
         val notes = release.notes.lineSequence().filter { it.isNotBlank() }.take(8).joinToString("\n").take(600)
         val mb = if (release.size > 0) " (${release.size / (1024 * 1024)} MB)" else ""
         AlertDialog.Builder(activity)
-            .setTitle("Silo+ ${release.version} is available")
+            .setTitle("Omniplay ${release.version} is available")
             .setMessage("You have $current.$mb\n\n$notes")
             .setPositiveButton("Update") { _, _ -> download(activity, release) }
             .setNeutralButton("Skip this version") { _, _ ->
@@ -171,7 +171,7 @@ object SiloPlusUpdater {
     private fun download(activity: Activity, release: Release) {
         val pad = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 24f, activity.resources.displayMetrics).toInt()
         val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        val label = TextView(activity).apply { text = "Downloading Silo+ ${release.version}…" }
+        val label = TextView(activity).apply { text = "Downloading Omniplay ${release.version}…" }
         val box = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad / 2)
@@ -320,7 +320,7 @@ object SiloPlusUpdater {
                     // Try Android's own install screen with the same file before giving up.
                     if (openSystemInstaller(context)) return
                     val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
-                    Toast.makeText(context, "Silo+ update didn't install. $msg".trim(), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Omniplay update didn't install. $msg".trim(), Toast.LENGTH_LONG).show()
                 }
             }
         }

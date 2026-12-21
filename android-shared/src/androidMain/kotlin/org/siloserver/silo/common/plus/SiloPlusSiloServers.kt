@@ -12,7 +12,7 @@ import org.siloserver.silo.network.ServerRegistry
 import org.siloserver.silo.network.accountsOn
 
 /**
- * Silo+ "Silo servers": every saved Silo server in the Media Servers hub, next
+ * Omniplay "Silo servers": every saved Silo server in the Media Servers hub, next
  * to Emby, Jellyfin and Plex. The hub can't switch servers itself, so it
  * leaves a [Request] here and brings the app back; the phone and TV
  * navigation pick it up and run the app's own account switch (Change

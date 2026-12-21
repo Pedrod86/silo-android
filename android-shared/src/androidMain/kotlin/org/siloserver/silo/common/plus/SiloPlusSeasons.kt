@@ -24,7 +24,7 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Silo+ seasonal decorations: snow and lights at Christmas, confetti at New
+ * Omniplay seasonal decorations: snow and lights at Christmas, confetti at New
  * Year, hearts for Valentine's, and so on, drawn lightly over the app's main
  * screens. Automatic by date, a chosen season, or off. Never over the player:
  * the player screens call [HideWhilePlaying], and Live TV / Multi view run in

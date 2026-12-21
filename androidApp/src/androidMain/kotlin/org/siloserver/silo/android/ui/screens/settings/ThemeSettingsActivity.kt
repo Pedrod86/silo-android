@@ -63,7 +63,7 @@ import kotlinx.coroutines.launch
 import org.siloserver.silo.android.ui.theme.SiloTheme
 
 /**
- * Silo+ (phone only): pick a colour theme and edit custom CSS. A theme
+ * Omniplay (phone only): pick a colour theme and edit custom CSS. A theme
  * recolours the whole app at once; CSS colour variables override it, and the
  * stylesheet is also added to plugin pages.
  */
@@ -84,7 +84,7 @@ class ThemeSettingsActivity : ComponentActivity() {
     }
 }
 
-private const val CSS_EXAMPLE = """/* Colours for the Silo+ app */
+private const val CSS_EXAMPLE = """/* Colours for the Omniplay app */
 :root {
   --page: #0b0a1e;
   --card: #1b1840;
@@ -384,7 +384,7 @@ private fun ThemeCard(theme: SiloPlusThemes.Palette, selected: Boolean, textColo
     }
 }
 
-/** Silo+: the top-bar logo. Silo's own, a Silo+ logo, or your own picture (from the phone or a link). */
+/** Omniplay: the top-bar logo. Silo's own, a Omniplay logo, or your own picture (from the phone or a link). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LogoSection() {
@@ -488,7 +488,7 @@ private fun LogoSection() {
     }
 }
 
-/** Silo+: seasonal decorations (snow at Christmas and so on), automatic, a chosen one, or off. */
+/** Omniplay: seasonal decorations (snow at Christmas and so on), automatic, a chosen one, or off. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DecorationsSection() {

@@ -103,7 +103,7 @@ fun SiloLogo(modifier: Modifier = Modifier) {
     ) {
         Image(
             painter = painterResource(id = R.drawable.silo_wordmark),
-            contentDescription = "Silo", // i18n-ignore
+            contentDescription = "Omniplay", // i18n-ignore
             modifier = Modifier
                 .fillMaxWidth()
                 .height(64.dp),

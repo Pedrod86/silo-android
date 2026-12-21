@@ -20,7 +20,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Silo+ TV guide grid: channels down the side, time across the top, one
+ * Omniplay TV guide grid: channels down the side, time across the top, one
  * cell per programme. Works with a remote (D-pad moves between programmes
  * and channels, OK picks) and with touch (drag to scroll, tap to pick).
  *
@@ -93,7 +93,7 @@ class GuideGridView(context: Context, private val tv: Boolean) : View(context) {
     }
     private val tick = Paint().apply { color = Color.argb(60, 255, 255, 255) }
     // Text sizes are capped by the row height, so large system text or a
-    // tall font still fits inside each box. The font is Silo+'s pick.
+    // tall font still fits inside each box. The font is Omniplay's pick.
     private val face = run {
         org.siloserver.silo.common.plus.SiloPlusThemes.ensureLoaded(context)
         org.siloserver.silo.common.plus.SiloPlusThemes.typeface(context)

@@ -29,7 +29,7 @@ import org.json.JSONObject
 import org.koin.java.KoinJavaComponent
 
 /**
- * Silo+ "Missing metadata": reads a title's name (as the scanner parsed it
+ * Omniplay "Missing metadata": reads a title's name (as the scanner parsed it
  * from the folder and file names, else the title shown), asks the server's
  * metadata providers (TMDB, TheTVDB, IMDb and any metadata plugins) for
  * matches, and applies the best one. A clear match is applied straight away;

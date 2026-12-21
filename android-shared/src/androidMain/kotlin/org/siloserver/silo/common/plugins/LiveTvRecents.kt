@@ -25,7 +25,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Silo+: the live channels you watched most recently, shown as a
+ * Omniplay: the live channels you watched most recently, shown as a
  * "Live TV · Recently watched" row at the top of Home on phone and TV.
  *
  * The list is kept on the Silo server by the Xtream IPTV plugin (1.8 and
@@ -73,7 +73,7 @@ object LiveTvRecents {
             val app = context.applicationContext
             state.value = read(app)
             loaded = true
-            // Cards drawn by Silo+ before 1.7 are redrawn as the TV artwork.
+            // Cards drawn by Omniplay before 1.7 are redrawn as the TV artwork.
             if (state.value.any { !it.poster.contains("/$ART_PREFIX") || !it.backdrop.contains("/$BACKDROP_PREFIX") }) {
                 Thread { runCatching { migrate(app) } }.start()
             }
@@ -281,7 +281,7 @@ object LiveTvRecents {
 
     private const val ART_PREFIX = "tv3_"
 
-    /** Backdrops with the family on the sofa, in blue (Silo+ 2.10). Older ones are redrawn. */
+    /** Backdrops with the family on the sofa, in blue (Omniplay 2.10). Older ones are redrawn. */
     private const val BACKDROP_PREFIX = "bd4_"
 
     private fun safeId(id: String) = id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(60)

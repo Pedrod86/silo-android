@@ -1,4 +1,4 @@
-name: Silo Plus APKs
+name: Omniplay APKs
 
 # Builds the Silo Plus phone and TV APKs (Silo with an Apps section for the
 # server's plugin pages, app ID org.siloserver.silo.plus) from the silo-plus
@@ -108,9 +108,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: plus-v${{ env.VERSION }}
-          name: Silo+ ${{ env.VERSION }}
+          name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            Silo with an **Apps** section (profile menu) that opens your server's plugin pages, such as Xtream IPTV, inside the app.
-            Installs next to the official Silo app. Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
+            **Silo+ is now Omniplay**, with a new name, icon, TV banner, logo and startup screen. It updates your existing install, so sign-ins and settings stay.
+            Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
           files: apks/*.apk

@@ -2001,7 +2001,7 @@ private fun HeroActionRow(
     // higher-frequency Watchlist toggle is visible in the stable action row.
     val hasSeriesNavigation = detail.type in setOf("episode", "season") && detail.seriesId != null
     val hasOverflowNavigation = hasSeriesNavigation
-    // Silo+: "Missing metadata" in More, for admins, on movies and series.
+    // Omniplay: "Missing metadata" in More, for admins, on movies and series.
     val canFixMetadata by androidx.compose.runtime.produceState(false) {
         value = org.siloserver.silo.common.plus.MissingMetadata.canUse()
     }

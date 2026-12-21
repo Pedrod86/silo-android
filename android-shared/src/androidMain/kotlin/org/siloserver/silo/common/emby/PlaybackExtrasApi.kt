@@ -9,7 +9,7 @@ import org.siloserver.silo.common.player.AudioFormatHint
 import java.util.Locale
 
 /**
- * What the Silo+ player asks a media server for besides the video itself:
+ * What the Omniplay player asks a media server for besides the video itself:
  * skip markers (intro, recap, credits), chapters, the server's own subtitle
  * files, and a subtitle search through the server's subtitle providers
  * (OpenSubtitles), as Infuse does.

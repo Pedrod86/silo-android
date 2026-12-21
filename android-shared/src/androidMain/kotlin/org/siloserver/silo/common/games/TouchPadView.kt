@@ -17,7 +17,7 @@ import kotlin.math.hypot
 import kotlin.math.min
 
 /**
- * Silo+ Games: the on-screen controller for touch screens. A D-pad (or an
+ * Omniplay Games: the on-screen controller for touch screens. A D-pad (or an
  * analog stick for N64) on the left, the console's buttons on the right,
  * shoulders in the top corners, Start/Select at the bottom. Multi-touch.
  *

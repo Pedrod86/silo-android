@@ -40,7 +40,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Infuse-style extras for the Silo+ player (films and episodes from Emby,
+ * Infuse-style extras for the Omniplay player (films and episodes from Emby,
  * Jellyfin, Plex and plugin pages):
  *
  * - Skip Intro / Recap / Preview buttons from the server's markers, with an

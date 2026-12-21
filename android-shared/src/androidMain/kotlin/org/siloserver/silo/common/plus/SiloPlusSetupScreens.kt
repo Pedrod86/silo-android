@@ -27,7 +27,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Silo+ on the TV: waits for a phone to send its settings. Shows a code to
+ * Omniplay on the TV: waits for a phone to send its settings. Shows a code to
  * type on the phone, and what arrived once it's done.
  */
 class ReceiveSetupActivity : Activity() {
@@ -86,7 +86,7 @@ private class ReceiveView(private val a: Activity) {
         add(text(30f, bold = true).apply { text = "Set up from your phone" }, 0)
         add(text(16f, muted = true).apply {
             gravity = Gravity.CENTER
-            text = "On your phone, open Silo+ → profile menu → Set up a TV.\nPick this TV and type the code below. Both need to be on the same Wi-Fi."
+            text = "On your phone, open Omniplay → profile menu → Set up a TV.\nPick this TV and type the code below. Both need to be on the same Wi-Fi."
         })
         val codeView = text(64f, bold = true).apply {
             letterSpacing = 0.3f
@@ -101,7 +101,7 @@ private class ReceiveView(private val a: Activity) {
         add(spinner, 12)
         val done = TextView(a)
 
-        val tvName = "Silo+ TV · " + (Build.MODEL ?: "Android TV")
+        val tvName = "Omniplay TV · " + (Build.MODEL ?: "Android TV")
         val receiver = SiloPlusTransfer.Receiver(
             a, tvName,
             onDone = { summary ->
@@ -144,7 +144,7 @@ private class ReceiveView(private val a: Activity) {
 }
 
 /**
- * Silo+ on the phone: sends this phone's Silo+ settings to a TV waiting in
+ * Omniplay on the phone: sends this phone's Omniplay settings to a TV waiting in
  * Set up from phone.
  */
 class SetupTvActivity : Activity() {
@@ -196,7 +196,7 @@ class SetupTvActivity : Activity() {
 
         add(text(24f, bold = true).apply { text = "Set up a TV" }, 0)
         add(text(15f, muted = true).apply {
-            text = "Copies your Silo+ settings from this phone to a TV, so you don't have to type them with a remote. " +
+            text = "Copies your Omniplay settings from this phone to a TV, so you don't have to type them with a remote. " +
                 "On the TV, sign in to Silo, then open the profile menu → Set up from phone. Both need to be on the same Wi-Fi."
         })
 

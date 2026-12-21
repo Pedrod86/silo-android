@@ -101,8 +101,8 @@ private fun merge(silo: List<SiloTitle>, servers: List<Pair<EmbyClient.Account, 
 }
 
 /**
- * Silo+: one list of the movies and shows matching a Silo search across Silo
- * and every Emby, Jellyfin and Plex server Silo+ is signed in to. Each title
+ * Omniplay: one list of the movies and shows matching a Silo search across Silo
+ * and every Emby, Jellyfin and Plex server Omniplay is signed in to. Each title
  * shows once; opening it lists every place (and version) it can be watched.
  * Shows nothing when no server is connected.
  */

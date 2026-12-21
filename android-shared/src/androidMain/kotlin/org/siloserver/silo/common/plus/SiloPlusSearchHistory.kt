@@ -37,7 +37,7 @@ import kotlinx.coroutines.delay
 import org.json.JSONArray
 
 /**
- * Silo+: the searches you made, newest first, kept on this device. A search
+ * Omniplay: the searches you made, newest first, kept on this device. A search
  * counts once you stop typing and it has found something, so half-typed words
  * don't pile up; "denn" is replaced by "dennis" when you carry on typing.
  */

@@ -104,7 +104,7 @@ fun CatalogGrid(
     ReportBottomNavPageTop(gridState)
     val bottomNavPageMovedItself = LocalBottomNavPageMovedItself.current
     val uniqueItems = remember(items) { items.distinctBy { it.contentId } }
-    // Silo+: picking several titles to mark watched or unwatched. Another
+    // Omniplay: picking several titles to mark watched or unwatched. Another
     // list (a new filter or sort) starts with nothing picked.
     val selection = remember(listKey) { CatalogSelection() }
     // Titles not read yet take the shape the loaded ones have: square in an

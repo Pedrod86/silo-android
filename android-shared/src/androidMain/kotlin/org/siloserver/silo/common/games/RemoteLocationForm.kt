@@ -12,7 +12,7 @@ import android.widget.Toast
 
 /**
  * Adding and editing a network location (SMB, FTP, SFTP, WebDAV). One list
- * of locations serves Silo+ Games and Silo+ network shares, so a NAS added
+ * of locations serves Omniplay Games and Omniplay network shares, so a NAS added
  * once shows in both.
  */
 object RemoteLocationForm {
