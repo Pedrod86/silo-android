@@ -203,8 +203,9 @@ private fun DrawnLogo(id: String, modifier: Modifier) {
     val density = LocalDensity.current
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
         val h = maxHeight
+        val w = maxWidth
         // Sized to the slot as well as the bar, so the full name is never clipped.
-        val size = with(density) { minOf(h * 0.62f, maxWidth / 5f).toSp() }
+        val size = with(density) { minOf(h * 0.62f, w / 5f).toSp() }
         val bold = FontWeight.Bold
         // Christmas: a Santa hat on the first letter (see SiloPlusHat).
         var layout by remember(id) { mutableStateOf<TextLayoutResult?>(null) }
@@ -231,7 +232,7 @@ private fun DrawnLogo(id: String, modifier: Modifier) {
             ) {
                 BasicText(
                     text = "OMNIPLAY",
-                    style = TextStyle(color = p.text, fontSize = with(density) { minOf(h * 0.42f, maxWidth / 7.5f).toSp() }, fontWeight = bold, letterSpacing = 0.04.em),
+                    style = TextStyle(color = p.text, fontSize = with(density) { minOf(h * 0.42f, w / 7.5f).toSp() }, fontWeight = bold, letterSpacing = 0.04.em),
                     maxLines = 1,
                     overflow = TextOverflow.Clip,
                     modifier = hat,
