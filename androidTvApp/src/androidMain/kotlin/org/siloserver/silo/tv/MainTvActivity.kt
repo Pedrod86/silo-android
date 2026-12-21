@@ -268,7 +268,8 @@ class MainTvActivity : ComponentActivity() {
                                 // full-bleed (full-bleed rendered the logo 4x too
                                 // large; QA 2026-07-08).
                                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                    val videoWidth = minOf(maxWidth * 0.25f, 220.dp)
+                                    // Omniplay: the wordmark is wider than Silo's mark, so the box is larger.
+                                    val videoWidth = minOf(maxWidth * 0.45f, 560.dp)
                                     StartupSplashVideo(
                                         modifier = Modifier
                                             .align(Alignment.Center)
