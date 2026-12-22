@@ -3006,6 +3006,7 @@ fun TvPlayerScreen(
             onBufferingPillFocusChanged = onBufferingPillFocusChanged,
             subtitleSyncNotice = viewModel.subtitleSyncNotice,
             remoteMessage = remoteMessage,
+            onDismissRemoteMessage = viewModel::clearRemoteMessage,
             roomSnapshot = roomSnapshot,
             roomActive = watchParty != null,
             showControls = state.showControls,
@@ -4618,6 +4619,7 @@ private fun TvPlayerOverlays(
     notice: PlayerNotice?,
     subtitleSyncNotice: StateFlow<SubtitleSyncNotice?>,
     remoteMessage: RemoteMessage?,
+    onDismissRemoteMessage: () -> Unit,
     roomSnapshot: RoomSnapshot?,
     roomActive: Boolean,
     showControls: Boolean,
@@ -4718,9 +4720,18 @@ private fun TvPlayerOverlays(
             }
         }
 
-        // Remote-control "display_message" toast (top-center), shown a few
-        // seconds regardless of controls visibility.
-        if (!isInPictureInPictureMode) remoteMessage?.let { message ->
+        // A server "display_message": centred, in its own window so OK or Back
+        // on the remote closes it without reaching the player.
+        if (!isInPictureInPictureMode) remoteMessage?.takeIf { it.fromServer }?.let { message ->
+            TvServerMessageDialog(
+                text = tvPlayerMessageText(message.text),
+                onDismiss = onDismissRemoteMessage,
+            )
+        }
+
+        // The app's own brief messages stay as a toast (top-center), shown a
+        // few seconds regardless of controls visibility.
+        if (!isInPictureInPictureMode) remoteMessage?.takeUnless { it.fromServer }?.let { message ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -4941,6 +4952,34 @@ private fun TvPlayerLoadingSpinner() {
 @Composable
 internal fun tvPlayerMessageText(message: String): String {
     return LocalResources.current.tvPlayerMessage(message)
+}
+
+@Composable
+private fun TvServerMessageDialog(text: String, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        val okFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            okFocus.requestFocus()
+        }
+        Column(
+            modifier = Modifier
+                .background(Color.Black.copy(alpha = 0.92f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 32.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = text,
+                color = Color.White,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 20.dp))
+            androidx.tv.material3.Button(onClick = onDismiss, modifier = Modifier.focusRequester(okFocus)) {
+                Text("OK")
+            }
+        }
+    }
 }
 
 /** [tvPlayerMessageText] outside composition, for a toast. */

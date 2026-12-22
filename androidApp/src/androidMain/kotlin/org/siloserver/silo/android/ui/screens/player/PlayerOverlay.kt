@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -82,6 +83,9 @@ import org.siloserver.silo.playback.timingActionsFor
 import org.siloserver.silo.common.i18n.text
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.EpisodeCodeStyle
+
+/** How long a server message stays up unless the viewer dismisses it. */
+private const val SERVER_MESSAGE_MS = 3 * 60_000L
 
 /** How long a failed AI subtitle job stays on screen when its sheet was closed. */
 private const val AI_FAILURE_NOTICE_MS = 8_000L
@@ -300,11 +304,11 @@ fun PlayerOverlay(
             Toast.makeText(context, context.getString(mobileVideoGravityLabel(nextGravity)), Toast.LENGTH_SHORT).show()
         }
     }
-    // Remote "display_message" from the control socket — show transiently.
+    // Remote "display_message" from the control socket.
     val remoteMessage by viewModel.remoteMessage.collectAsState()
     LaunchedEffect(remoteMessage?.id) {
         if (remoteMessage != null) {
-            kotlinx.coroutines.delay(5_000)
+            kotlinx.coroutines.delay(SERVER_MESSAGE_MS)
             viewModel.clearRemoteMessage()
         }
     }
@@ -460,27 +464,27 @@ fun PlayerOverlay(
             SubtitleSyncCard(notice = subtitleSyncNotice, onDismiss = viewModel::dismissSubtitleSyncNotice)
         }
 
-        // Remote-control "display_message" toast (top-center), shown for a few
-        // seconds regardless of controls visibility. zIndex above the controls
-        // layer + WT badge so it's never obscured.
+        // Server "display_message": centred until dismissed or it times out.
         remoteMessage?.let { message ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(top = 64.dp)
-                    .zIndex(10f),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                Text(
-                    text = message.text,
-                    style = PlayerType.RowTitle,
+            androidx.compose.ui.window.Dialog(onDismissRequest = viewModel::clearRemoteMessage) {
+                Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(PlayerChrome.Smoke)
                         .border(1.dp, PlayerChrome.PanelStroke, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                )
+                        .padding(horizontal = 24.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = message.text,
+                        style = PlayerType.RowTitle,
+                        color = androidx.compose.ui.graphics.Color.White,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    androidx.compose.material3.TextButton(onClick = viewModel::clearRemoteMessage) {
+                        Text("OK", color = androidx.compose.ui.graphics.Color.White)
+                    }
+                }
             }
         }
 

@@ -809,6 +809,9 @@ internal object TvPlayerErrors {
     )
 }
 
+/** How long a server message stays up unless the viewer dismisses it. */
+private const val SERVER_MESSAGE_MS = 3 * 60_000L
+
 /** A transient remote "display_message"; [id] makes repeats re-trigger the toast. */
 data class RemoteMessage(
     val id: Long,
@@ -816,6 +819,8 @@ data class RemoteMessage(
     val durationMs: Long = 5_000L,
     /** When set, the toast shows this catalog string; [text] keeps the English. */
     @StringRes val textRes: Int? = null,
+    /** Sent by the server: shown centred until dismissed or [durationMs] passes. */
+    val fromServer: Boolean = false,
 )
 
 /** The resolved next episode for auto-advance / "Up next". */
@@ -5371,7 +5376,12 @@ class TvPlayerViewModel(
         _remoteStopRequests.tryEmit(end.exitNotice)
     }
     fun remoteDisplayMessage(message: String) {
-        _remoteMessage.value = RemoteMessage(++remoteMessageCounter, message)
+        _remoteMessage.value = RemoteMessage(
+            id = ++remoteMessageCounter,
+            text = message,
+            durationMs = SERVER_MESSAGE_MS,
+            fromServer = true,
+        )
     }
     fun clearRemoteMessage() { _remoteMessage.value = null }
 
