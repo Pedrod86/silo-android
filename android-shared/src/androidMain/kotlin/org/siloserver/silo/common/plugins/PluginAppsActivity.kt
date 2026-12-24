@@ -192,7 +192,11 @@ class PluginAppsActivity : Activity() {
             setPadding(pad, pad, pad, pad)
         }
         val title = TextView(this).apply {
-            text = if (intent.getStringExtra(EXTRA_TARGET) != null) "Live TV" else "Apps"
+            text = when (target) {
+                LIVE_TV_ROUTE -> "Live TV"
+                AIOSTREAMS_ROUTE -> "AIOStreams"
+                else -> "Apps"
+            }
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isTv) 32f else 26f)
             typeface = Typeface.DEFAULT_BOLD
@@ -281,7 +285,8 @@ class PluginAppsActivity : Activity() {
                             open(match)
                         }
                         wanted != null -> {
-                            showStatus("Live TV needs the Xtream IPTV plugin on your Silo server. Install it in Silo under Admin → Plugins. Other apps:", false)
+                            val needs = if (wanted == AIOSTREAMS_ROUTE) "AIOStreams needs the AIOStreams plugin" else "Live TV needs the Xtream IPTV plugin"
+                            showStatus("$needs on your Silo server. Install it in Silo under Admin → Plugins. Other apps:", false)
                             renderApps()
                         }
                         else -> {
@@ -517,8 +522,16 @@ class PluginAppsActivity : Activity() {
         /** The Xtream IPTV plugin's page route. */
         private const val LIVE_TV_ROUTE = "/xtream"
 
+        /** The AIOStreams plugin's page route. */
+        private const val AIOSTREAMS_ROUTE = "/aiostreams"
+
         fun start(context: Context) {
             context.startActivity(Intent(context, PluginAppsActivity::class.java))
+        }
+
+        /** Opens the AIOStreams plugin's page directly. */
+        fun startAioStreams(context: Context) {
+            context.startActivity(Intent(context, PluginAppsActivity::class.java).putExtra(EXTRA_TARGET, AIOSTREAMS_ROUTE))
         }
 
         /** Opens the Xtream IPTV page's channel editor. */

@@ -111,6 +111,6 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **Silo+ is now Omniplay**, with a new name, icon, TV banner, logo and startup screen. It updates your existing install, so sign-ins and settings stay.
+            **New: AIOStreams** on phone and TV. Open it from the profile menu (or the side menu on TV), pick a stream and it plays in Omniplay's player. It needs the AIOStreams plugin installed on your Silo server.
             Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
           files: apks/*.apk

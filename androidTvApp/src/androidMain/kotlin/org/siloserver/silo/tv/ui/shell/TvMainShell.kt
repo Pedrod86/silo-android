@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
@@ -2293,6 +2294,14 @@ private fun TvProfileDropdown(
         }
         // The server's plugin pages (Apps), shown in a WebView.
         val appsContext = LocalContext.current
+        ProfileDropdownRow(
+            label = "AIOStreams",
+            icon = Icons.Filled.PlayCircle,
+            onClick = {
+                onDismiss()
+                PluginAppsActivity.startAioStreams(appsContext)
+            },
+        )
         ProfileDropdownRow(
             label = "Apps",
             icon = Icons.Filled.Apps,

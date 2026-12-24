@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SmartDisplay
@@ -239,6 +240,14 @@ fun ProfileMenu(
             onClick = {
                 onDismissRequest()
                 org.siloserver.silo.common.plus.SetupTvActivity.start(context)
+            },
+        )
+        SiloMenuItem(
+            label = "AIOStreams",
+            icon = Icons.Rounded.PlayCircle,
+            onClick = {
+                onDismissRequest()
+                PluginAppsActivity.startAioStreams(context)
             },
         )
         SiloMenuItem(

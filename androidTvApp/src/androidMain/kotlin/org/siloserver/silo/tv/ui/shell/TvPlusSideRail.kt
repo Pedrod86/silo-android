@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
@@ -146,6 +147,7 @@ internal fun TvPlusSideRail(
             RailItem(open, focused, "plex", org.siloserver.silo.common.emby.MediaServerBadge.Plex, "Plex", false) {
                 org.siloserver.silo.common.emby.EmbyActivity.start(context, org.siloserver.silo.common.emby.EmbyClient.PLEX)
             }
+            RailItem(open, focused, "aiostreams", Icons.Rounded.PlayCircle, "AIOStreams", false) { PluginAppsActivity.startAioStreams(context) }
             RailItem(open, focused, "apps", Icons.Rounded.Apps, "Apps", false) { PluginAppsActivity.start(context) }
             Spacer(Modifier.weight(1f))
             RailItem(open, focused, "profile", Icons.Rounded.Person, "Profile & settings", false, onProfile)
