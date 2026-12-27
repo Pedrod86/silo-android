@@ -1591,6 +1591,8 @@ private fun BrowseTabContent(
     var showFilterSheet by remember { mutableStateOf(false) }
     val isCustomised = !state.isBrowseSortDefault ||
         state.filterState.hasActiveFilters
+    val saveToHome = org.siloserver.silo.common.plus.rememberSaveToHome(org.koin.compose.koinInject())
+    SaveToHomeDialog(saveToHome)
 
     // Sort ▾ / Filter (n) / Reset — the same control row as the saved lists —
     // plus removable chips for active facets. Rendered as the grid's header
@@ -1628,14 +1630,16 @@ private fun BrowseTabContent(
                     onApplyFilter(state.filterState.resetFilters())
                 },
             )
-            if (state.filterState.hasActiveFilters) {
+            if (isCustomised) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState())
                         .padding(top = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    SaveToHomeChip(onClick = { state.homeRowQuery()?.let(saveToHome::start) })
                     CatalogFacet.available(state.browseMediaType).forEach { facet ->
                         state.filterState.valuesFor(facet).sorted().forEach { value ->
                             LibraryActiveFilterChip(

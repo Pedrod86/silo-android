@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapVert
@@ -127,6 +128,8 @@ fun TvBrowseControlRow(
     sortPillFocusRequester: FocusRequester? = null,
     /** Starts a shuffle of what the grid browses; null where nothing can shuffle. */
     onShuffle: (() -> Unit)? = null,
+    /** Omniplay: saves the filtered grid as a Home row; null where it can't be. */
+    onSaveToHome: (() -> Unit)? = null,
 ) {
     // Clearing removes the Clear pill from composition; focus must hop to the
     // Filter pill first or it would snap away to the nearest surviving scope.
@@ -237,6 +240,24 @@ fun TvBrowseControlRow(
         }
 
         if (onShuffle != null) TvShufflePill(onClick = onShuffle)
+
+        if (onSaveToHome != null) {
+            BrowseControlPill(onClick = onSaveToHome) { foreground ->
+                Icon(
+                    imageVector = Icons.Filled.Home,
+                    contentDescription = null,
+                    tint = foreground,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = org.siloserver.silo.common.plus.SaveToHome.LABEL,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, lineHeight = 18.sp),
+                    color = foreground,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 

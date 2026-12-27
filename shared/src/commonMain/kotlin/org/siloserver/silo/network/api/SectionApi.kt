@@ -32,6 +32,9 @@ class SectionApi(client: HttpClient, private val v2: CatalogV2Api = CatalogV2Api
     suspend fun dismissHomeItem(surface: String, itemId: String, anchor: String, owner: AuthScopeSnapshot): ApiResult<Unit> =
         home.dismiss(surface, itemId, anchor, owner)
 
+    suspend fun saveHomeRow(title: String, row: HomeRowQuery, owner: AuthScopeSnapshot): ApiResult<Unit> =
+        home.saveRow(title, row, owner)
+
     // --- Library Sections ---
 
     suspend fun getLibrarySections(libraryId: Int, owner: AuthScopeSnapshot,

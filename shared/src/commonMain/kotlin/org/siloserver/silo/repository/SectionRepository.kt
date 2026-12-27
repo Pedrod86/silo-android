@@ -78,6 +78,12 @@ class SectionRepository(
     suspend fun dismissHomeItem(surface: String, itemId: String, anchor: String, owner: org.siloserver.silo.network.AuthScopeSnapshot) =
         sectionApi.dismissHomeItem(surface, itemId, anchor, owner)
 
+    /** Adds a filtered library view to the bottom of the acting profile's Home. */
+    suspend fun saveHomeRow(title: String, row: org.siloserver.silo.network.apiv2.HomeRowQuery): ApiResult<Unit> {
+        val owner = sectionApi.captureHomeAuthority() ?: return identityChanged()
+        return sectionApi.saveHomeRow(title, row, owner)
+    }
+
     /** Scoped consumers never share the legacy Home request or its cache. */
     suspend fun loadScopedHomeSections(owner: org.siloserver.silo.network.AuthScopeSnapshot,
         stillCurrent: () -> Boolean, publish: (List<org.siloserver.silo.model.section.ResolvedSection>) -> Unit) {

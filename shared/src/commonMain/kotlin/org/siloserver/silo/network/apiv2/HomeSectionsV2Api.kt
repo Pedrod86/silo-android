@@ -119,6 +119,42 @@ class HomeSectionsV2Api(
         }) { }
     }
 
+    /**
+     * Adds [row] to the bottom of the profile's Home as [title]. The server has
+     * no append, so this reads the saved set and writes it back with the row.
+     */
+    suspend fun saveRow(title: String, row: HomeRowQuery, owner: AuthScopeSnapshot): ApiResult<Unit> {
+        if (title.isBlank() || row.libraryId <= 0)
+            return ApiResult.Error(422, "validation_failed", "A Home row needs a name and a library.")
+        suspend fun read(path: String) = ownedV2Call<JsonObject, JsonObject>(gate, tokens, owner, OwnerPolicy.FULL, HttpStatusCode.OK, { scope ->
+            client.get(path) { authScope(scope!!); requireSiloAuth(); parameter("scope", "home") }
+        }) { it }
+        val settings = when (val result = read("/api/v2/profile/sections/settings")) {
+            is ApiResult.Success -> result.data
+            is ApiResult.Error -> return result
+            is ApiResult.NetworkError -> return result
+        }
+        val saved = when (val result = read("/api/v2/profile/sections")) {
+            is ApiResult.Success -> result.data
+            is ApiResult.Error -> return result
+            is ApiResult.NetworkError -> return result
+        }
+        val body = try {
+            homeOverridesWithRow(settings, saved, title, row)
+        } catch (e: IllegalArgumentException) {
+            return invalidResponse(e.message)
+        }
+        return ownedV2Call<Unit, Unit>(gate, tokens, owner, OwnerPolicy.FULL, HttpStatusCode.NoContent, { scope ->
+            client.put("/api/v2/profile/sections") {
+                authScope(scope!!)
+                requireSiloAuth()
+                parameter("scope", "home")
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }
+        }) { }
+    }
+
     /** `section_item_limit_max` from `GET /api/v2/home/capabilities`; null when the server has none. */
     suspend fun sectionItemLimitMax(owner: AuthScopeSnapshot): ApiResult<Int?> =
         ownedV2Call<HomeCapabilitiesV2, Int?>(gate, tokens, owner, OwnerPolicy.FULL, HttpStatusCode.OK, { scope ->

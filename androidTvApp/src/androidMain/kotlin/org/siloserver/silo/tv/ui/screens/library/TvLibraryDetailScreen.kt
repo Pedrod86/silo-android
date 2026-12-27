@@ -150,6 +150,8 @@ fun TvLibraryDetailScreen(
     } else {
         null
     }
+    val saveToHome = org.siloserver.silo.common.plus.rememberSaveToHome(org.koin.compose.koinInject())
+    TvSaveToHomeDialog(saveToHome)
     OnViewerAccessChanged(koinInject<AccessChangeSignals>(), viewModel.accessChanges) { viewModel.refreshAfterAccessChange() }
 
     // Apply the committed cascade section on entry / whenever the commit
@@ -198,6 +200,7 @@ fun TvLibraryDetailScreen(
                 onPreserveFiltersChanged = viewModel::onPreserveFiltersChanged,
                 onContentUpFallbackChanged = onContentUpFallbackChanged,
                 onShuffle = onShuffleLibrary,
+                onSaveToHome = { saveToHome.start(state.homeRowQuery(libraryId)) },
             )
             TvLibraryTab.Genres -> LibraryTab(
                 state = state,
@@ -393,6 +396,7 @@ private fun LibraryTab(
     onContentUpFallbackChanged: ((((Boolean) -> Boolean)?) -> Unit)? = null,
     onClearAudiobookGroup: (() -> Unit)? = null,
     onShuffle: (() -> Unit)? = null,
+    onSaveToHome: (() -> Unit)? = null,
 ) {
     val restoredGridItemFocusRequester = remember { FocusRequester() }
     val gridState = rememberLazyGridState()
@@ -476,6 +480,7 @@ private fun LibraryTab(
                 onOpenFilterPanel = { openPanel = TvBrowsePanel.Filter },
                 onClearFilters = { onFacetSelectionApplied(TvCatalogFacetSelection()) },
                 onShuffle = onShuffle,
+                onSaveToHome = onSaveToHome,
             )
         }
         // The A–Z jump rail only makes sense for title-sorted browsing (the
@@ -542,6 +547,7 @@ private fun LibraryGrid(
     onOpenFilterPanel: () -> Unit = {},
     onClearFilters: () -> Unit = {},
     onShuffle: (() -> Unit)? = null,
+    onSaveToHome: (() -> Unit)? = null,
 ) {
     var attachedRestoreItemId by remember { mutableStateOf<String?>(null) }
     // Omniplay: picking several titles; a new filter or sort starts afresh.
@@ -643,6 +649,7 @@ private fun LibraryGrid(
                         onClearFilters = onClearFilters,
                         modifier = Modifier.onFocusChanged { controlsFocused = it.hasFocus },
                         onShuffle = onShuffle,
+                        onSaveToHome = onSaveToHome,
                     )
                 }
             }
