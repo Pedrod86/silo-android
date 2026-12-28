@@ -223,6 +223,14 @@ fun ProfileMenu(
             },
         )
         SiloMenuItem(
+            label = "My Channels",
+            icon = Icons.Rounded.LiveTv,
+            onClick = {
+                onDismissRequest()
+                org.siloserver.silo.common.plus.ChannelsActivity.start(context)
+            },
+        )
+        SiloMenuItem(
             label = "YouTube",
             icon = Icons.Rounded.SmartDisplay,
             onClick = {

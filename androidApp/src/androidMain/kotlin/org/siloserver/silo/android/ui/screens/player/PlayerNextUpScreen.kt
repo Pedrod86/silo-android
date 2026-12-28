@@ -116,7 +116,7 @@ fun PlayerNextUpScreen(
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = stringResourceWithNames(CommonR.string.upNext_shuffling, scope),
+                            text = if (shuffle.isChannel) scope else stringResourceWithNames(CommonR.string.upNext_shuffling, scope),
                             color = Color.White.copy(alpha = 0.75f),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -130,7 +130,7 @@ fun PlayerNextUpScreen(
                     text = stringResource(
                         when {
                             nextEpisode == null -> CommonR.string.upNext_headingFinished
-                            shuffle != null -> CommonR.string.upNext_headingShuffle
+                            shuffle != null && !shuffle.isChannel -> CommonR.string.upNext_headingShuffle
                             videoEnded -> CommonR.string.upNext_headingEnded
                             else -> CommonR.string.upNext_heading
                         },
@@ -220,7 +220,7 @@ fun PlayerNextUpScreen(
                     if (shuffle != null) {
                         Text("·", color = Color.White.copy(alpha = 0.54f), fontSize = 12.sp)
                         Text(
-                            text = stringResource(CommonR.string.upNext_stopShuffling),
+                            text = if (shuffle.isChannel) "Leave channel" else stringResource(CommonR.string.upNext_stopShuffling),
                             color = Color.White.copy(alpha = 0.54f),
                             fontSize = 12.sp,
                             modifier = Modifier.clip(CircleShape).clickable(onClick = onStopShuffling)

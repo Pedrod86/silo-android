@@ -443,7 +443,8 @@ internal class MobileVideoPlaybackStarter(
                     audioTrackIndex = initialTracks.audioTrackIndex,
                     subtitleTrackIndex = initialTracks.subtitleTrackIndex,
                     qualityPreference = playbackQualityIntent,
-                    startPosition = startRequestPosition,
+                    startPosition = startRequestPosition ?: 0.0.takeUnless { request.savesProgress },
+                    progressPersistence = if (request.savesProgress) org.siloserver.silo.model.playback.ProgressPersistenceV3.SERVER else org.siloserver.silo.model.playback.ProgressPersistenceV3.CLIENT,
                     maxBitrateKbps = maxBitrateKbps,
                     expectedMetadataOwner = expectedMetadataOwner,
                     allowAlternateVersions = allowAlternateVersions,
@@ -535,6 +536,7 @@ internal class MobileVideoPlaybackStarter(
                 startPosition = sourceStartPos,
                 clientPlaybackContext = readyV3.clientPlaybackContext,
                 allowAlternateVersions = allowAlternateVersions,
+                        savesProgress = request.savesProgress,
             )
             val adopted = if (sessionAdopter != null) {
                 sessionAdopter.adopt(startParams, resolved)

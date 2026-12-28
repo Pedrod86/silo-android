@@ -851,6 +851,8 @@ data class NextEpisodeState(
  * offered.
  */
 data class TvShuffleUiState(
+    /** Omniplay: one of the viewer's own channels rather than a shuffle. */
+    val isChannel: Boolean = false,
     /** Null until the shuffle has been read. */
     val scopeLabel: String? = null,
     val pickingAnother: Boolean = false,
@@ -1509,7 +1511,7 @@ class TvPlayerViewModel(
     private val _uiState = MutableStateFlow(
         UiState(
             contentId = contentId,
-            shuffle = TvShuffleUiState().takeIf { !launchArgs.shuffleId.isNullOrBlank() && shuffleFeatureStore != null },
+            shuffle = TvShuffleUiState(isChannel = org.siloserver.silo.playback.LocalChannels.isChannel(launchArgs.shuffleId)).takeIf { !launchArgs.shuffleId.isNullOrBlank() && shuffleFeatureStore != null },
         ),
     )
 
@@ -2900,7 +2902,8 @@ class TvPlayerViewModel(
         finalPositionScope = null
         val loadStartPlayIntentRevision = playIntentRevision
         viewModelScope.launch {
-            finalPositionScope = finalPlaybackPositionWriter.captureScope()
+            // Omniplay: a channel leaves no resume point.
+            finalPositionScope = if (shufflePlayback?.isChannel == true) null else finalPlaybackPositionWriter.captureScope()
             val unpublishedReadySession =
                 TvUnpublishedLoadSessionOwnership(::rollbackUnpublishedTvLoadSession)
             var episodeSelectionHandoffLease: TvEpisodeSelectionHandoffLease? = null
@@ -2942,6 +2945,7 @@ class TvPlayerViewModel(
                             ?: preferredQuality,
                         playbackQualityIntent = qualityOverride,
                         suppressResumeRewind = suppressResumeRewind,
+                        savesProgress = shufflePlayback?.isChannel != true,
                         force = force,
                         episodeSelectionHandoff = episodeSelectionHandoff,
                         recoveryStartParams = recoveryStartParams,
@@ -5750,7 +5754,8 @@ class TvPlayerViewModel(
         // Threshold 0 (or less) = off: never gate, always allow auto-countdown.
         val threshold = passOutThreshold.value
         val passOutGated = threshold > 0 && autoAdvanceCount >= threshold
-        val autoCountdown = autoPlayNextEnabled.value && !passOutGated
+        // A channel rolls on whatever the auto-play setting.
+        val autoCountdown = (autoPlayNextEnabled.value || shufflePlayback?.isChannel == true) && !passOutGated
         val current = _uiState.value
         // Pre-end commits anchor the countdown to the remaining playback time
         // (see startNextUpCountdown); only an at-end commit uses the wall clock.

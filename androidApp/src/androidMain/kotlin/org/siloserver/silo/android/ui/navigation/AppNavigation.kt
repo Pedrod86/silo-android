@@ -2391,6 +2391,9 @@ fun AppNavigation(
     }
     val membershipRepository: org.siloserver.silo.repository.PersonalDataRepository = koinInject()
     org.siloserver.silo.common.plus.SiloPlusNotInterested.Host()
+    org.siloserver.silo.common.plus.SiloPlusChannels.Host(inPlayer = currentEntry?.destination?.route == Route.Player.ROUTE) { play ->
+        navController.navigate(Route.Player(play.contentId, resumePositionSeconds = play.positionSeconds, shuffleId = play.playId).route)
+    }
     org.siloserver.silo.common.plus.SiloPlusFolders.Host(membershipRepository.memberships) { folder ->
         navController.navigate(Route.CollectionDetail(folder.id).route)
     }

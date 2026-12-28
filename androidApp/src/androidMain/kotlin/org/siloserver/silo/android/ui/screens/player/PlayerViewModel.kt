@@ -574,6 +574,8 @@ class PlayerViewModel(
      * sequential next episode.
      */
     data class ShuffleUiState(
+        /** Omniplay: one of the viewer's own channels rather than a shuffle. */
+        val isChannel: Boolean = false,
         /** Null until the shuffle has been read. */
         val scopeLabel: String? = null,
         val pickingAnother: Boolean = false,
@@ -1892,7 +1894,8 @@ class PlayerViewModel(
         localEndCreditsStartSeconds = null
         val loadStartPlayIntentRevision = playIntentRevision
         val newLoadJob = viewModelScope.launch {
-            finalPositionScope = finalPlaybackPositionWriter.captureScope()
+            // Omniplay: a channel leaves no resume point.
+            finalPositionScope = if (shufflePlayback?.isChannel == true) null else finalPlaybackPositionWriter.captureScope()
             var unpublishedReadySessionId: String? = null
             try {
                 // Offline-first fast path: if we have a completed download for
@@ -1937,6 +1940,7 @@ class PlayerViewModel(
                         audioTrackIndex = initialAudioTrackIndex,
                         subtitleTrackIndex = initialSubtitleTrackIndex,
                         suppressResumeRewind = suppressResumeRewind,
+                        savesProgress = shufflePlayback?.isChannel != true,
                         force = force,
                         recoveryStartParams = recoveryStartParams,
                         room = room,
@@ -6546,7 +6550,8 @@ class PlayerViewModel(
         // countdown-expiry path (AutoPlayGuard's documented call sequence) — so
         // after N unattended advances the (N+1)th card appears without a countdown.
         val gated = autoPlayGuard.shouldGate()
-        val autoCountdown = autoPlayNextEnabled.value && !gated
+        // A channel rolls on whatever the auto-play setting.
+        val autoCountdown = (autoPlayNextEnabled.value || shufflePlayback?.isChannel == true) && !gated
         val current = _uiState.value
         // Pre-end commits anchor the countdown to the remaining playback time
         // (see startUpNextCountdown); only an at-end commit uses the wall clock.
@@ -6697,7 +6702,7 @@ class PlayerViewModel(
         if (shuffleId.isNullOrBlank() || shufflePlayback?.shuffleId == shuffleId) return
         val store = shuffleFeatureStore ?: return
         shufflePlayback = store.playback(shuffleId)
-        _uiState.update { it.copy(shuffle = ShuffleUiState()) }
+        _uiState.update { it.copy(shuffle = ShuffleUiState(isChannel = shufflePlayback?.isChannel == true)) }
     }
 
     private fun resolveShuffleNext() {

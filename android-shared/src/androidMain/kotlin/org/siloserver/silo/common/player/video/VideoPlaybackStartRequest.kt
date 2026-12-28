@@ -26,6 +26,8 @@ data class VideoPlaybackStartRequest(
      * resume, which gets the rewind.
      */
     val suppressResumeRewind: Boolean = false,
+    /** Omniplay: false for My Channels, which must leave Continue Watching and history alone. */
+    val savesProgress: Boolean = true,
     /**
      * "Try Anyway" escape hatch: bypass the pre-play server-reachability gate and
      * attempt the normal server path even while the monitor reports the origin

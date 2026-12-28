@@ -74,11 +74,17 @@ internal fun SectionItem.toShuffleNextPick(): ShuffleNextPick {
  * A failed read keeps the last pick: advancing re-checks it on the server,
  * which replaces a pick that can no longer play.
  */
-class ShufflePlayback(
-    private val api: ShufflesV2Api,
+class ShufflePlayback internal constructor(
+    private val api: ShuffleSource,
     val shuffleId: String,
     initial: Shuffle? = null,
 ) {
+    constructor(api: ShufflesV2Api, shuffleId: String, initial: Shuffle? = null) :
+        this(ServerShuffles(api), shuffleId, initial)
+
+    /** One of the viewer's own channels: it rolls on by itself and saves no watch progress. */
+    val isChannel: Boolean get() = LocalChannels.isChannel(shuffleId)
+
     /** The last shuffle the server returned. */
     var latest: Shuffle? = initial
         private set
@@ -158,6 +164,21 @@ class ShufflePlayback(
         }
         return result
     }
+}
+
+/** Where a [ShufflePlayback] gets its picks: the server, or one of the viewer's own channels. */
+internal interface ShuffleSource {
+    suspend fun get(id: String): ApiResult<Shuffle>
+    suspend fun advance(id: String, fromContentId: String): ApiResult<Shuffle>
+    suspend fun skip(id: String, nextContentId: String): ApiResult<Shuffle>
+    suspend fun delete(id: String): ApiResult<Unit>
+}
+
+private class ServerShuffles(private val api: ShufflesV2Api) : ShuffleSource {
+    override suspend fun get(id: String) = api.get(id)
+    override suspend fun advance(id: String, fromContentId: String) = api.advance(id, fromContentId)
+    override suspend fun skip(id: String, nextContentId: String) = api.skip(id, nextContentId)
+    override suspend fun delete(id: String) = api.delete(id)
 }
 
 private val detachedScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

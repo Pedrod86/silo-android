@@ -1,6 +1,7 @@
 package org.siloserver.silo.tv.ui.shell
 
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.GridView
@@ -2337,6 +2338,15 @@ private fun TvProfileDropdown(
             onClick = {
                 onDismiss()
                 org.siloserver.silo.common.plugins.MultiViewActivity.start(appsContext)
+            },
+        )
+        // Omniplay: always-on channels made from the viewer's own library.
+        ProfileDropdownRow(
+            label = "My Channels",
+            icon = Icons.Filled.LiveTv,
+            onClick = {
+                onDismiss()
+                org.siloserver.silo.common.plus.ChannelsActivity.start(appsContext)
             },
         )
         // Omniplay: play YouTube live streams, videos and playlists.

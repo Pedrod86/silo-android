@@ -131,6 +131,11 @@ internal fun TvPlusSideRail(
                 }
             }
             RailItem(open, focused, "livetv", Icons.Rounded.LiveTv, "Live TV", false) { PluginAppsActivity.startLiveTv(context) }
+            if (org.siloserver.silo.common.plus.SiloPlusChannels.isOn()) {
+                RailItem(open, focused, "channels", Icons.Rounded.Tv, "My Channels", false) {
+                    org.siloserver.silo.common.plus.ChannelsActivity.start(context)
+                }
+            }
             RailItem(open, focused, "multiview", Icons.Rounded.GridView, "Multi view", false) {
                 org.siloserver.silo.common.plugins.MultiViewActivity.start(context)
             }

@@ -3889,7 +3889,7 @@ private fun TvPlayerNextUpOverlay(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 androidx.tv.material3.Text(
-                                    text = stringResourceWithNames(CommonR.string.upNext_shuffling, scope),
+                                    text = if (shuffle.isChannel) scope else stringResourceWithNames(CommonR.string.upNext_shuffling, scope),
                                     color = Color.White.copy(alpha = 0.75f),
                                     style = androidx.tv.material3.MaterialTheme.typography.labelLarge,
                                     maxLines = 1,
@@ -3903,7 +3903,7 @@ private fun TvPlayerNextUpOverlay(
                                 } else {
                                     CommonR.string.upNext_headingNothing
                                 }
-                                shuffle != null -> CommonR.string.upNext_headingShuffle
+                                shuffle != null && !shuffle.isChannel -> CommonR.string.upNext_headingShuffle
                                 videoEnded -> CommonR.string.upNext_headingEnded
                                 else -> CommonR.string.upNext_heading
                             },
@@ -4058,7 +4058,7 @@ private fun TvPlayerNextUpOverlay(
                                         style = androidx.tv.material3.MaterialTheme.typography.labelMedium,
                                     )
                                     androidx.tv.material3.Text(
-                                        text = stringResource(CommonR.string.upNext_stopShuffling),
+                                        text = if (shuffle.isChannel) "Leave channel" else stringResource(CommonR.string.upNext_stopShuffling),
                                         color = if (stopFocused) Color.Black else Color.White.copy(alpha = 0.54f),
                                         style = androidx.tv.material3.MaterialTheme.typography.labelMedium,
                                         modifier = Modifier

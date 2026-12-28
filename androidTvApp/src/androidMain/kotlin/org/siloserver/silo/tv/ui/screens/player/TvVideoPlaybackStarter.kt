@@ -296,7 +296,8 @@ class TvVideoPlaybackStarter(
                     audioTrackIndex = startAudioTrackIndex,
                     subtitleTrackIndex = serverSubtitleTrackIndex,
                     qualityPreference = playbackQualityIntent,
-                    startPosition = startRequestPosition,
+                    startPosition = startRequestPosition ?: 0.0.takeUnless { request.savesProgress },
+                    progressPersistence = if (request.savesProgress) org.siloserver.silo.model.playback.ProgressPersistenceV3.SERVER else org.siloserver.silo.model.playback.ProgressPersistenceV3.CLIENT,
                     // The bandwidth half of the quality choice. The server
                     // applies the cap only from what the request carries, so
                     // sending the resolution alone lets a capped preset stream
@@ -410,6 +411,7 @@ class TvVideoPlaybackStarter(
                         startPosition = sourceStartPos,
                         clientPlaybackContext = readyV3.clientPlaybackContext,
                         allowAlternateVersions = allowAlternateVersions,
+                        savesProgress = request.savesProgress,
                     ),
                     session = resolved,
                     deferPublication = true,

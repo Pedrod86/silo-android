@@ -255,8 +255,11 @@ class PlaybackSessionLifecycle(
             _notice.value = null
             // A replan, seek or subtitle change keeps the session, and the
             // server keeps its start's version pin through it; so must a renewal.
-            lastStartParams = if (lastAdoptedSessionId == session.sessionId && params.allowAlternateVersions == null) {
-                params.copy(allowAlternateVersions = lastStartParams?.allowAlternateVersions)
+            lastStartParams = if (lastAdoptedSessionId == session.sessionId) {
+                params.copy(
+                    allowAlternateVersions = params.allowAlternateVersions ?: lastStartParams?.allowAlternateVersions,
+                    savesProgress = params.savesProgress && lastStartParams?.savesProgress != false,
+                )
             } else {
                 params
             }
@@ -827,7 +830,7 @@ class PlaybackSessionLifecycle(
             recoveryJob?.cancel()
             scope.launch(start = CoroutineStart.LAZY) {
                 if (!ownsProgressReply(staleSessionId)) return@launch
-                if (!sessionManager.isSequenced(staleSessionId)) {
+                if (params.savesProgress && !sessionManager.isSequenced(staleSessionId)) {
                     syncProgressSnapshot(
                         contentId = params.contentId,
                         position = persistencePosition,
@@ -968,6 +971,7 @@ class PlaybackSessionLifecycle(
             return
         }
         val params = lastStartParams ?: return
+        if (!params.savesProgress) return
         syncProgressSnapshot(
             contentId = params.contentId,
             position = lastPersistencePosition ?: lastReportedPosition,
@@ -1114,6 +1118,8 @@ data class StartParams(
      * session's.
      */
     val allowAlternateVersions: Boolean? = null,
+    /** Omniplay: false for My Channels. A same-session adoption keeps the session's. */
+    val savesProgress: Boolean = true,
 )
 
 /**

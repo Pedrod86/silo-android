@@ -58,7 +58,11 @@ class ShuffleFeatureStore(
 
     /** The playback state of shuffle [shuffleId], seeded with what [start] returned. */
     fun playback(shuffleId: String): org.siloserver.silo.playback.ShufflePlayback =
-        org.siloserver.silo.playback.ShufflePlayback(api, shuffleId, takeStarted(shuffleId))
+        if (org.siloserver.silo.playback.LocalChannels.isChannel(shuffleId)) {
+            org.siloserver.silo.playback.ShufflePlayback(org.siloserver.silo.playback.LocalChannels.source(shuffleId), shuffleId)
+        } else {
+            org.siloserver.silo.playback.ShufflePlayback(api, shuffleId, takeStarted(shuffleId))
+        }
 
     /**
      * Starts a shuffle over a scope. On success play `current` from the
