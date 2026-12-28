@@ -10,6 +10,8 @@ class TvLibraryPillSetTest {
             TvLibraryPill.Recommended,
             TvLibraryPill.Browse,
             TvLibraryPill.Collections,
+            TvLibraryPill.Watchlist,
+            TvLibraryPill.Favorites,
         )
 
         assertEquals(expected, TvLibraryPill.set(TvLibraryTabType.Movies))

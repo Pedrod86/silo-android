@@ -284,6 +284,13 @@ fun TvLibraryDetailScreen(
                 onRetry = viewModel::retryCollections,
                 onInitialContentFocus = onInitialContentFocus,
             )
+            TvLibraryTab.Watchlist, TvLibraryTab.Favorites -> org.siloserver.silo.tv.ui.screens.personal.TvLibraryPersonalGrid(
+                favorites = state.selectedTab == TvLibraryTab.Favorites,
+                // A mixed library's Movies and TV Shows tabs each pass their own side.
+                mediaType = mediaScope ?: if (libraryType.trim().lowercase() in setOf("movie", "movies")) "movie" else "series",
+                onItemClick = onItemClick,
+                onInitialContentFocus = onInitialContentFocus,
+            )
         }
     }
 }

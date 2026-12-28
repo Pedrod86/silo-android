@@ -7,7 +7,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Download
@@ -215,43 +215,11 @@ fun ProfileMenu(
             )
         }
         SiloMenuItem(
-            label = "Multi view",
-            icon = Icons.Rounded.GridView,
-            onClick = {
-                onDismissRequest()
-                org.siloserver.silo.common.plugins.MultiViewActivity.start(context)
-            },
-        )
-        SiloMenuItem(
             label = "My Channels",
             icon = Icons.Rounded.LiveTv,
             onClick = {
                 onDismissRequest()
                 org.siloserver.silo.common.plus.ChannelsActivity.start(context)
-            },
-        )
-        SiloMenuItem(
-            label = "YouTube",
-            icon = Icons.Rounded.SmartDisplay,
-            onClick = {
-                onDismissRequest()
-                org.siloserver.silo.common.plus.YouTubeActivity.start(context)
-            },
-        )
-        SiloMenuItem(
-            label = "Speed test",
-            icon = Icons.Rounded.Speed,
-            onClick = {
-                onDismissRequest()
-                org.siloserver.silo.common.plus.SpeedTestActivity.start(context)
-            },
-        )
-        SiloMenuItem(
-            label = "Set up a TV",
-            icon = Icons.Rounded.Tv,
-            onClick = {
-                onDismissRequest()
-                org.siloserver.silo.common.plus.SetupTvActivity.start(context)
             },
         )
         SiloMenuItem(
@@ -263,8 +231,8 @@ fun ProfileMenu(
             },
         )
         SiloMenuItem(
-            label = "Apps",
-            icon = Icons.Rounded.Apps,
+            label = "Tools",
+            icon = Icons.Rounded.Build,
             onClick = {
                 onDismissRequest()
                 PluginAppsActivity.start(context)

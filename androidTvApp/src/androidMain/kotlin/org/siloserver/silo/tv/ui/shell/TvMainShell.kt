@@ -6,7 +6,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -2176,6 +2176,8 @@ private fun TvLibraryPill.toLibraryTab(): TvLibraryTab = when (this) {
     TvLibraryPill.RecentlyAdded -> TvLibraryTab.RecentlyAdded
     TvLibraryPill.Authors -> TvLibraryTab.Authors
     TvLibraryPill.Series -> TvLibraryTab.Series
+    TvLibraryPill.Watchlist -> TvLibraryTab.Watchlist
+    TvLibraryPill.Favorites -> TvLibraryTab.Favorites
 }
 
 /**
@@ -2316,28 +2318,11 @@ private fun TvProfileDropdown(
             },
         )
         ProfileDropdownRow(
-            label = "Apps",
-            icon = Icons.Filled.Apps,
+            label = "Tools",
+            icon = Icons.Filled.Build,
             onClick = {
                 onDismiss()
                 PluginAppsActivity.start(appsContext)
-            },
-        )
-        ProfileDropdownRow(
-            label = "Themes & fonts",
-            icon = Icons.Filled.Palette,
-            onClick = {
-                onDismiss()
-                org.siloserver.silo.tv.plus.TvThemesActivity.start(appsContext)
-            },
-        )
-        // Omniplay: several channels, films and shows at once.
-        ProfileDropdownRow(
-            label = "Multi view",
-            icon = Icons.Filled.GridView,
-            onClick = {
-                onDismiss()
-                org.siloserver.silo.common.plugins.MultiViewActivity.start(appsContext)
             },
         )
         // Omniplay: always-on channels made from the viewer's own library.
@@ -2347,33 +2332,6 @@ private fun TvProfileDropdown(
             onClick = {
                 onDismiss()
                 org.siloserver.silo.common.plus.ChannelsActivity.start(appsContext)
-            },
-        )
-        // Omniplay: play YouTube live streams, videos and playlists.
-        ProfileDropdownRow(
-            label = "YouTube",
-            icon = Icons.Filled.SmartDisplay,
-            onClick = {
-                onDismiss()
-                org.siloserver.silo.common.plus.YouTubeActivity.start(appsContext)
-            },
-        )
-        // Omniplay: test the connection to the Silo server.
-        ProfileDropdownRow(
-            label = "Speed test",
-            icon = Icons.Filled.Speed,
-            onClick = {
-                onDismiss()
-                org.siloserver.silo.common.plus.SpeedTestActivity.start(appsContext)
-            },
-        )
-        // Omniplay: take a phone's Omniplay settings (sign-ins, theme, logo…).
-        ProfileDropdownRow(
-            label = "Set up from phone",
-            icon = Icons.Filled.PhoneAndroid,
-            onClick = {
-                onDismiss()
-                org.siloserver.silo.common.plus.ReceiveSetupActivity.start(appsContext)
             },
         )
         ProfileDropdownRow(

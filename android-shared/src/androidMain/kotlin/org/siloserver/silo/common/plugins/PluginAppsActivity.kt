@@ -55,7 +55,8 @@ import org.json.JSONObject
 import org.koin.java.KoinJavaComponent
 
 /**
- * Opens the server's plugin pages (Apps) inside the app.
+ * Omniplay Tools: the app's own tools (themes, multi view, YouTube, speed test,
+ * set up a TV) and the server's plugin pages, opened inside the app.
  *
  * Lists every enabled plugin route the server marks navigable for users
  * (`GET /api/v2/settings/plugins`, the list the web sidebar's Apps section
@@ -87,6 +88,7 @@ class PluginAppsActivity : Activity() {
     private val target: String? by lazy { intent.getStringExtra(EXTRA_TARGET) }
     private val hash: String by lazy { intent.getStringExtra(EXTRA_HASH).orEmpty() }
     private var direct = false
+    private val themeVersion = org.siloserver.silo.common.plus.SiloPlusThemes.version
 
     /** The Sports Hub plugin's route, for the player's score overlay. */
     private var sportsPath: String = ""
@@ -154,7 +156,14 @@ class PluginAppsActivity : Activity() {
             // Targeting Android 16, the system no longer calls onBackPressed.
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { handleBack() }
         }
+        renderTools()
         load()
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        // Back from Themes & fonts: draw this screen in the new colours too.
+        if (target == null && themeVersion != org.siloserver.silo.common.plus.SiloPlusThemes.version) recreate()
     }
 
     override fun onDestroy() {
@@ -195,7 +204,7 @@ class PluginAppsActivity : Activity() {
             text = when (target) {
                 LIVE_TV_ROUTE -> "Live TV"
                 AIOSTREAMS_ROUTE -> "AIOStreams"
-                else -> "Apps"
+                else -> "Tools"
             }
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isTv) 32f else 26f)
@@ -238,12 +247,37 @@ class PluginAppsActivity : Activity() {
         }
     }
 
+    /** Omniplay's own tools, listed above the server's plugins. */
+    private fun tools(): List<Pair<String, () -> Unit>> = listOf(
+        "Themes & fonts" to { openOwn(if (isTv) "org.siloserver.silo.tv.plus.TvThemesActivity" else "org.siloserver.silo.android.ui.screens.settings.ThemeSettingsActivity") },
+        "Multi view" to { MultiViewActivity.start(this) },
+        "YouTube" to { org.siloserver.silo.common.plus.YouTubeActivity.start(this) },
+        "Speed test" to { org.siloserver.silo.common.plus.SpeedTestActivity.start(this) },
+        if (isTv) "Set up from phone" to { org.siloserver.silo.common.plus.ReceiveSetupActivity.start(this) }
+        else "Set up a TV" to { org.siloserver.silo.common.plus.SetupTvActivity.start(this) },
+    )
+
+    /** The themes screens live in the phone and TV apps, which this module can't name directly. */
+    private fun openOwn(activity: String) = startActivity(Intent().setClassName(this, activity))
+
+    private fun renderTools() {
+        if (target != null) return
+        for ((label, open) in tools()) addRow(label, open)
+        listItems.getChildAt(0)?.requestFocus()
+    }
+
     private fun renderApps() {
-        listItems.removeAllViews()
-        var first: View? = null
+        // Tools stay where they are, so a remote already moving through them keeps its place.
+        if (target != null) listItems.removeAllViews()
         for (app in apps) {
+            addRow(if (app.category.isNotEmpty()) "${app.label}\n${app.category.substringAfterLast('/')}" else app.label) { open(app) }
+        }
+        if (target != null) listItems.getChildAt(0)?.requestFocus()
+    }
+
+    private fun addRow(label: String, onClick: () -> Unit) {
             val b = Button(this).apply {
-                text = if (app.category.isNotEmpty()) "${app.label}\n${app.category.substringAfterLast('/')}" else app.label
+                text = label
                 isAllCaps = false
                 gravity = Gravity.START or Gravity.CENTER_VERTICAL
                 setTextColor(Color.WHITE)
@@ -253,15 +287,12 @@ class PluginAppsActivity : Activity() {
                 setPadding(dp(20), dp(14), dp(20), dp(14))
                 isFocusable = true
                 isFocusableInTouchMode = isTv
-                setOnClickListener { open(app) }
+                setOnClickListener { onClick() }
             }
             val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             lp.bottomMargin = dp(10)
             if (isTv) lp.width = dp(640)
             listItems.addView(b, lp)
-            if (first == null) first = b
-        }
-        first?.requestFocus()
     }
 
     private fun load() {
@@ -290,10 +321,8 @@ class PluginAppsActivity : Activity() {
                             renderApps()
                         }
                         else -> {
-                            showStatus(if (list.size == 1) "" else "Pick an app", false)
+                            showStatus("", false)
                             renderApps()
-                            // A lone app opens straight away; Back then leaves the screen.
-                            if (list.size == 1) open(list[0])
                         }
                     }
                 }
@@ -370,7 +399,7 @@ class PluginAppsActivity : Activity() {
             }
             origin = Uri.parse(base).let { "${it.scheme}://${it.authority}" }
             serverBase = base
-            showStatus(if (apps.size > 1) "Pick an app" else "", false)
+            showStatus("", false)
             val wv = webView ?: createWebView().also { webView = it }
             wv.visibility = View.VISIBLE
             // The hash opens a part of the page, e.g. #edit for the channel editor (only the target app).
@@ -499,7 +528,7 @@ class PluginAppsActivity : Activity() {
         when {
             fullscreenView != null -> exitFullscreen()
             wv != null && wv.visibility == View.VISIBLE && wv.canGoBack() -> wv.goBack()
-            wv != null && wv.visibility == View.VISIBLE && apps.size > 1 && !direct -> closeWeb()
+            wv != null && wv.visibility == View.VISIBLE && !direct -> closeWeb()
             else -> finish()
         }
     }
@@ -601,7 +630,7 @@ class PluginAppsActivity : Activity() {
             if (LiveTvPlayerActivity.resumeIfRunning(context)) return
             // Omniplay: straight into Live TV (the last channel list, the last
             // channel, with the TV guide open). The plugin page only opens the
-            // first time, before there is a list; it stays under Apps.
+            // first time, before there is a list; it stays under Tools.
             val spec = MultiViewActivity.liveTvSpec(context)
             if (spec != null) {
                 LiveTvPlayerActivity.start(context, spec)

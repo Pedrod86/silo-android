@@ -55,6 +55,10 @@ enum class TvLibraryTab {
     RecentlyAdded,
     Authors,
     Series,
+
+    /** Omniplay: the profile's saved titles of this kind, loaded by their own ViewModels. */
+    Watchlist,
+    Favorites,
 }
 
 /**
@@ -355,6 +359,7 @@ class TvLibraryDetailViewModel(
                 }
             }
             TvLibraryTab.Collections -> if (!loadedCollections) loadCollections()
+            TvLibraryTab.Watchlist, TvLibraryTab.Favorites -> Unit
         }
     }
 
@@ -552,6 +557,7 @@ class TvLibraryDetailViewModel(
                 }
             }
             TvLibraryTab.Collections -> loadCollections()
+            TvLibraryTab.Watchlist, TvLibraryTab.Favorites -> Unit
         }
     }
 
@@ -1012,6 +1018,8 @@ class TvLibraryDetailViewModel(
     private fun TvLibraryBrowseFilter.forTab(tab: TvLibraryTab): TvLibraryBrowseFilter =
         when (tab) {
             TvLibraryTab.Recommended,
+            TvLibraryTab.Watchlist,
+            TvLibraryTab.Favorites,
             TvLibraryTab.Collections -> this
             // Browse restores the saved sort and filters, else lands on the
             // tvOS default view: Title A–Z, no facets.

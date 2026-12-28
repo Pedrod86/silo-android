@@ -152,6 +152,43 @@ fun TvWatchlistScreen(
     )
 }
 
+/** Omniplay: the Watchlist or Favorites section of the Movies and TV Shows tabs, only that kind of title. */
+@Composable
+internal fun TvLibraryPersonalGrid(
+    favorites: Boolean,
+    /** "movie" or "series". */
+    mediaType: String,
+    onItemClick: (contentId: String) -> Unit,
+    onInitialContentFocus: () -> Unit,
+) {
+    val movies = mediaType == "movie"
+    // One per list and kind, so switching sections never shows the other's titles first.
+    val viewModel: PersonalListViewModel =
+        if (favorites) koinViewModel<FavoritesViewModel>(key = "library-favorites-$mediaType")
+        else koinViewModel<WatchlistViewModel>(key = "library-watchlist-$mediaType")
+    androidx.compose.runtime.key(viewModel) {
+        val state by viewModel.uiState.collectAsState()
+        val controls = rememberPersonalListControls(if (favorites) FavoritesSource else WatchlistSource, viewModel, mediaType)
+        PersonalListResumeRefresh(viewModel.uiState, { viewModel.hasLoadedOnce }, viewModel::refresh)
+        PersonalGrid(
+            title = stringResource(if (favorites) CommonR.string.personal_favorites_title else CommonR.string.personal_watchlist_title),
+            surfaceKey = "library-${if (favorites) "favorites" else "watchlist"}-$mediaType",
+            icon = if (favorites) Icons.Filled.Favorite else Icons.Outlined.BookmarkBorder,
+            emptyMessage = when {
+                !favorites -> stringResource(if (movies) CommonR.string.personal_movies_empty else CommonR.string.personal_tvShows_empty)
+                movies -> stringResource(CommonR.string.personal_favorites_emptyMovies)
+                else -> stringResource(CommonR.string.personal_favorites_emptyTvShows)
+            },
+            state = state,
+            controls = controls,
+            onItemClick = onItemClick,
+            onLoadMore = viewModel::loadMore,
+            onRetry = viewModel::retry,
+            onInitialContentFocus = onInitialContentFocus,
+        )
+    }
+}
+
 /** Saved-list content embedded in the For You page, without secondary-page chrome. */
 @Composable
 fun TvFavoritesInline(

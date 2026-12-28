@@ -109,10 +109,17 @@ fun FavoritesGridContent(
     header: (@Composable (PersonalListUiState) -> Unit)? = null,
     /** Sort/filter to fetch with; null keeps whatever the ViewModel has. */
     query: PersonalListQuery? = null,
+    /** Omniplay: "movie" or "series" shows only those, without the Movies / TV shows switch. */
+    mediaScope: String? = null,
     viewModel: FavoritesViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
-    var mediaType by remember { mutableStateOf(PersonalMediaType.Movies) }
+    var pickedType by remember { mutableStateOf(PersonalMediaType.Movies) }
+    val mediaType = when (mediaScope) {
+        "movie" -> PersonalMediaType.Movies
+        "series" -> PersonalMediaType.TvShows
+        else -> pickedType
+    }
     if (query != null) {
         LaunchedEffect(query) { viewModel.applyQuery(query) }
     }
@@ -123,7 +130,7 @@ fun FavoritesGridContent(
         contentPadding = contentPadding,
         header = { listState ->
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PersonalMediaTypeSelector(mediaType, onSelected = { mediaType = it })
+                if (mediaScope == null) PersonalMediaTypeSelector(mediaType, onSelected = { pickedType = it })
                 header?.invoke(listState)
             }
         },
@@ -146,10 +153,17 @@ fun WatchlistGridContent(
     header: (@Composable (PersonalListUiState) -> Unit)? = null,
     /** Sort/filter to fetch with; null keeps whatever the ViewModel has. */
     query: PersonalListQuery? = null,
+    /** Omniplay: "movie" or "series" shows only those, without the Movies / TV shows switch. */
+    mediaScope: String? = null,
     viewModel: WatchlistViewModel = koinViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
-    var mediaType by remember { mutableStateOf(PersonalMediaType.Movies) }
+    var pickedType by remember { mutableStateOf(PersonalMediaType.Movies) }
+    val mediaType = when (mediaScope) {
+        "movie" -> PersonalMediaType.Movies
+        "series" -> PersonalMediaType.TvShows
+        else -> pickedType
+    }
     if (query != null) {
         LaunchedEffect(query) { viewModel.applyQuery(query) }
     }
@@ -160,7 +174,7 @@ fun WatchlistGridContent(
         contentPadding = contentPadding,
         header = { listState ->
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                PersonalMediaTypeSelector(mediaType, onSelected = { mediaType = it })
+                if (mediaScope == null) PersonalMediaTypeSelector(mediaType, onSelected = { pickedType = it })
                 header?.invoke(listState)
             }
         },
@@ -173,6 +187,31 @@ fun WatchlistGridContent(
         onLoadMore = viewModel::loadMore,
         onItemClick = onItemClick,
     )
+}
+
+/** Omniplay: the Watchlist or Favorites page of a Movies or TV Shows library. */
+@Composable
+internal fun LibraryPersonalContent(
+    favorites: Boolean,
+    mediaScope: String?,
+    topInset: androidx.compose.ui.unit.Dp,
+    onItemClick: (String) -> Unit,
+) {
+    val controls = rememberPersonalListControls(if (favorites) PersonalListSource.Favorites else PersonalListSource.Watchlist)
+    val query = controls.currentQuery()
+    val padding = PaddingValues(
+        top = topInset,
+        bottom = org.siloserver.silo.android.ui.navigation.LocalBottomChromeInset.current,
+    )
+    val header: @Composable (PersonalListUiState) -> Unit = { state ->
+        // The total counts films and shows together, so a page of one kind leaves it out.
+        PersonalListControlsRow(controls = controls, total = state.total.takeIf { mediaScope == null })
+    }
+    if (favorites) {
+        FavoritesGridContent(onItemClick, Modifier.fillMaxSize(), padding, header, query, mediaScope)
+    } else {
+        WatchlistGridContent(onItemClick, Modifier.fillMaxSize(), padding, header, query, mediaScope)
+    }
 }
 
 @Composable

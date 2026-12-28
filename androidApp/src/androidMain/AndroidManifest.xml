@@ -102,7 +102,7 @@
             android:name="org.siloserver.silo.common.plugins.PluginAppsActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
-            android:label="Apps"
+            android:label="Tools"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
 
         <activity

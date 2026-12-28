@@ -73,7 +73,7 @@ jobs:
           VERSION="${{ inputs.release }}"
           VERSION="${VERSION#v}"
           if [[ -z "$VERSION" && "$GITHUB_REF" == refs/tags/plus-v* ]]; then VERSION="${GITHUB_REF_NAME#plus-v}"; fi
-          if [[ -z "$VERSION" ]]; then VERSION="2.35.0"; fi
+          if [[ -z "$VERSION" ]]; then VERSION="2.36.0"; fi
           # Rises with every run, so each build installs over the last one.
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -111,6 +111,7 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **New: My Channels** on phone and TV. Turn your own library into channels that are always on, with their own guide. Make one from a folder, a TV series, a studio or network, or an actor, then press play to drop into the middle of something, start it over, or jump to anything coming up. Watching a channel leaves Continue Watching alone. It is off until you turn it on under My Channels in the profile menu, with up to 10 channels.
+            **New: Watchlist and Favorites in Movies and TV Shows** on phone and TV. Open Movies or TV Shows and pick Watchlist or Favorites to see just the ones you saved of that kind.
+            **Changed:** Apps is now called Tools. Themes & fonts, Multi view, YouTube, Speed test and Set up from phone (Set up a TV on the phone) moved there, so the profile menu is shorter.
             Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
           files: apks/*.apk

@@ -27,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.AutoAwesomeMotion
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.Icon
@@ -580,6 +582,8 @@ private val LibrariesSubtab.dockIcon: ImageVector
         LibrariesSubtab.Recommended -> Icons.Filled.AutoAwesome
         LibrariesSubtab.Browse -> Icons.Filled.Apps
         LibrariesSubtab.Collections -> Icons.Filled.AutoAwesomeMotion
+        LibrariesSubtab.Watchlist -> Icons.Filled.Bookmark
+        LibrariesSubtab.Favorites -> Icons.Filled.Favorite
     }
 
 /** The dock's name for a page; the Library page reads as Browse there (iOS parity). */
@@ -588,6 +592,8 @@ private val LibrariesSubtab.dockLabelRes: Int
         LibrariesSubtab.Recommended -> CommonR.string.library_recommended
         LibrariesSubtab.Browse -> CommonR.string.library_browse
         LibrariesSubtab.Collections -> CommonR.string.library_collections
+        LibrariesSubtab.Watchlist -> CommonR.string.personal_watchlist_title
+        LibrariesSubtab.Favorites -> CommonR.string.personal_favorites_title
     }
 
 private val AudiobookTypes = setOf("audiobook", "audiobooks")

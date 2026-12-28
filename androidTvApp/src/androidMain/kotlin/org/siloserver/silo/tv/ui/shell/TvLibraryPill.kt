@@ -3,7 +3,9 @@ package org.siloserver.silo.tv.ui.shell
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Collections
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -30,7 +32,11 @@ enum class TvLibraryPill {
     Alphabet,
     RecentlyAdded,
     Authors,
-    Series;
+    Series,
+
+    /** Omniplay: the profile's saved titles of this kind. */
+    Watchlist,
+    Favorites;
 
     /** Pill / flyout-row label. */
     @get:StringRes
@@ -44,6 +50,8 @@ enum class TvLibraryPill {
             RecentlyAdded -> CommonR.string.menu_section_recentlyAdded
             Authors -> CommonR.string.menu_section_authors
             Series -> CommonR.string.menu_section_bookSeries
+            Watchlist -> CommonR.string.personal_watchlist_title
+            Favorites -> CommonR.string.personal_favorites_title
         }
 
     /** Glyph shown beside the section name in the cascade flyout (§5.3). */
@@ -57,12 +65,15 @@ enum class TvLibraryPill {
             RecentlyAdded -> Icons.Filled.AutoAwesome
             Authors -> Icons.Filled.Person
             Series -> Icons.Filled.Collections
+            Watchlist -> Icons.Filled.Bookmark
+            Favorites -> Icons.Filled.Favorite
         }
 
     companion object {
         /**
          * Sections offered for [type]. Movies/Series mirror tvOS's compact
-         * Recommended / Browse / Collections set; audiobooks expose only
+         * Recommended / Browse / Collections set, plus
+         * Omniplay's Watchlist and Favorites; audiobooks expose only
          * audiobook-safe destinations. Music is intentionally conservative
          * until the server exposes native album/artist/playlist grouping.
          */
@@ -72,6 +83,8 @@ enum class TvLibraryPill {
                 Recommended,
                 Browse,
                 Collections,
+                Watchlist,
+                Favorites,
             )
             TvLibraryTabType.Audiobooks -> listOf(
                 Recommended,

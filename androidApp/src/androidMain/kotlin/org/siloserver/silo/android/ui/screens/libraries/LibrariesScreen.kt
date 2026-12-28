@@ -198,7 +198,13 @@ enum class LibrariesSubtab {
     Recommended,
     Browse,
     Collections,
+    /** Omniplay: the profile's Watchlist and Favorites, only this library's kind of title. */
+    Watchlist,
+    Favorites,
 }
+
+/** Movie, TV and mixed libraries have a Watchlist and Favorites page. */
+internal fun hasPersonalPages(libraryType: String?): Boolean = org.siloserver.silo.model.shuffle.isShuffleLibraryType(libraryType)
 
 /** The library Browse grid opens newest first. */
 internal val DefaultLibraryBrowseSort = CatalogSortField.DateAdded
@@ -271,7 +277,16 @@ data class LibrariesUiState(
 
     /** The pages the phone dock offers, in order. */
     val dockTabs: List<LibrariesSubtab>
-        get() = if (hasCollections) LibrariesSubtab.entries else LibrariesSubtab.entries - LibrariesSubtab.Collections
+        get() = LibrariesSubtab.entries.filter {
+            when (it) {
+                LibrariesSubtab.Collections -> hasCollections
+                LibrariesSubtab.Watchlist, LibrariesSubtab.Favorites -> hasPersonalPages
+                else -> true
+            }
+        }
+
+    private val hasPersonalPages: Boolean
+        get() = hasPersonalPages(libraries.firstOrNull { it.id == selectedLibraryId }?.type)
 
     /** The sort list's media: the selected library's type, or the mixed library side being browsed. */
     val browseSortRelevance: CatalogSortRelevance
@@ -614,7 +629,11 @@ class LibrariesViewModel(
                 mediaScope = mediaScope,
                 // A library without the Collections section never opens on
                 // it, which would leave no section selected in the dock.
-                selectedTab = if (!hasCollections && it.selectedTab == LibrariesSubtab.Collections) {
+                selectedTab = if (
+                    (!hasCollections && it.selectedTab == LibrariesSubtab.Collections) ||
+                    (it.selectedTab in setOf(LibrariesSubtab.Watchlist, LibrariesSubtab.Favorites) &&
+                        !hasPersonalPages(it.libraries.firstOrNull { library -> library.id == libraryId }?.type))
+                ) {
                     LibrariesSubtab.Recommended
                 } else {
                     it.selectedTab
@@ -733,6 +752,8 @@ class LibrariesViewModel(
             LibrariesSubtab.Recommended -> loadRecommended(libraryId, force)
             LibrariesSubtab.Browse -> loadCatalog(libraryId, reset = true, force = force)
             LibrariesSubtab.Collections -> loadCollections(libraryId, force)
+            // Their own ViewModels load these.
+            LibrariesSubtab.Watchlist, LibrariesSubtab.Favorites -> Unit
         }
     }
 
@@ -1234,6 +1255,7 @@ fun LibrariesScreen(
                 LibrariesSubtab.Recommended -> recommendedListState.animateScrollToItem(0)
                 LibrariesSubtab.Browse -> browseGridState.animateScrollToItem(0)
                 LibrariesSubtab.Collections -> collectionsGridState.animateScrollToItem(0)
+                LibrariesSubtab.Watchlist, LibrariesSubtab.Favorites -> Unit
             }
             // Arriving at the top expands a minimized tab bar, as a user
             // scroll would. An interrupted scroll never gets here, and a
@@ -1401,6 +1423,19 @@ fun LibrariesScreen(
                             // Filter, as on iPhone.
                             onShuffle = onShuffle?.takeIf { showsDock },
                             shuffleEnabled = shuffleLauncher?.isStarting != true,
+                        )
+                    }
+                    state.selectedTab == LibrariesSubtab.Watchlist || state.selectedTab == LibrariesSubtab.Favorites -> {
+                        val favorites = state.selectedTab == LibrariesSubtab.Favorites
+                        org.siloserver.silo.android.ui.screens.personal.LibraryPersonalContent(
+                            favorites = favorites,
+                            mediaScope = state.mediaScope ?: when (selectedLibrary.type.trim().lowercase()) {
+                                "movie", "movies" -> "movie"
+                                "mixed" -> null
+                                else -> "series"
+                            },
+                            topInset = topInset,
+                            onItemClick = { onItemClick(it, null) },
                         )
                     }
                     else -> {
@@ -1971,6 +2006,7 @@ private fun LibrariesFloatingChrome(
                 onRecommendedClick = { onTabSelected(LibrariesSubtab.Recommended) },
                 onBrowseClick = { onTabSelected(LibrariesSubtab.Browse) },
                 onCollectionsClick = { onTabSelected(LibrariesSubtab.Collections) },
+                onPersonalClick = onTabSelected.takeIf { hasPersonalPages(selectedLibrary?.type) },
                 onShuffleClick = onShuffleClick,
                 shuffleEnabled = shuffleEnabled,
                 modifier = Modifier.padding(horizontal = TopBarEdgeMargin),
@@ -2084,6 +2120,8 @@ private fun LibrarySubtabRow(
     onRecommendedClick: () -> Unit,
     onBrowseClick: () -> Unit,
     onCollectionsClick: () -> Unit,
+    /** Null where the library has no Watchlist and Favorites pages. */
+    onPersonalClick: ((LibrariesSubtab) -> Unit)? = null,
     onShuffleClick: (() -> Unit)? = null,
     shuffleEnabled: Boolean = true,
     modifier: Modifier = Modifier,
@@ -2107,6 +2145,18 @@ private fun LibrarySubtabRow(
             selected = selectedTab == LibrariesSubtab.Collections,
             onClick = onCollectionsClick,
         )
+        if (onPersonalClick != null) {
+            LibrarySubtabChip(
+                label = stringResource(CommonR.string.personal_watchlist_title),
+                selected = selectedTab == LibrariesSubtab.Watchlist,
+                onClick = { onPersonalClick(LibrariesSubtab.Watchlist) },
+            )
+            LibrarySubtabChip(
+                label = stringResource(CommonR.string.personal_favorites_title),
+                selected = selectedTab == LibrariesSubtab.Favorites,
+                onClick = { onPersonalClick(LibrariesSubtab.Favorites) },
+            )
+        }
         if (onShuffleClick != null) {
             // Starts a shuffle of the whole library; drawn as a chip so it
             // matches the tabs beside it.
