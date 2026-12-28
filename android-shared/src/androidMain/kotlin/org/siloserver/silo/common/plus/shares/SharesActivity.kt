@@ -37,11 +37,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import org.siloserver.silo.common.games.RemoteEntry
-import org.siloserver.silo.common.games.RemoteFs
-import org.siloserver.silo.common.games.RemoteLocation
-import org.siloserver.silo.common.games.RemoteLocationForm
-import org.siloserver.silo.common.games.RemoteLocations
 import org.siloserver.silo.common.plugins.LiveTvPlayerActivity
 import org.siloserver.silo.common.plus.SiloPlusThemes
 import java.net.HttpURLConnection
@@ -56,7 +51,6 @@ import java.util.concurrent.Executors
  * with resume points, Up Next through the folder, and subtitle files beside
  * the videos.
  *
- * Uses the same saved locations as Omniplay Games.
  */
 class SharesActivity : Activity() {
 
@@ -202,7 +196,7 @@ class SharesActivity : Activity() {
             })
         }
         content.addView(row("＋", "Add a network share", "Windows / NAS (SMB), FTP, SFTP or WebDAV", "add") {
-            RemoteLocationForm.chooseType(this, RemoteLocationForm.Purpose.VIDEOS) { saved -> push(Folder(saved, null)) }
+            RemoteLocationForm.chooseType(this) { saved -> push(Folder(saved, null)) }
         }, rowLp())
         val key = ShareMetadata.tmdbKey(this)
         content.addView(row(
@@ -214,7 +208,7 @@ class SharesActivity : Activity() {
 
     private fun editShare(loc: RemoteLocation) {
         RemoteLocationForm.edit(
-            this, loc, RemoteLocationForm.Purpose.VIDEOS,
+            this, loc,
             onSaved = { saved ->
                 dropConnection()
                 push(Folder(saved, null))

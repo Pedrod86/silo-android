@@ -42,6 +42,11 @@ class MembershipActions(private val port: MembershipPort?, private val identity:
      */
     val unconfirmedAttempts: SharedFlow<Intent> = mutableUnconfirmedAttempts.asSharedFlow()
 
+    private val mutableConfirmedAdds = MutableSharedFlow<Intent>(extraBufferCapacity = 16)
+
+    /** Adds the viewer just made with [perform] that the server confirmed; never restored or background ones. */
+    val confirmedAdds: SharedFlow<Intent> = mutableConfirmedAdds.asSharedFlow()
+
     init {
         identity.installGate { mutableActions.value = emptyMap(); mutableLegacyNotice.value = false }
     }
@@ -94,6 +99,7 @@ class MembershipActions(private val port: MembershipPort?, private val identity:
             update(intent) { it.copy(busy = false) }
         }
         reportIfUnconfirmed(intent)
+        if (intent.present && confirmed(intent)) mutableConfirmedAdds.tryEmit(intent)
     }
 
     /** Explicit recovery never submits a mutation, including a not-yet-sent command. */

@@ -2272,6 +2272,9 @@ fun TvAppNavigation(
         }
     }
     val membershipRepository: org.siloserver.silo.repository.PersonalDataRepository = koinInject()
+    org.siloserver.silo.common.plus.SiloPlusFolders.Host(membershipRepository.memberships) { folder ->
+        navController.navigate(TvRoute.CollectionDetail(folder.id, folder.name).route)
+    }
     org.siloserver.silo.common.ui.MembershipNoticeHost(
         actions = membershipRepository.memberships,
         deferred = currentEntry?.destination?.route in tvPlayerRoutes,

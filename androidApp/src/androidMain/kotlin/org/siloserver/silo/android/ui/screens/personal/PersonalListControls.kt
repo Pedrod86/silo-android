@@ -1,6 +1,8 @@
 package org.siloserver.silo.android.ui.screens.personal
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.LocalActivity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelStoreOwner
 import org.koin.compose.koinInject
@@ -87,40 +90,61 @@ fun PersonalListControlsRow(
     var showFilterSheet by remember { mutableStateOf(false) }
     val sortFields = personalListSortOptions(shownRatingSources, state.sort)
 
-    SortFilterControlsRow(
-        modifier = modifier,
-        sortLabel = stringResource(state.sort?.labelRes() ?: CommonR.string.catalog_sort_listOrder),
-        sortActive = state.sort != null,
-        sortOptions = listOf(
-            SortMenuOption(id = PersonalListOrderId, label = stringResource(CommonR.string.catalog_sort_listOrder)),
-        ) + sortFields.mapIndexed { index, field ->
-            val label = stringResource(field.labelRes())
-            SortMenuOption(
-                id = field.name,
-                label = label,
-                selectedLabel = "$label  ·  ${stringResource(field.directionLabelRes(state.order))}",
-                flipsOnReselect = true,
-                dividerAbove = index == 0,
+    val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.foundation.layout.Column(modifier = modifier) {
+        // Omniplay: the viewer's own folders (Christmas movies and so on).
+        androidx.compose.foundation.layout.Row(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            androidx.compose.material3.AssistChip(
+                onClick = { org.siloserver.silo.common.plus.SiloPlusFolders.browse(context) },
+                label = { Text("Folders") },
+                leadingIcon = {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.Folder, contentDescription = null)
+                },
             )
-        },
-        selectedSortId = state.sort?.name ?: PersonalListOrderId,
-        onSelectSort = { id ->
-            controls.selectSort(if (id == PersonalListOrderId) null else CatalogSortField.valueOf(id))
-        },
-        filterCount = state.activeFacetCount,
-        onOpenFilters = { showFilterSheet = true },
-        showReset = state.isCustomised,
-        onReset = controls::resetAll,
-        trailing = {
-            if (total != null && total > 0) {
-                Text(
-                    text = pluralStringResource(CommonR.plurals.personal_titleCount, total, total, LocaleFormat.integer(total)),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            androidx.compose.material3.AssistChip(
+                onClick = { org.siloserver.silo.common.plus.SiloPlusFolders.newFolder(context) },
+                label = { Text("New folder") },
+                leadingIcon = {
+                    androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Rounded.CreateNewFolder, contentDescription = null)
+                },
+            )
+        }
+        SortFilterControlsRow(
+            sortLabel = stringResource(state.sort?.labelRes() ?: CommonR.string.catalog_sort_listOrder),
+            sortActive = state.sort != null,
+            sortOptions = listOf(
+                SortMenuOption(id = PersonalListOrderId, label = stringResource(CommonR.string.catalog_sort_listOrder)),
+            ) + sortFields.mapIndexed { index, field ->
+                val label = stringResource(field.labelRes())
+                SortMenuOption(
+                    id = field.name,
+                    label = label,
+                    selectedLabel = "$label  ·  ${stringResource(field.directionLabelRes(state.order))}",
+                    flipsOnReselect = true,
+                    dividerAbove = index == 0,
                 )
-            }
-        },
-    )
+            },
+            selectedSortId = state.sort?.name ?: PersonalListOrderId,
+            onSelectSort = { id ->
+                controls.selectSort(if (id == PersonalListOrderId) null else CatalogSortField.valueOf(id))
+            },
+            filterCount = state.activeFacetCount,
+            onOpenFilters = { showFilterSheet = true },
+            showReset = state.isCustomised,
+            onReset = controls::resetAll,
+            trailing = {
+                if (total != null && total > 0) {
+                    Text(
+                        text = pluralStringResource(CommonR.plurals.personal_titleCount, total, total, LocaleFormat.integer(total)),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+        )
+    }
 
     if (showFilterSheet) {
         FilterSheet(

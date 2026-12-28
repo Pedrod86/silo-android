@@ -2390,6 +2390,9 @@ fun AppNavigation(
 
     }
     val membershipRepository: org.siloserver.silo.repository.PersonalDataRepository = koinInject()
+    org.siloserver.silo.common.plus.SiloPlusFolders.Host(membershipRepository.memberships) { folder ->
+        navController.navigate(Route.CollectionDetail(folder.id).route)
+    }
     org.siloserver.silo.common.ui.MembershipNoticeHost(
         actions = membershipRepository.memberships,
         deferred = currentEntry?.destination?.route == Route.Player.ROUTE ||

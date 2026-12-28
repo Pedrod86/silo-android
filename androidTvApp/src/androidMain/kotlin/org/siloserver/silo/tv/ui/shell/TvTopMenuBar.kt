@@ -5,7 +5,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
-import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -141,7 +140,6 @@ private sealed class TvTopMenuFocus {
     data object ForYou : TvTopMenuFocus()
     data object Calendar : TvTopMenuFocus()
     data object LiveTv : TvTopMenuFocus()
-    data object Games : TvTopMenuFocus()
     data object Emby : TvTopMenuFocus()
     data object Jellyfin : TvTopMenuFocus()
     data object Plex : TvTopMenuFocus()
@@ -220,7 +218,6 @@ fun TvTopMenuBar(
     val homeFocusRequester = remember { FocusRequester() }
     val calendarFocusRequester = remember { FocusRequester() }
     val liveTvFocusRequester = remember { FocusRequester() }
-    val gamesFocusRequester = remember { FocusRequester() }
     val embyFocusRequester = remember { FocusRequester() }
     val jellyfinFocusRequester = remember { FocusRequester() }
     val plexFocusRequester = remember { FocusRequester() }
@@ -282,7 +279,6 @@ fun TvTopMenuBar(
         TvTopMenuFocus.ForYou -> forYouFocusRequester
         TvTopMenuFocus.Calendar -> calendarFocusRequester
         TvTopMenuFocus.LiveTv -> liveTvFocusRequester
-        TvTopMenuFocus.Games -> gamesFocusRequester
         TvTopMenuFocus.Emby -> embyFocusRequester
         TvTopMenuFocus.Jellyfin -> jellyfinFocusRequester
         TvTopMenuFocus.Plex -> plexFocusRequester
@@ -687,24 +683,6 @@ fun TvTopMenuBar(
                 },
                 onClick = { PluginAppsActivity.startLiveTv(liveTvContext) },
                 modifier = Modifier.onGloballyPositioned { onTabAnchor(TvTopMenuPanel.LiveTv, it) },
-            )
-
-            // Omniplay: Games (emulators downloaded per console).
-            TvTopMenuTab(
-                label = "Games",
-                icon = Icons.Rounded.SportsEsports,
-                isSelected = false,
-                isFocused = focusedButton == TvTopMenuFocus.Games,
-                canFocus = canFocusButton(TvTopMenuFocus.Games),
-                focusRequester = gamesFocusRequester,
-                onFocusChanged = { hasFocus ->
-                    focusedButton = if (hasFocus) {
-                        TvTopMenuFocus.Games
-                    } else {
-                        focusedButton.takeUnless { it == TvTopMenuFocus.Games }
-                    }
-                },
-                onClick = { org.siloserver.silo.common.games.GamesActivity.start(liveTvContext) },
             )
 
             // Omniplay: Emby, Jellyfin and Plex in one Media Servers page.

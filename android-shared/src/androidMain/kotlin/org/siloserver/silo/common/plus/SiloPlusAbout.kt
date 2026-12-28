@@ -12,7 +12,7 @@ object SiloPlusAbout {
             .setMessage(
                 "A huge thank you to the Silo development team for their work on this project.\n\n" +
                     "I personally wanted a few extra bits included, so I decided to make Omniplay. " +
-                    "It's Silo, with a few extras included (Live TV, Games and more).\n\n" +
+                    "It's Silo, with a few extras included (Live TV, folders and more).\n\n" +
                     "Omniplay is made by Pedrod86.\n\n" +
                     "Silo is free software under the GNU AGPL-3.0, and so is Omniplay. Source code:\n" +
                     "github.com/Pedrod86/silo-android (silo-plus branch)\n" +

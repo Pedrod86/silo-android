@@ -11,7 +11,6 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.LiveTv
@@ -204,14 +203,6 @@ fun ProfileMenu(
                 onClick = {
                     onDismissRequest()
                     PluginAppsActivity.startLiveTv(context)
-                },
-            )
-            SiloMenuItem(
-                label = "Games",
-                icon = Icons.Rounded.SportsEsports,
-                onClick = {
-                    onDismissRequest()
-                    org.siloserver.silo.common.games.GamesActivity.start(context)
                 },
             )
             SiloMenuItem(

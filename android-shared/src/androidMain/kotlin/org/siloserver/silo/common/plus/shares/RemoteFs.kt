@@ -1,4 +1,4 @@
-package org.siloserver.silo.common.games
+package org.siloserver.silo.common.plus.shares
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -43,9 +43,9 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
- * Omniplay Games network locations: Windows/NAS shares (SMB), FTP, SFTP and
+ * Omniplay network locations: Windows/NAS shares (SMB), FTP, SFTP and
  * WebDAV (Nextcloud, ownCloud). Saved with the password encrypted by the
- * device's keystore; browsed and copied from in [RemoteBrowserActivity].
+ * device's keystore; browsed in [SharesActivity].
  */
 data class RemoteLocation(
     val id: String,
@@ -54,7 +54,7 @@ data class RemoteLocation(
     /** Host name or IP, or for WebDAV the full https:// address. */
     val host: String,
     val port: Int,
-    /** SMB: share name then folder ("Games/ROMs"). Others: starting folder. */
+    /** SMB: share name then folder ("Media/Films"). Others: starting folder. */
     val path: String,
     val user: String,
     val password: String,
@@ -117,6 +117,7 @@ fun childOf(path: String, name: String) = (if (path.endsWith("/")) path else "$p
 // ---------- saved locations ----------
 
 object RemoteLocations {
+    // Names from when Games shared this list; changing them would lose saved locations.
     private const val PREFS = "silo_plus_game_sources"
     private const val KEY_ALIAS = "silo_plus_game_sources"
 
@@ -193,7 +194,7 @@ class SmbFs(private val loc: RemoteLocation) : RemoteFs {
 
     init {
         val parts = loc.path.replace('\\', '/').trim('/').split('/').filter { it.isNotBlank() }
-        require(parts.isNotEmpty()) { "Add the share name in the folder box, e.g. Games or Games/ROMs" }
+        require(parts.isNotEmpty()) { "Add the share name in the folder box, e.g. Media or Media/Films" }
         shareName = parts.first()
         start = "/" + parts.drop(1).joinToString("/")
         connection = client.connect(loc.host, if (loc.port > 0) loc.port else 445)

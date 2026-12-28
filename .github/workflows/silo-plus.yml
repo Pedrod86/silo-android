@@ -73,7 +73,7 @@ jobs:
           VERSION="${{ inputs.release }}"
           VERSION="${VERSION#v}"
           if [[ -z "$VERSION" && "$GITHUB_REF" == refs/tags/plus-v* ]]; then VERSION="${GITHUB_REF_NAME#plus-v}"; fi
-          if [[ -z "$VERSION" ]]; then VERSION="2.32.0"; fi
+          if [[ -z "$VERSION" ]]; then VERSION="2.33.0"; fi
           # Rises with every run, so each build installs over the last one.
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -111,6 +111,7 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **New: Dashboard for admins** on phone and TV. See who is playing what right now, on which device, how far in they are and whether it is transcoding, plus user and library totals and the most played titles this week. Open it from the profile menu; it only shows for admin accounts.
+            **New: folders** on phone and TV. When you add something to your Watchlist or Favorites, you can put it in a folder you made, like Christmas movies. The New folder and Folders buttons on those lists make, open and manage them. Folders follow you to your other devices.
+            **Changed:** Games has been removed, and Apps now lists only AI Assistant, AIOStreams, Sports and Live TV.
             Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
           files: apks/*.apk

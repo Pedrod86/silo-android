@@ -1,4 +1,4 @@
-package org.siloserver.silo.common.games
+package org.siloserver.silo.common.plus.shares
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -11,28 +11,23 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Adding and editing a network location (SMB, FTP, SFTP, WebDAV). One list
- * of locations serves Omniplay Games and Omniplay network shares, so a NAS added
- * once shows in both.
+ * Adding and editing a network location (SMB, FTP, SFTP, WebDAV).
  */
 object RemoteLocationForm {
 
-    enum class Purpose { GAMES, VIDEOS }
-
-    fun chooseType(activity: Activity, purpose: Purpose, onSaved: (RemoteLocation) -> Unit) {
+    fun chooseType(activity: Activity, onSaved: (RemoteLocation) -> Unit) {
         val types = listOf("smb" to "Windows / NAS share (SMB)", "ftp" to "FTP", "sftp" to "SFTP (SSH)", "webdav" to "WebDAV / Nextcloud / ownCloud")
         AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Add a network location")
             .setItems(types.map { it.second }.toTypedArray()) { _, which ->
                 val t = types[which].first
-                edit(activity, RemoteLocation("", t, "", "", RemoteLocation.defaultPort(t), "", "", ""), purpose, onSaved, onRemoved = {})
+                edit(activity, RemoteLocation("", t, "", "", RemoteLocation.defaultPort(t), "", "", ""), onSaved, onRemoved = {})
             }
             .show()
     }
 
-    fun edit(activity: Activity, loc: RemoteLocation, purpose: Purpose, onSaved: (RemoteLocation) -> Unit, onRemoved: () -> Unit) {
+    fun edit(activity: Activity, loc: RemoteLocation, onSaved: (RemoteLocation) -> Unit, onRemoved: () -> Unit) {
         fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), activity.resources.displayMetrics).toInt()
-        val games = purpose == Purpose.GAMES
         val form = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(10), dp(22), 0)
@@ -48,7 +43,7 @@ object RemoteLocationForm {
             form.addView(e)
             return e
         }
-        val name = field("Name", loc.name, if (games) "My games" else "Living room NAS")
+        val name = field("Name", loc.name, "Living room NAS")
         val host = field(
             if (loc.type == "webdav") "Address" else "Server",
             loc.host,
@@ -62,12 +57,7 @@ object RemoteLocationForm {
         val path = field(
             if (loc.type == "smb") "Share and folder" else "Folder (optional)",
             loc.path,
-            when {
-                loc.type == "smb" && games -> "Games/ROMs (the first part is the share)"
-                loc.type == "smb" -> "Media or Media/Films (the first part is the share)"
-                games -> "/games"
-                else -> "/media"
-            },
+            if (loc.type == "smb") "Media or Media/Films (the first part is the share)" else "/media",
         )
         val user = field("Username", loc.user, if (loc.type == "smb") "Leave empty for guest" else "username")
         val pass = field("Password", loc.password, "password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)

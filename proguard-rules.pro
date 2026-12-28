@@ -107,11 +107,7 @@
     public static ** valueOf(java.lang.String);
 }
 
-# Silo+ Games: LibretroDroid's native code calls back into these classes by
-# name (JNI), and GLRetroView uses @OnLifecycleEvent reflection.
--keep class com.swordfish.libretrodroid.** { *; }
-
-# Silo+ Games network locations. smbj (Windows shares) dispatches events by
+# Silo+ network locations. smbj (Windows shares) dispatches events by
 # annotation through mbassador, and JSch (SFTP) loads its ciphers by class
 # name, so keep both whole. The optional pieces they reference but Android
 # doesn't have (Kerberos, log4j, JNA, Unix sockets, EL) are never used.

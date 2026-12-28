@@ -148,7 +148,7 @@ class MediaServersActivity : Activity() {
             if (kind == focusKind) toFocus = row
         }
         // Omniplay network shares: films and shows straight off a NAS or computer.
-        val shares = org.siloserver.silo.common.games.RemoteLocations.all(this).size
+        val shares = org.siloserver.silo.common.plus.shares.RemoteLocations.all(this).size
         val sharesRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

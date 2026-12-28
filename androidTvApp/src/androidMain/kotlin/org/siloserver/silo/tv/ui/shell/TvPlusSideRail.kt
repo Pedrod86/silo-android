@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.runtime.Composable
@@ -132,7 +131,6 @@ internal fun TvPlusSideRail(
                 }
             }
             RailItem(open, focused, "livetv", Icons.Rounded.LiveTv, "Live TV", false) { PluginAppsActivity.startLiveTv(context) }
-            RailItem(open, focused, "games", Icons.Rounded.SportsEsports, "Games", false) { org.siloserver.silo.common.games.GamesActivity.start(context) }
             RailItem(open, focused, "multiview", Icons.Rounded.GridView, "Multi view", false) {
                 org.siloserver.silo.common.plugins.MultiViewActivity.start(context)
             }

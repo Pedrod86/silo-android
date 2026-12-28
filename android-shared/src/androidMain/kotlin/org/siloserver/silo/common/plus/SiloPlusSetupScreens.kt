@@ -203,7 +203,7 @@ class SetupTvActivity : Activity() {
         add(text(17f, bold = true).apply { text = "What will be copied" }, 20)
         val summary = SiloPlusTransfer.summary(SiloPlusTransfer.export(this))
         add(text(15f).apply { text = summary.lines.joinToString("\n") { "•  $it" } }, 6)
-        add(text(13f, muted = true).apply { text = "Screen fit, the TV menu layout and game files stay as they are on the TV." }, 6)
+        add(text(13f, muted = true).apply { text = "Screen fit and the TV menu layout stay as they are on the TV." }, 6)
 
         add(text(17f, bold = true).apply { text = "1. Pick your TV" }, 22)
         val found = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

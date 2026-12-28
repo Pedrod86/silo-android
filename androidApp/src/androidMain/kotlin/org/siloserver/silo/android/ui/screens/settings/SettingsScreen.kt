@@ -21,7 +21,6 @@ import androidx.compose.material.icons.filled.ConnectedTv
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Dns
@@ -227,7 +226,7 @@ fun SettingsScreen(
             }
 
             val siloPlusQuery = query.trim().lowercase()
-            if (siloPlusQuery.isEmpty() || listOf("theme", "css", "colour", "color", "Omniplay", "update", "version", "menu", "sidebar", "side bar", "bottom bar", "games", "emulator", "rom", "vpn", "wireguard", "openvpn").any { it.contains(siloPlusQuery) || siloPlusQuery.contains(it) }) {
+            if (siloPlusQuery.isEmpty() || listOf("theme", "css", "colour", "color", "Omniplay", "update", "version", "menu", "sidebar", "side bar", "bottom bar", "vpn", "wireguard", "openvpn").any { it.contains(siloPlusQuery) || siloPlusQuery.contains(it) }) {
                 item(key = "silo-plus") {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     SettingsSection(title = "Omniplay") {
@@ -237,11 +236,6 @@ fun SettingsScreen(
                             value = SiloPlusThemes.all
                                 .firstOrNull { it.id == SiloPlusThemes.themeId }?.name,
                             onClick = { ThemeSettingsActivity.start(ctx) },
-                        )
-                        SettingsNavigationRow(
-                            label = "Games",
-                            icon = Icons.Filled.SportsEsports,
-                            onClick = { org.siloserver.silo.common.games.GamesActivity.start(ctx) },
                         )
                         // Omniplay VPN: account, WireGuard/OpenVPN servers and the connection.
                         val vpnChanges = org.siloserver.silo.common.vpn.SiloVpn.changes.intValue

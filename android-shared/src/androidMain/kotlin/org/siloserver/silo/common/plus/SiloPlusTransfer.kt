@@ -9,8 +9,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.siloserver.silo.common.emby.EmbyClient
-import org.siloserver.silo.common.games.RemoteLocation
-import org.siloserver.silo.common.games.RemoteLocations
+import org.siloserver.silo.common.plus.shares.RemoteLocation
+import org.siloserver.silo.common.plus.shares.RemoteLocations
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -43,8 +43,8 @@ import javax.crypto.spec.SecretKeySpec
  * the code so nobody else on the network can take the TV's place).
  *
  * What travels: theme, font, logo, custom CSS, Emby/Jellyfin/Plex sign-ins,
- * recent searches and games network locations. TV-only settings (screen fit,
- * menu layout) and game files stay where they are.
+ * recent searches and network locations. TV-only settings (screen fit,
+ * menu layout) stay where they are.
  */
 object SiloPlusTransfer {
 
@@ -104,7 +104,7 @@ object SiloPlusTransfer {
         val search = bundle.optJSONArray("search")?.length() ?: 0
         if (search > 0) lines += "$search recent search" + if (search == 1) "" else "es"
         val games = bundle.optJSONArray("games")?.length() ?: 0
-        if (games > 0) lines += "$games games network location" + if (games == 1) "" else "s"
+        if (games > 0) lines += "$games network location" + if (games == 1) "" else "s"
         org.siloserver.silo.common.vpn.SiloVpn.summary(bundle.optJSONObject("vpn"))?.let { lines += it }
         return Summary(lines)
     }

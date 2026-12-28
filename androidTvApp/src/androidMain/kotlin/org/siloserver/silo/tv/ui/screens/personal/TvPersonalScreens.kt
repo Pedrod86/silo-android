@@ -627,6 +627,22 @@ private fun PersonalControlHeader(
             onClearFilters = onClearFilters,
             sortPillFocusRequester = sortPillFocusRequester,
         )
+        // Omniplay: the viewer's own folders (Christmas movies and so on).
+        val context = androidx.compose.ui.platform.LocalContext.current
+        TvFilterChip(
+            text = "Folders",
+            selected = false,
+            onClick = { org.siloserver.silo.common.plus.SiloPlusFolders.browse(context) },
+            modifier = Modifier.padding(start = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
+        )
+        TvFilterChip(
+            text = "New folder",
+            selected = false,
+            onClick = { org.siloserver.silo.common.plus.SiloPlusFolders.newFolder(context) },
+            modifier = Modifier.padding(start = 8.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
+        )
         Spacer(modifier = Modifier.weight(1f))
         // Hidden until a page has landed, so the count never contradicts a
         // list that is still being replaced.

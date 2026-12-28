@@ -1,5 +1,5 @@
 > **Silo+** — this `silo-plus` branch is a personal build of the Silo Android apps, created by Pedrod86.
-> A huge thank you to the Silo developers for their top-class workmanship in creating Silo; Silo+ only adds a few personal extras (Live TV, Games, themes).
+> A huge thank you to the Silo developers for their top-class workmanship in creating Silo; Silo+ only adds a few personal extras (Live TV, folders, themes).
 
 # Silo Android
 

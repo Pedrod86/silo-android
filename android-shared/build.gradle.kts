@@ -68,12 +68,7 @@ kotlin {
             // Reproducibly built JNI bridge for client-side Dolby Vision
             // Profile 7 RPU conversion. See scripts/build-dovi-aar.sh.
             implementation(files("libs/silo-dovi-bridge-2.3.1.aar"))
-            // Omniplay Games: LibretroDroid 0.14.0 (GPL-3.0, github.com/Swordfish90/LibretroDroid),
-            // the libretro frontend Lemuroid uses, as published on JitPack
-            // (sha256 cd987ed8d0e2af1410b1ad81f53df2163339e3ae4105b8906a7fdc314998b414).
-            // The emulators themselves are downloaded per console at runtime.
-            implementation(files("libs/libretrodroid-0.14.0.aar"))
-            // Omniplay Games network locations, from Maven Central:
+            // Omniplay network locations, from Maven Central:
             // smbj 0.13.0 + asn-one 0.6.0 + mbassador 1.3.2 (Windows/NAS shares,
             // Apache-2.0/MIT) and JSch 2.28.9 by mwiede (SFTP, BSD; its
             // META-INF/versions entries removed). SLF4J and BouncyCastle,

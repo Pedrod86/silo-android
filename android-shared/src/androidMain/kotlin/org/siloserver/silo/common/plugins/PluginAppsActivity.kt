@@ -272,7 +272,7 @@ class PluginAppsActivity : Activity() {
             val list = result.getOrNull()
             when {
                 list == null -> showStatus("Couldn't load apps from your Silo server: ${result.exceptionOrNull()?.message ?: "unknown error"}", false)
-                list.isEmpty() -> showStatus("Your Silo server has no plugin pages to show. Plugins that add a page to Silo's menu appear here.", false)
+                list.isEmpty() -> showStatus("None of your apps are on this Silo server yet. AI Assistant, AIOStreams, Sports and Live TV show here once their plugins are installed.", false)
                 else -> {
                     apps = list
                     val wanted = target
@@ -306,7 +306,7 @@ class PluginAppsActivity : Activity() {
         if (!res.status.isSuccess()) throw IllegalStateException("HTTP ${res.status.value}")
         val body = JSONObject(res.bodyAsText())
         val items = body.optJSONArray("items") ?: body.optJSONArray("installations") ?: return emptyList()
-        val out = mutableListOf<PluginApp>()
+        val out = mutableListOf<Pair<Int, PluginApp>>()
         for (i in 0 until items.length()) {
             val inst = items.optJSONObject(i) ?: continue
             val id = inst.opt("id")?.toString().orEmpty()
@@ -319,10 +319,21 @@ class PluginAppsActivity : Activity() {
                 if (path.endsWith("/*")) path = path.dropLast(2)
                 val label = r.optString("navigation_label").ifBlank { inst.optString("plugin_id") }
                 if (path == "/sports") sportsPath = "/api/v2/plugin-content/plugins/$id$path"
-                out += PluginApp(label, "/api/v2/plugin-content/plugins/$id$path", inst.optString("category"))
+                val order = listedOrder(path, inst.optString("plugin_id"))
+                if (order < 0) continue
+                out += order to PluginApp(if (order == LIVE_TV_ORDER) "Live TV" else label, "/api/v2/plugin-content/plugins/$id$path", inst.optString("category"))
             }
         }
-        return out.sortedBy { it.label.lowercase() }
+        return out.sortedBy { it.first }.map { it.second }
+    }
+
+    /** Omniplay lists only these plugins, in this order; -1 for the rest, which stay on the server. */
+    private fun listedOrder(path: String, pluginId: String): Int = when {
+        path == AI_ROUTE -> 0
+        path == AIOSTREAMS_ROUTE -> 1
+        path == SPORTS_ROUTE -> 2
+        path == LIVE_TV_ROUTE || pluginId == "silo.livetv" -> LIVE_TV_ORDER
+        else -> -1
     }
 
     /** Signs the WebView in with the plugin launch cookie and returns the server's base URL. */
@@ -524,6 +535,9 @@ class PluginAppsActivity : Activity() {
 
         /** The AIOStreams plugin's page route. */
         private const val AIOSTREAMS_ROUTE = "/aiostreams"
+        private const val AI_ROUTE = "/ai-assistant"
+        private const val SPORTS_ROUTE = "/sports"
+        private const val LIVE_TV_ORDER = 3
 
         fun start(context: Context) {
             context.startActivity(Intent(context, PluginAppsActivity::class.java))
