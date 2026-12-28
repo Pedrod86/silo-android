@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.Inbox
@@ -2294,6 +2295,17 @@ private fun TvProfileDropdown(
         }
         // The server's plugin pages (Apps), shown in a WebView.
         val appsContext = LocalContext.current
+        // Omniplay: who's playing and server numbers. Admins only, as the server says.
+        if (org.siloserver.silo.common.plus.DashboardAccess.allowed()) {
+            ProfileDropdownRow(
+                label = "Dashboard",
+                icon = Icons.Filled.Dashboard,
+                onClick = {
+                    onDismiss()
+                    org.siloserver.silo.common.plus.DashboardActivity.start(appsContext)
+                },
+            )
+        }
         ProfileDropdownRow(
             label = "AIOStreams",
             icon = Icons.Filled.PlayCircle,

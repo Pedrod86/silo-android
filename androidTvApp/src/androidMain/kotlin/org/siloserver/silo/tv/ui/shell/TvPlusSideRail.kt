@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -149,6 +150,11 @@ internal fun TvPlusSideRail(
             }
             RailItem(open, focused, "aiostreams", Icons.Rounded.PlayCircle, "AIOStreams", false) { PluginAppsActivity.startAioStreams(context) }
             RailItem(open, focused, "apps", Icons.Rounded.Apps, "Apps", false) { PluginAppsActivity.start(context) }
+            if (org.siloserver.silo.common.plus.DashboardAccess.allowed()) {
+                RailItem(open, focused, "dashboard", Icons.Rounded.Dashboard, "Dashboard", false) {
+                    org.siloserver.silo.common.plus.DashboardActivity.start(context)
+                }
+            }
             Spacer(Modifier.weight(1f))
             RailItem(open, focused, "profile", Icons.Rounded.Person, "Profile & settings", false, onProfile)
         }

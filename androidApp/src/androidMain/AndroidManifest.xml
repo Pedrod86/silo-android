@@ -301,6 +301,13 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="Speed test"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <!-- Omniplay Dashboard: who's playing and server numbers, for admins. -->
+        <activity
+            android:name="org.siloserver.silo.common.plus.DashboardActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
+            android:label="Dashboard"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <!-- Omniplay Set up a TV (phone) and Set up from phone (TV): copies Omniplay settings over the Wi-Fi. -->
         <activity
             android:name="org.siloserver.silo.common.plus.SetupTvActivity"

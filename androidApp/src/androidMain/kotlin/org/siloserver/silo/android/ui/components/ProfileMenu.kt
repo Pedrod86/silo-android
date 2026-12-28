@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -120,6 +121,8 @@ fun ProfileMenu(
     // In the tab shell, Live TV, Servers and Media are on the bottom bar and
     // For You, Calendar and Downloads live here instead.
     val openTab = LocalOpenTab.current
+    // Omniplay: admins only, as the server says.
+    val showDashboard = org.siloserver.silo.common.plus.DashboardAccess.allowed()
 
     SiloDropdownMenu(
         expanded = expanded,
@@ -138,6 +141,16 @@ fun ProfileMenu(
                 },
             )
             SiloMenuDivider()
+        }
+        if (showDashboard) {
+            SiloMenuItem(
+                label = "Dashboard",
+                icon = Icons.Rounded.Dashboard,
+                onClick = {
+                    onDismissRequest()
+                    org.siloserver.silo.common.plus.DashboardActivity.start(context)
+                },
+            )
         }
         if (onRequestsClick != null) {
             SiloMenuItem(

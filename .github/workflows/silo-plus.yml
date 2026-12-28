@@ -73,7 +73,7 @@ jobs:
           VERSION="${{ inputs.release }}"
           VERSION="${VERSION#v}"
           if [[ -z "$VERSION" && "$GITHUB_REF" == refs/tags/plus-v* ]]; then VERSION="${GITHUB_REF_NAME#plus-v}"; fi
-          if [[ -z "$VERSION" ]]; then VERSION="2.31.0"; fi
+          if [[ -z "$VERSION" ]]; then VERSION="2.32.0"; fi
           # Rises with every run, so each build installs over the last one.
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -111,6 +111,6 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **New: animated startup screen** on phone and TV. Omniplay now opens with a full-screen server hall: the racks light up, the logo draws itself in, and the app opens. It takes 4 seconds at most.
+            **New: Dashboard for admins** on phone and TV. See who is playing what right now, on which device, how far in they are and whether it is transcoding, plus user and library totals and the most played titles this week. Open it from the profile menu; it only shows for admin accounts.
             Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
           files: apks/*.apk
