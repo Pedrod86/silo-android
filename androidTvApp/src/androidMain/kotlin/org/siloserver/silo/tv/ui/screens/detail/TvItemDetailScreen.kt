@@ -51,6 +51,7 @@ import androidx.compose.material.icons.rounded.HeartBroken
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RemoveDone
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
@@ -2303,6 +2304,7 @@ private fun HeroActionRow(
     }
 
     if (moreOpen) {
+        val notInterested = org.siloserver.silo.common.plus.SiloPlusNotInterested.isHidden(detail.contentId)
         val options = buildList {
             // Shuffle leads the menu, as on the web.
             if (onShuffleSeries != null) {
@@ -2362,6 +2364,20 @@ private fun HeroActionRow(
                     },
                 ),
             )
+            // Omniplay: thumbs down hides it from Home and For You.
+            if (detail.type == "movie" || detail.type == "series") {
+                add(
+                    TvDialogOption(
+                        key = "not-interested",
+                        title = if (notInterested) "Show on Home again" else "Not interested",
+                        icon = Icons.Rounded.ThumbDown,
+                        onClick = {
+                            moreOpen = false
+                            org.siloserver.silo.common.plus.SiloPlusNotInterested.set(metadataContext, detail.contentId, detail.title, !notInterested)
+                        },
+                    ),
+                )
+            }
             if (canFixMetadata && (detail.type == "movie" || detail.type == "series")) {
                 add(
                     TvDialogOption(

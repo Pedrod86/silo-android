@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.OndemandVideo
@@ -1603,6 +1604,10 @@ fun VersionPillButton(
 /** Omniplay: the detail page's "Missing metadata" action; null hides the button. */
 val LocalMissingMetadata = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** Omniplay: the detail page's "Not interested" toggle; null hides the button. */
+class NotInterestedAction(val hidden: Boolean, val toggle: () -> Unit)
+val LocalNotInterested = androidx.compose.runtime.staticCompositionLocalOf<NotInterestedAction?> { null }
+
 /**
  * Full action stack: Play pill on top, circle row below, optional version pill.
  *
@@ -1719,6 +1724,16 @@ fun HeroActionStack(
                 currentValue = versionLabel,
                 onClick = onVersionClick,
             )
+        }
+        LocalNotInterested.current?.let { action ->
+            androidx.compose.material3.OutlinedButton(
+                onClick = action.toggle,
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+            ) {
+                Icon(androidx.compose.material.icons.Icons.Filled.ThumbDown, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                Text(if (action.hidden) "Hidden from Home. Show again" else "Not interested", color = Color.White, fontWeight = FontWeight.Medium)
+            }
         }
         LocalMissingMetadata.current?.let { fix ->
             androidx.compose.material3.OutlinedButton(

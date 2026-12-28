@@ -503,7 +503,12 @@ fun ItemDetailScreen(
                     }
                 }
             }
-        CompositionLocalProvider(LocalMissingMetadata provides fixMetadata) {
+        // Omniplay: thumbs down hides a movie or series from Home and For You.
+        val notInterested = metadataDetail?.takeIf { it.type == "movie" || it.type == "series" }?.let { d ->
+            val hidden = org.siloserver.silo.common.plus.SiloPlusNotInterested.isHidden(d.contentId)
+            NotInterestedAction(hidden) { org.siloserver.silo.common.plus.SiloPlusNotInterested.set(context, d.contentId, d.title, !hidden) }
+        }
+        CompositionLocalProvider(LocalMissingMetadata provides fixMetadata, LocalNotInterested provides notInterested) {
         Crossfade(
             targetState = loadedBranch,
             animationSpec = tween(durationMillis = 180),

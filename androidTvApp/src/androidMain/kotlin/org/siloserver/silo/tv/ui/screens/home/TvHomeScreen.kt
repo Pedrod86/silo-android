@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -295,6 +296,7 @@ private fun TvHomeContent(
 ) {
     val resumeText = stringResource(CommonR.string.cardMenu_resume)
     val playText = stringResource(CommonR.string.cardMenu_play)
+    val hideContext = androidx.compose.ui.platform.LocalContext.current
     TvSkylineSectionFeed(
         onMarqueeTranslated = onMarqueeTranslated,
         onCollectionClick = onCollectionClick,
@@ -372,6 +374,13 @@ private fun TvHomeContent(
                 onToggleWatchlist = { wl -> onToggleWatchlist(item.contentId, wl) },
                 onRemoveFromHome = dismissal?.let { { onRemoveFromHome(item) } },
                 removeFromHomeLabel = dismissal?.menuLabel.orEmpty(),
+                extras = listOf(
+                    org.siloserver.silo.tv.ui.components.TvMenuExtra("Not interested", Icons.Filled.ThumbDown) {
+                        // An episode's card hides its whole series.
+                        val series = item.seriesId?.takeIf { it.isNotBlank() }
+                        org.siloserver.silo.common.plus.SiloPlusNotInterested.set(hideContext, series ?: item.contentId, item.seriesTitle?.takeIf { series != null } ?: item.title, hidden = true)
+                    },
+                ),
             )
         },
     )

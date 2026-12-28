@@ -89,6 +89,7 @@ fun HomeSectionRow(
     val useBackdrop = !isAudiobookRow && (showProgress || section.sectionType == "next_up")
     val cardStyle = if (useBackdrop) CardStyle.Backdrop else CardStyle.Poster
 
+    val context = androidx.compose.ui.platform.LocalContext.current
     MediaRow(
         title = sectionTitle(section),
         items = rowItems,
@@ -108,6 +109,11 @@ fun HomeSectionRow(
                 onToggleWatchlist = onToggleWatchlist?.let { cb -> { wl -> cb(item.contentId, wl) } },
                 onRemoveFromHome = dismissal?.let { { onRemoveFromHome?.invoke(item) } },
                 removeFromHomeLabel = dismissal?.menuLabel.orEmpty(),
+                onNotInterested = {
+                    // An episode's card hides its whole series.
+                    val series = item.seriesId?.takeIf { it.isNotBlank() }
+                    org.siloserver.silo.common.plus.SiloPlusNotInterested.set(context, series ?: item.contentId, item.seriesTitle?.takeIf { series != null } ?: item.title, hidden = true)
+                },
             )
         },
         onCenteredItemChanged = if (isContinueWatching) onCenteredContinueWatchingItemChanged else null,

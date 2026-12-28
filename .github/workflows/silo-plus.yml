@@ -73,7 +73,7 @@ jobs:
           VERSION="${{ inputs.release }}"
           VERSION="${VERSION#v}"
           if [[ -z "$VERSION" && "$GITHUB_REF" == refs/tags/plus-v* ]]; then VERSION="${GITHUB_REF_NAME#plus-v}"; fi
-          if [[ -z "$VERSION" ]]; then VERSION="2.33.0"; fi
+          if [[ -z "$VERSION" ]]; then VERSION="2.34.0"; fi
           # Rises with every run, so each build installs over the last one.
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -111,7 +111,7 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **New: folders** on phone and TV. When you add something to your Watchlist or Favorites, you can put it in a folder you made, like Christmas movies. The New folder and Folders buttons on those lists make, open and manage them. Folders follow you to your other devices.
-            **Changed:** Games has been removed, and Apps now lists only AI Assistant, AIOStreams, Sports and Live TV.
+            **New: Not interested** (thumbs down) on phone and TV. Choose it on a movie or show, or hold down on its card on Home, and it disappears from Home and For You on all your devices. To bring one back, open Folders on your Watchlist, then Manage, and take it out of the Not interested folder.
+            **New: Dashboard for everyone's main profile.** It shows what the other profiles on that account are watching. Admins still see the whole server.
             Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
           files: apks/*.apk

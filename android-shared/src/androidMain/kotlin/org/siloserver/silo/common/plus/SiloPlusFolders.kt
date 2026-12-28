@@ -68,7 +68,7 @@ object SiloPlusFolders {
         val list = if (kind == MembershipPort.Kind.FAVORITE) "Favorites" else "Watchlist"
         scope.launch {
             // Saving to the list already worked, so a server that can't list folders stays quiet.
-            val folders = (load() as? ApiResult.Success)?.data ?: return@launch
+            val folders = (load() as? ApiResult.Success)?.data?.filter { it.name != SiloPlusNotInterested.FOLDER } ?: return@launch
             if (activity.gone()) return@launch
             val builder = dialog(activity)
             if (folders.isEmpty()) {
@@ -165,6 +165,7 @@ object SiloPlusFolders {
                     if (chosen.isNotEmpty()) scope.launch {
                         val failed = chosen.count { repository.addItem(folder.id, it.first) !is ApiResult.Success }
                         toast(activity, if (failed == 0) "Added to ${folder.name}" else "Couldn't add $failed of ${chosen.size}. Try again.")
+                        SiloPlusNotInterested.refresh(activity)
                     }
                 }
                 .setNegativeButton("Cancel", null)
@@ -214,6 +215,7 @@ object SiloPlusFolders {
                     if (chosen.isNotEmpty()) scope.launch {
                         val failed = chosen.count { repository.removeItem(folder.id, it.contentId) !is ApiResult.Success }
                         toast(activity, if (failed == 0) "Taken out of ${folder.name}" else "Couldn't take out $failed of ${chosen.size}. Try again.")
+                        SiloPlusNotInterested.refresh(activity)
                     }
                 }
                 .setNegativeButton("Cancel", null)
@@ -229,6 +231,7 @@ object SiloPlusFolders {
                     val editor = (repository.getCollection(folder.id) as? ApiResult.Success)?.data
                     val done = editor != null && repository.deleteCollection(folder.id, editor) is ApiResult.Success
                     toast(activity, if (done) "Deleted ${folder.name}" else "Couldn't delete ${folder.name}. Try again.")
+                    SiloPlusNotInterested.refresh(activity)
                 }
             }
             .setNegativeButton("Cancel", null)

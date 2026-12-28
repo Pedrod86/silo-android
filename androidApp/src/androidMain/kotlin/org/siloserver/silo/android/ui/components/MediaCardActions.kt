@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -32,13 +33,16 @@ data class MediaCardActions(
     val removeFromHomeLabel: String? = null,
     /** Omniplay: starts picking several titles in the grid, starting with this one. */
     val onSelectSeveral: (() -> Unit)? = null,
+    /** Omniplay: hides the title from Home and For You. */
+    val onNotInterested: (() -> Unit)? = null,
 ) {
     val isEmpty: Boolean
         get() = onSetWatched == null &&
             onToggleFavorite == null &&
             onToggleWatchlist == null &&
             onRemoveFromHome == null &&
-            onSelectSeveral == null
+            onSelectSeveral == null &&
+            onNotInterested == null
 }
 
 /**
@@ -97,6 +101,16 @@ fun MediaCardContextMenu(
                 icon = Icons.Default.Close,
                 onClick = {
                     remove()
+                    onDismiss()
+                },
+            )
+        }
+        actions.onNotInterested?.let { hide ->
+            MenuRow(
+                text = "Not interested",
+                icon = Icons.Default.ThumbDown,
+                onClick = {
+                    hide()
                     onDismiss()
                 },
             )

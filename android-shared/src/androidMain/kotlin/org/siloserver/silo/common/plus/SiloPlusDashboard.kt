@@ -56,51 +56,69 @@ import org.siloserver.silo.network.ServerRegistry
 import org.siloserver.silo.network.resolveArtworkUrl
 
 /**
- * Who may open the Omniplay [DashboardActivity]: an admin account on a profile
- * the server lets act as an admin (its main profile). The server decides both,
- * so the menus ask it once per account and profile and remember the answer.
+ * Who may open the Omniplay [DashboardActivity], and how much of it. An admin on
+ * their main profile sees the whole server. Anyone else on their account's main
+ * profile sees only their own account's profiles. The server decides both, so
+ * the menus ask it once per account and profile and remember the answer.
  */
 object DashboardAccess {
     private val client: HttpClient by lazy { KoinJavaComponent.get<HttpClient>(HttpClient::class.java) }
     private val registry: ServerRegistry by lazy { KoinJavaComponent.get<ServerRegistry>(ServerRegistry::class.java) }
-    private val answers = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private enum class Scope { NONE, OWN_PROFILES, SERVER }
+
+    private val answers = java.util.concurrent.ConcurrentHashMap<String, Scope>()
+
+    /** True unless the server has said the active profile is an admin. */
+    fun ownProfilesOnly(): Boolean =
+        registry.activeAccount.value?.let { answers["${it.serverId}|${it.localAccountId}|${it.profileId}"] } != Scope.SERVER
 
     /** Whether to show Dashboard in a menu. False until the server has said yes. */
     @Composable
     fun allowed(): Boolean {
         val active by remember { registry.activeAccount }.collectAsState()
         val key = active?.let { "${it.serverId}|${it.localAccountId}|${it.profileId}" }
-        val result by produceState(key != null && answers[key] == true, key) {
-            value = key != null && check(key)
+        val result by produceState(key != null && (answers[key] ?: Scope.NONE) != Scope.NONE, key) {
+            value = key != null && check(key) != Scope.NONE
         }
         return result
     }
 
-    private suspend fun check(key: String): Boolean {
+    private suspend fun check(key: String): Scope {
         answers[key]?.let { return it }
         return try {
             val me = client.get("/api/v2/account/me")
-            if (!me.status.isSuccess()) return false
-            val ok = JSONObject(me.bodyAsText()).optString("role") == "admin" &&
-                client.get("/api/v2/admin/sessions?limit=1").let { res ->
-                    // Only a clear yes or no is remembered; a server hiccup is asked again.
-                    if (!res.status.isSuccess() && res.status.value != 403) return false
-                    res.status.isSuccess()
-                }
-            answers[key] = ok
-            ok
+            if (!me.status.isSuccess()) return Scope.NONE
+            val admin = JSONObject(me.bodyAsText()).optString("role") == "admin"
+            // Only a clear yes or no is remembered; a server hiccup is asked again.
+            val scope = when {
+                admin && (may("/api/v2/admin/sessions?limit=1") ?: return Scope.NONE) -> Scope.SERVER
+                !admin && (may(OWN_SESSIONS) ?: return Scope.NONE) -> Scope.OWN_PROFILES
+                else -> Scope.NONE
+            }
+            answers[key] = scope
+            scope
         } catch (c: CancellationException) {
             throw c
         } catch (_: Exception) {
-            false
+            Scope.NONE
         }
     }
+
+    private suspend fun may(path: String): Boolean? = client.get(path).status.let {
+        when {
+            it.isSuccess() -> true
+            it.value == 403 || it.value == 404 -> false
+            else -> null
+        }
+    }
+
+    internal const val OWN_SESSIONS = "/api/v2/profiles/household/sessions"
 }
 
 /**
- * Omniplay Dashboard (phone and TV, admins only): who is playing what right
- * now, and the server's headline numbers, from the same admin API as the web
- * dashboard. Read-only. Streams refresh every [SESSIONS_EVERY_MS] while the
+ * Omniplay Dashboard (phone and TV): who is playing what right now, and for an
+ * admin the server's headline numbers, from the same admin API as the web
+ * dashboard. Without admin it covers the account's own profiles only. Read-only. Streams refresh every [SESSIONS_EVERY_MS] while the
  * screen is showing, and nothing is fetched while it isn't.
  */
 class DashboardActivity : Activity() {
@@ -121,6 +139,7 @@ class DashboardActivity : Activity() {
     private val cards = LinkedHashMap<String, StreamCard>()
     private var loop: Job? = null
     private var lastStats = 0L
+    private var ownOnly = true
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
@@ -144,6 +163,7 @@ class DashboardActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SiloPlusThemes.ensureLoaded(this)
+        ownOnly = DashboardAccess.ownProfilesOnly()
         build()
     }
 
@@ -181,7 +201,7 @@ class DashboardActivity : Activity() {
 
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val names = column()
-        names.addView(text(if (isTv) 30f else 24f, bold = true).apply { text = "Dashboard" })
+        names.addView(text(if (isTv) 30f else 24f, bold = true).apply { text = if (ownOnly) "My profiles" else "Dashboard" })
         updated = text(14f, muted = true).apply { text = "Loading…" }
         names.addView(updated)
         head.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -207,7 +227,8 @@ class DashboardActivity : Activity() {
         }
         add(error, 14)
 
-        val labels = listOf("Watching now", "Transcoding", "Profiles, last 24h", "Users", "Movies", "Shows")
+        val labels = if (ownOnly) listOf("Watching now", "Transcoding")
+        else listOf("Watching now", "Transcoding", "Profiles, last 24h", "Users", "Movies", "Shows")
         for ((i, chunk) in labels.chunked(if (perRow == 2) 6 else 2).withIndex()) {
             val row = LinearLayout(this)
             chunk.forEachIndexed { n, label ->
@@ -229,6 +250,10 @@ class DashboardActivity : Activity() {
         streams = column()
         add(streams, 0)
 
+        if (ownOnly) {
+            refresh.requestFocus()
+            return
+        }
         val tops = LinearLayout(this).apply { orientation = if (perRow == 2) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
         fun top(title: String, first: Boolean): LinearLayout {
             val list = column()
@@ -311,7 +336,7 @@ class DashboardActivity : Activity() {
             // The last good list stays up, with its own time beside it.
             error.text = when ((e as? Refused)?.status) {
                 401 -> "You're signed out. Sign in again to see the dashboard."
-                403 -> "The server won't show the dashboard to this profile. Use an admin account, on its main profile."
+                403 -> if (ownOnly) "Switch to your account's main profile to see this." else "The server won't show the dashboard to this profile. Use an admin account, on its main profile."
                 404 -> "This server doesn't have the dashboard. Updating it adds it."
                 null -> "Can't reach the server. Trying again every ${SESSIONS_EVERY_MS / 1000} seconds."
                 else -> "The server couldn't load the dashboard (error ${(e as Refused).status}). Trying again."
@@ -319,6 +344,7 @@ class DashboardActivity : Activity() {
             error.visibility = View.VISIBLE
             return
         }
+        if (ownOnly) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (lastStats != 0L && now - lastStats < STATS_EVERY_MS) return
         lastStats = now
@@ -353,6 +379,12 @@ class DashboardActivity : Activity() {
     }
 
     private suspend fun allSessions(): List<JSONObject> {
+        if (ownOnly) {
+            val items = fetch(DashboardAccess.OWN_SESSIONS).optJSONArray("items") ?: JSONArray()
+            // Same rows as the admin list, except that the session is "id".
+            return (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+                .onEach { it.put("session_id", it.str("id")) }.distinctBy { it.str("session_id") }
+        }
         val rows = LinkedHashMap<String, JSONObject>()
         var cursor = ""
         repeat(MAX_PAGES) {

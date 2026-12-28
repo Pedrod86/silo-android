@@ -42,6 +42,15 @@ class RecommendationsViewModel(
 
     init {
         loadRecommendations()
+        viewModelScope.launch {
+            var known = HiddenTitles.ids.value
+            HiddenTitles.ids.collect { hidden ->
+                // A title brought back needs its card again, which only the server has.
+                if (known.any { it !in hidden }) refresh()
+                else _uiState.update { it.copy(sections = it.sections.withoutHidden(hidden)) }
+                known = hidden
+            }
+        }
         catalogLanguage?.let { language ->
             // Re-read the localized cards after a metadata-language change.
             viewModelScope.launch { language.revision.drop(1).collect { refresh() } }
@@ -84,7 +93,7 @@ class RecommendationsViewModel(
         }
         when (discoverResult) {
             is ApiResult.Success -> {
-                val sections = discoverResult.data.rows.toResolvedSections()
+                val sections = discoverResult.data.rows.toResolvedSections().withoutHidden(HiddenTitles.ids.value)
 
                 _uiState.update {
                     it.copy(

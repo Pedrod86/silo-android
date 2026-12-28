@@ -109,8 +109,8 @@ class HomeViewModel(
     }
 
     private val _uiState = MutableStateFlow(HomeUiState())
-    val uiState: StateFlow<HomeUiState> = kotlinx.coroutines.flow.combine(_uiState, mediaActions.memberships.actions) { state, actions ->
-        var sections = state.sections
+    val uiState: StateFlow<HomeUiState> = kotlinx.coroutines.flow.combine(_uiState, mediaActions.memberships.actions, HiddenTitles.ids) { state, actions, hidden ->
+        var sections = state.sections.withoutHidden(hidden)
         actions.values.filter { it.baseline != null && it.baseline !in state.membershipReadWitnesses && mediaActions.memberships.current(it.intent) }.forEach { action ->
             sections = sections.mapItem(action.intent.key.itemId) {
                 if (action.intent.key.kind == org.siloserver.silo.repository.port.MembershipPort.Kind.FAVORITE)
