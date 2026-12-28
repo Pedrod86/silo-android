@@ -392,7 +392,7 @@ class DashboardActivity : Activity() {
                 }
                 // Keeps a last odd card the width of the others.
                 repeat(perRow - chunk.size) {
-                    row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { leftMargin = dp(12) })
+                    row.addView(View(this), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { leftMargin = dp(12) })
                 }
                 streams.addView(row, spaced(10))
             }
@@ -441,7 +441,7 @@ class DashboardActivity : Activity() {
         private val title = text(17f, bold = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         private val episode = text(14f, muted = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         private val who = text(15f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(6), 0, 0) }
-        private val where = text(13f, muted = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        private val where = text(13f, muted = true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         private val how = text(13f, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; setPadding(0, dp(6), 0, 0) }
         private val bar = ProgressBar(this@DashboardActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
