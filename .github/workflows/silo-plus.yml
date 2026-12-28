@@ -73,7 +73,7 @@ jobs:
           VERSION="${{ inputs.release }}"
           VERSION="${VERSION#v}"
           if [[ -z "$VERSION" && "$GITHUB_REF" == refs/tags/plus-v* ]]; then VERSION="${GITHUB_REF_NAME#plus-v}"; fi
-          if [[ -z "$VERSION" ]]; then VERSION="2.30.0"; fi
+          if [[ -z "$VERSION" ]]; then VERSION="2.31.0"; fi
           # Rises with every run, so each build installs over the last one.
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -111,6 +111,6 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **New: Save to Home** on phone and TV. Filter or sort a library, choose Save to Home and name it: the view becomes a row at the bottom of Home that updates with your library, on every device your profile uses.
+            **New: animated startup screen** on phone and TV. Omniplay now opens with a full-screen server hall: the racks light up, the logo draws itself in, and the app opens. It takes 4 seconds at most.
             Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
           files: apks/*.apk
