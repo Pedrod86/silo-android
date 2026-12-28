@@ -23,14 +23,23 @@ import org.siloserver.silo.common.plus.SiloPlusSeasons
  * ceiling we've seen and still oversized for the box the splash draws into.
  */
 @RawRes
-fun startupSplashRes(context: Context): Int {
-    // Omniplay: at Christmas the S wears a Santa hat (same timing and sizes).
-    SiloPlusSeasons.ensureLoaded(context)
-    val christmas = SiloPlusSeasons.current() == SiloPlusSeasons.Season.CHRISTMAS
+fun startupSplashRes(context: Context, portrait: Boolean = false): Int {
+    // Omniplay: at Christmas the logo wears a Santa hat (same timing).
+    val christmas = !startupSplashFillsScreen(context)
     return when {
+        portrait && !christmas -> R.raw.startup_splash_portrait
         supportsAvc1080p60() -> if (christmas) R.raw.startup_splash_christmas_hd else R.raw.startup_splash_hd
         else -> if (christmas) R.raw.startup_splash_christmas else R.raw.startup_splash
     }
+}
+
+/**
+ * Omniplay: the server hall splash is a full scene, so it fills the screen. The
+ * Christmas one is a logo on black, made for the small centred box.
+ */
+fun startupSplashFillsScreen(context: Context): Boolean {
+    SiloPlusSeasons.ensureLoaded(context)
+    return SiloPlusSeasons.current() != SiloPlusSeasons.Season.CHRISTMAS
 }
 
 private const val HD_WIDTH = 1920

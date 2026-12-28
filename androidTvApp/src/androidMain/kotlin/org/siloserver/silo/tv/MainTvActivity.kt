@@ -48,6 +48,7 @@ import org.siloserver.silo.common.startup.warmPlaybackStartup
 import org.siloserver.silo.common.startup.warmProfileSelectionStartup
 import org.siloserver.silo.common.ui.components.StartupSplashVideo
 import org.siloserver.silo.common.ui.components.StartupSplashResizeMode
+import org.siloserver.silo.common.ui.components.startupSplashFillsScreen
 import org.siloserver.silo.network.IdentityTransition
 import org.siloserver.silo.network.IdentityTransitionBarrier
 import org.siloserver.silo.network.IdentityTransitionPhase
@@ -269,13 +270,19 @@ class MainTvActivity : ComponentActivity() {
                                 // large; QA 2026-07-08).
                                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                                     // Omniplay: the wordmark is wider than Silo's mark, so the box is larger.
+                                    // The server hall splash is a full scene and fills the screen instead.
                                     val videoWidth = minOf(maxWidth * 0.45f, 560.dp)
+                                    val fillsScreen = remember { startupSplashFillsScreen(this@MainTvActivity) }
                                     StartupSplashVideo(
-                                        modifier = Modifier
-                                            .align(Alignment.Center)
-                                            .width(videoWidth)
-                                            .aspectRatio(16f / 9f),
-                                        resizeMode = StartupSplashResizeMode.Fit,
+                                        modifier = if (fillsScreen) {
+                                            Modifier.fillMaxSize()
+                                        } else {
+                                            Modifier
+                                                .align(Alignment.Center)
+                                                .width(videoWidth)
+                                                .aspectRatio(16f / 9f)
+                                        },
+                                        resizeMode = if (fillsScreen) StartupSplashResizeMode.Crop else StartupSplashResizeMode.Fit,
                                         backgroundColor = splashBackground,
                                         // tvOS parity: the splash completes at video end
                                         // or 4s, whichever comes first (StartupSplashView

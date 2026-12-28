@@ -80,7 +80,9 @@ import org.siloserver.silo.common.startup.StartupArtworkPlan
 import org.siloserver.silo.common.startup.warmAuthenticatedStartup
 import org.siloserver.silo.common.startup.warmPlaybackStartup
 import org.siloserver.silo.common.startup.warmProfileSelectionStartup
+import org.siloserver.silo.common.ui.components.StartupSplashResizeMode
 import org.siloserver.silo.common.ui.components.StartupSplashVideo
+import org.siloserver.silo.common.ui.components.startupSplashFillsScreen
 import org.siloserver.silo.network.ServerRegistry
 import org.siloserver.silo.network.TokenManager
 import org.siloserver.silo.network.requiresApproval
@@ -239,11 +241,20 @@ class MainActivity : ComponentActivity() {
                                 .background(Color.Black),
                         ) {
                             val videoWidth = minOf(maxWidth * 0.6f, 320.dp)
+                            // Omniplay: the server hall splash is a full scene and fills the
+                            // screen; the Christmas logo keeps the small box.
+                            val fillsScreen = remember { startupSplashFillsScreen(this@MainActivity) }
                             StartupSplashVideo(
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .width(videoWidth)
-                                    .aspectRatio(16f / 9f),
+                                modifier = if (fillsScreen) {
+                                    Modifier.fillMaxSize()
+                                } else {
+                                    Modifier
+                                        .align(Alignment.Center)
+                                        .width(videoWidth)
+                                        .aspectRatio(16f / 9f)
+                                },
+                                resizeMode = if (fillsScreen) StartupSplashResizeMode.Crop else StartupSplashResizeMode.Fit,
+                                portrait = maxHeight > maxWidth,
                                 backgroundColor = Color.Black,
                                 // iOS parity: video end or 4s, whichever first
                                 // (StartupSplashView maximumDisplayDuration).
