@@ -13,7 +13,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Schedule
+import org.siloserver.silo.common.plus.rememberClearCache
 import androidx.compose.material.icons.filled.ArrowCircleDown
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CollectionsBookmark
@@ -121,9 +123,6 @@ fun SettingsScreen(
     // The large title scrolls away and the bar takes the title over, the way
     // a large navigation title collapses to an inline one.
     val titleScrolledAway by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
-    val watchPartyExperiment: org.siloserver.silo.common.watchparty.WatchPartyExperiment =
-        org.koin.compose.koinInject()
-    val watchPartyEnabled by watchPartyExperiment.enabled.collectAsState()
     val profileLaunchPreferences: org.siloserver.silo.common.profiles.ProfileLaunchPreferences =
         org.koin.compose.koinInject()
     val profileLaunchState by profileLaunchPreferences.state.collectAsState()
@@ -158,7 +157,7 @@ fun SettingsScreen(
     // External sign-in (OIDC/LDAP): shown only on servers that have it.
     val matchesSignIn = signInState.visible &&
         search.matches(*searchTerms(CommonR.string.settings_search_terms_signIn, "sign-in", "sign in", "account", "provider", "connect", "disconnect", "sso"))
-    val matchesExperimental = search.matches(*searchTerms(CommonR.string.settings_search_terms_experimental, "experimental", "beta", "testing", "audiobooks", "navigation", "watch party", "party"))
+    val matchesExperimental = search.matches(*searchTerms(CommonR.string.settings_search_terms_experimental, "experimental", "beta", "testing", "audiobooks", "navigation"))
     val matchesAbout = search.matches(*searchTerms(CommonR.string.settings_search_terms_about, "about", "version", "privacy", "policy", "information"), versionLabel)
     val matchesSignOut = search.matches(*searchTerms(CommonR.string.settings_search_terms_signOut, "sign out", "account"))
 
@@ -226,7 +225,7 @@ fun SettingsScreen(
             }
 
             val siloPlusQuery = query.trim().lowercase()
-            if (siloPlusQuery.isEmpty() || listOf("theme", "css", "colour", "color", "Omniplay", "update", "version", "menu", "sidebar", "side bar", "bottom bar", "vpn", "wireguard", "openvpn").any { it.contains(siloPlusQuery) || siloPlusQuery.contains(it) }) {
+            if (siloPlusQuery.isEmpty() || listOf("theme", "css", "colour", "color", "Omniplay", "update", "version", "menu", "sidebar", "side bar", "bottom bar", "vpn", "wireguard", "openvpn", "clock", "time", "cache", "clean", "clear", "storage").any { it.contains(siloPlusQuery) || siloPlusQuery.contains(it) }) {
                 item(key = "silo-plus") {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
                     SettingsSection(title = "Omniplay") {
@@ -252,6 +251,22 @@ fun SettingsScreen(
                             onClick = {
                                 SiloPlusThemes.setPhoneMenu(ctx, if (SiloPlusThemes.phoneMenu == "side") "bottom" else "side")
                             },
+                        )
+                        SettingsSwitchRow(
+                            label = "Clock",
+                            description = "Shows the time while you watch",
+                            icon = Icons.Filled.Schedule,
+                            checked = SiloPlusThemes.showClock,
+                            onCheckedChange = { SiloPlusThemes.setShowClock(ctx, it) },
+                        )
+                        val cache = rememberClearCache(ctx)
+                        SettingsNavigationRow(
+                            label = "Clean cache",
+                            description = "Frees space. Keeps your sign-ins, settings and downloads.",
+                            icon = Icons.Filled.CleaningServices,
+                            value = cache.label,
+                            onClick = cache.clear,
+                            showChevron = false,
                         )
                         SettingsNavigationRow(
                             label = "Check for updates",
@@ -433,14 +448,6 @@ fun SettingsScreen(
                             icon = Icons.AutoMirrored.Filled.MenuBook,
                             checked = state.showAudiobooks,
                             onCheckedChange = viewModel::setShowAudiobooks,
-                        )
-                        // Device-local; never synced with the server's settings.
-                        SettingsSwitchRow(
-                            label = stringResource(CommonR.string.settings_experimental_watchParty),
-                            description = stringResource(CommonR.string.settings_experimental_watchPartyFooter),
-                            icon = Icons.Filled.Groups,
-                            checked = watchPartyEnabled,
-                            onCheckedChange = watchPartyExperiment::setEnabled,
                         )
                     }
                 }

@@ -157,7 +157,6 @@ import org.siloserver.silo.tv.ui.theme.FocusedContent
 import org.siloserver.silo.tv.ui.theme.Spacing
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
-import org.siloserver.silo.common.watchparty.WatchPartyExperiment
 import org.siloserver.silo.viewmodel.HomeViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1156,9 +1155,20 @@ private fun TvGeneralSettingsPane(
             }
         }
         item {
-            // Settings → Experimental (D1): device-local, never synced. Turning
-            // Watch Party off hides every entry point and leaves any party.
-            TvExperimentalSettingsGroup()
+            // Omniplay: the clock and the cache, both for this TV only.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            SettingsGroup(title = "This TV") {
+                SettingsToggleRow(
+                    label = "Clock",
+                    checked = org.siloserver.silo.common.plus.SiloPlusThemes.showClock,
+                    onCheckedChange = { org.siloserver.silo.common.plus.SiloPlusThemes.setShowClock(context, it) },
+                )
+                val cache = org.siloserver.silo.common.plus.rememberClearCache(context)
+                SettingsValueRow(label = "Clean cache", value = cache.label, onClick = cache.clear)
+                SettingsFooterText(
+                    text = "The clock shows on the menu bar and while you watch. Cleaning the cache frees space and keeps your sign-ins and settings.",
+                )
+            }
         }
         // No Library group — tvOS parity: Apple's TVSettingsView has no such
         // section (it is iOS-only). On TV these destinations live in the
@@ -2785,24 +2795,6 @@ internal fun TvSettingsConfirmDialog(
             ),
         ),
     )
-}
-
-/** The Experimental group: features that are not finished yet. */
-@Composable
-private fun TvExperimentalSettingsGroup(
-    watchPartyExperiment: WatchPartyExperiment = koinInject(),
-) {
-    val watchPartyEnabled by watchPartyExperiment.enabled.collectAsState()
-    SettingsGroup(title = stringResource(CommonR.string.settings_experimental_title)) {
-        SettingsToggleRow(
-            label = stringResource(CommonR.string.watchParty_title),
-            checked = watchPartyEnabled,
-            onCheckedChange = watchPartyExperiment::setEnabled,
-        )
-        SettingsFooterText(
-            text = stringResource(CommonR.string.settings_experimental_watchPartyFooter),
-        )
-    }
 }
 
 // ---------------------------------------------------------------------------

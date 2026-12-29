@@ -347,7 +347,7 @@ class LiveTvPlayerActivity : Activity() {
         set(v) = prefs.edit().putInt("volume", v.coerceIn(0, 100)).apply()
     /** On-screen clock: off, tr, tl, br or bl (top/bottom, right/left). */
     private var clockPos: String
-        get() = prefs.getString("clock", "off") ?: "off"
+        get() = prefs.getString("clock", null) ?: if (org.siloserver.silo.common.plus.SiloPlusThemes.showClock) "tr" else "off"
         set(v) = prefs.edit().putString("clock", v).apply()
     private var aspect: Int
         get() = prefs.getInt("aspect", AspectRatioFrameLayout.RESIZE_MODE_FIT)

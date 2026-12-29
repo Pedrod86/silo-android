@@ -535,6 +535,19 @@ fun PlayerOverlay(
                 ?.takeIf { state.selectedAudioIndex == 0 },
         )
 
+        // Omniplay clock (top-center), below the top bar while the controls show.
+        if (!state.showUpNext) {
+            val clockTop by animateDpAsState(if (controlsShown) 68.dp else 10.dp, label = "clockTop")
+            org.siloserver.silo.common.plus.SiloPlusClock(
+                fontSize = 15.sp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = clockTop)
+                    .zIndex(2f),
+            )
+        }
+
         // "Dolby VISION | Dolby ATMOS" for a few seconds as a title starts
         // (top-right, below the top bar while the controls show).
         if (!state.showUpNext) {

@@ -102,6 +102,8 @@ internal fun SectionCollectionCard.tvMarqueeItem(): SectionItem = SectionItem(
     contentId = TvCollectionMarqueeIdPrefix + rowKey,
     type = "collection",
     title = title,
+    // Omniplay: a cinema film says when it is out and what it is about.
+    overview = org.siloserver.silo.common.plus.SiloPlusCinema.description(this),
     posterUrl = posterUrl?.takeIf { it.isNotBlank() },
     posterThumbhash = posterThumbhash?.takeIf { it.isNotBlank() },
     backdropUrl = backdropUrl?.takeIf { it.isNotBlank() },

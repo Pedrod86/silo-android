@@ -247,6 +247,17 @@ object SiloPlusThemes {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("show_live_tv", value).apply()
     }
 
+    /** Whether the time of day shows in the players and, on TV, the menu bar. */
+    var showClock: Boolean by mutableStateOf(false)
+        private set
+
+    fun setShowClock(context: Context, value: Boolean) {
+        showClock = value
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("show_clock", value).apply()
+        // The Live TV player has its own corner choice; the main switch starts it afresh.
+        context.applicationContext.getSharedPreferences("silo_plus_player", Context.MODE_PRIVATE).edit().remove("clock").apply()
+    }
+
     /** The picked font id, or [THEME_FONT] to follow the theme. */
     var fontId: String by mutableStateOf(THEME_FONT)
         private set
@@ -294,6 +305,7 @@ object SiloPlusThemes {
         tvMenu = "top"
         showForYouCalendar = prefs.getBoolean("tv_foryou_calendar", false)
         showLiveTv = prefs.getBoolean("show_live_tv", true)
+        showClock = prefs.getBoolean("show_clock", false)
         phoneMenu = if (prefs.getString("phone_menu", "bottom") == "side") "side" else "bottom"
         loaded = true
         recompute(context)

@@ -73,7 +73,7 @@ jobs:
           VERSION="${{ inputs.release }}"
           VERSION="${VERSION#v}"
           if [[ -z "$VERSION" && "$GITHUB_REF" == refs/tags/plus-v* ]]; then VERSION="${GITHUB_REF_NAME#plus-v}"; fi
-          if [[ -z "$VERSION" ]]; then VERSION="2.38.0"; fi
+          if [[ -z "$VERSION" ]]; then VERSION="2.39.0"; fi
           # Rises with every run, so each build installs over the last one.
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -111,6 +111,10 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **New: Tofa servers** on phone and TV. Open Media Servers, pick Tofa and get a code, then approve it at the address shown. Your Tofa libraries, Continue watching, search, profiles and resume points then work alongside Silo, Emby, Jellyfin and Plex. Titles play as the original file. Each device needs its own code, so Set up from phone leaves Tofa out.
+            **New Home banner:** films in cinemas now and coming soon, from TMDB rather than your library. Tap or press OK to watch the trailer. Child and age-limited profiles do not get it.
+            **Clock:** turn it on in Settings to see the time while you watch, and on the TV menu bar.
+            **Clean cache:** a new button in Settings frees space and keeps your sign-ins, settings and downloads.
+            **Phone menu:** Servers and Media opened the same place, so only Servers is left.
+            **Watch Party** is removed.
             Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
           files: apks/*.apk

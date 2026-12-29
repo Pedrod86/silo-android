@@ -113,7 +113,8 @@ private data class WarmedSeriesArtwork(
 /**
  * Phone Home screen.
  *
- * Mirrors iOS `HomeView.swift` (phone) 1:1: the fixed charcoal page canvas (no hero —
+ * Mirrors iOS `HomeView.swift` (phone): the fixed charcoal page canvas, Omniplay's
+ * [CinemaBanner] on top (the library itself has no hero —
  * a `featured` section renders as an ordinary row in its server order; the
  * phone apps have no hero surface at all), a runway spacer that
  * reserves room under the floating chrome, the resume-first section rows, and
@@ -173,6 +174,10 @@ fun HomeScreen(
         org.siloserver.silo.common.plugins.SiloPlusHome.refresh(context)
         onPauseOrDispose { }
     }
+    val allCinemaMovies by remember(context) {
+        org.siloserver.silo.common.plus.SiloPlusCinema.flow(context)
+    }.collectAsState()
+    val cinemaMovies = if (org.siloserver.silo.common.plus.SiloPlusCinema.allowedFor(activeProfile)) allCinemaMovies else emptyList()
     val showLiveTv = org.siloserver.silo.common.plus.SiloPlusThemes.showLiveTv
     val regularSections = remember(
         sections,
@@ -377,6 +382,7 @@ fun HomeScreen(
                         // it covers the pill band Libraries and For You use, so
                         // the first row starts at TabContentTop on every tab.
                         item(key = "homeIdentity") {
+                            Column {
                             Box(
                                 modifier = Modifier
                                     .windowInsetsPadding(WindowInsets.statusBars)
@@ -392,6 +398,10 @@ fun HomeScreen(
                                 ) {
                                     SiloWordmark()
                                 }
+                            }
+                            // Omniplay: films in cinemas and coming soon. Kept in
+                            // this item so the rows below keep their positions.
+                            CinemaBanner(cinemaMovies, Modifier.padding(top = 8.dp))
                             }
                         }
 

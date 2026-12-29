@@ -210,7 +210,6 @@ enum class Tab(
     // tab shell (see [isPlusScreen]). Their routes aren't destinations.
     LiveTv("plus/live-tv", CommonR.string.plus_tab_live_tv, Icons.Outlined.LiveTv, Icons.Filled.LiveTv),
     MediaServers("plus/media-servers", CommonR.string.plus_tab_media_servers, Icons.Outlined.Dns, Icons.Filled.Dns),
-    Media("plus/media", CommonR.string.plus_tab_media, Icons.Outlined.VideoLibrary, Icons.Filled.VideoLibrary),
 }
 
 /**

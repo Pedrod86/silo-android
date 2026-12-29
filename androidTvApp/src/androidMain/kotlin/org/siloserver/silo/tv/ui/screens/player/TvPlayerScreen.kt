@@ -86,6 +86,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.siloserver.silo.common.player.FormatSplash
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -2628,6 +2629,13 @@ fun TvPlayerScreen(
                             },
                         )
                     }
+                }
+
+                if (!isInPictureInPictureMode && !state.hudOpen) {
+                    org.siloserver.silo.common.plus.SiloPlusClock(
+                        fontSize = 20.sp,
+                        modifier = Modifier.align(Alignment.TopStart).padding(top = 28.dp, start = 40.dp),
+                    )
                 }
 
                 // "Dolby VISION | Dolby ATMOS" for a few seconds as a title

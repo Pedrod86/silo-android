@@ -239,19 +239,9 @@ val androidModule = module {
     // every collaborator that reports client identity (headers, playback
     // context, diagnostics) resolves this rather than deriving its own answer.
     single { SiloClientBuildIdentity(BuildConfig.BUILD_NUMBER, BuildConfig.RELEASE_CHANNEL) }
-    // Settings → Experimental → Watch Party: on by default only in debug builds.
-    single {
-        org.siloserver.silo.common.watchparty.WatchPartyExperiment(
-            prefs = androidContext().getSharedPreferences(
-                org.siloserver.silo.common.watchparty.WatchPartyExperiment.PREFS_NAME,
-                android.content.Context.MODE_PRIVATE,
-            ),
-            defaultEnabled = BuildConfig.DEBUG,
-            onDisabled = { get<org.siloserver.silo.watchtogether.RoomSession>().depart() },
-        )
-    }
+    // Watch Party is removed from Omniplay: every way into it reads this.
     single<org.siloserver.silo.model.feature.WatchPartyExposure> {
-        get<org.siloserver.silo.common.watchparty.WatchPartyExperiment>()
+        org.siloserver.silo.common.watchparty.WatchPartyRemoved
     }
     single<org.siloserver.silo.network.DeviceMetadataProvider> {
         AndroidDeviceMetadataProvider(

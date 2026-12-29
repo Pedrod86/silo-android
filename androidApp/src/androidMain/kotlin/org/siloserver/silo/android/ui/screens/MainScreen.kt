@@ -660,7 +660,7 @@ fun MainScreen(
             ) {
                 when (currentTab) {
                     // Omniplay screen tabs open their own activity; never a page here.
-                    Tab.LiveTv, Tab.MediaServers, Tab.Media -> Unit
+                    Tab.LiveTv, Tab.MediaServers -> Unit
                     Tab.Home -> {
                         val homeViewModel = koinViewModel<HomeViewModel>()
                         HomeScreen(

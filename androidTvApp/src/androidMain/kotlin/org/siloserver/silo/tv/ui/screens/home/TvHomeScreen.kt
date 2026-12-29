@@ -120,12 +120,26 @@ fun TvHomeScreen(
         onPauseOrDispose { }
     }
     val showLiveTv = org.siloserver.silo.common.plus.SiloPlusThemes.showLiveTv
-    val visibleSections = remember(normalizedSections, homeSectionPreferenceState.layout, liveRecents, mediaResume, showLiveTv) {
+    // Omniplay: films in cinemas lead Home, so they fill the big picture at the top.
+    val cinemaMovies by remember(liveTvContext) {
+        org.siloserver.silo.common.plus.SiloPlusCinema.flow(liveTvContext)
+    }.collectAsState()
+    val activeProfiles: org.siloserver.silo.model.profile.ActiveProfileStore = koinInject()
+    val activeProfile by activeProfiles.activeProfile.collectAsState()
+    LaunchedEffect(activeProfiles, state.sections) { activeProfiles.refresh() }
+    val cinemaRow = remember(cinemaMovies, activeProfile) {
+        if (org.siloserver.silo.common.plus.SiloPlusCinema.allowedFor(activeProfile)) {
+            org.siloserver.silo.common.plus.SiloPlusCinema.section(cinemaMovies)
+        } else {
+            null
+        }
+    }
+    val visibleSections = remember(normalizedSections, homeSectionPreferenceState.layout, liveRecents, mediaResume, showLiveTv, cinemaRow) {
         val arranged = TvHomeSectionPreferences.arrange(
             sections = normalizedSections,
             layout = homeSectionPreferenceState.layout,
         )
-        val plus = org.siloserver.silo.common.plugins.SiloPlusHome.sections(liveRecents, mediaResume, showLiveTv)
+        val plus = listOfNotNull(cinemaRow) + org.siloserver.silo.common.plugins.SiloPlusHome.sections(liveRecents, mediaResume, showLiveTv)
         if (arranged.isNotEmpty()) plus + arranged else arranged
     }
     val openCollection: ((SectionCollectionCard) -> Unit)? = { card ->

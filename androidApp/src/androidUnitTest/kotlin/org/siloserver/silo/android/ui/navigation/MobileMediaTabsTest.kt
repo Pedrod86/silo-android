@@ -84,4 +84,12 @@ class MobileMediaTabsTest {
         )
         assertTrue(Tab.Downloads.isUtilityTab)
     }
+
+    @Test
+    fun barHasOneEntryForMediaServers() {
+        assertEquals(
+            listOf(Tab.Home, Tab.Libraries, Tab.LiveTv, Tab.MediaServers),
+            plusBarTabs(Tab.Home),
+        )
+    }
 }

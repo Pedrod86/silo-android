@@ -576,7 +576,7 @@ class YouTubePlayerActivity : Activity() {
             return
         }
         target = decoded
-        SiloPlusYouTube.remember(this, target, intent.getStringExtra(EXTRA_TITLE))
+        if (intent.getBooleanExtra(EXTRA_REMEMBER, true)) SiloPlusYouTube.remember(this, target, intent.getStringExtra(EXTRA_TITLE))
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -822,11 +822,14 @@ class YouTubePlayerActivity : Activity() {
     companion object {
         private const val EXTRA_TARGET = "org.siloserver.silo.plus.youtube.TARGET"
         private const val EXTRA_TITLE = "org.siloserver.silo.plus.youtube.TITLE"
+        private const val EXTRA_REMEMBER = "org.siloserver.silo.plus.youtube.REMEMBER"
 
-        fun start(context: Context, target: SiloPlusYouTube.Target, title: String? = null) =
+        /** [remember] off keeps it out of the saved YouTube list (trailers). */
+        fun start(context: Context, target: SiloPlusYouTube.Target, title: String? = null, remember: Boolean = true) =
             context.startActivity(Intent(context, YouTubePlayerActivity::class.java).apply {
                 putExtra(EXTRA_TARGET, SiloPlusYouTube.encode(target).toString())
                 if (!title.isNullOrBlank()) putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_REMEMBER, remember)
                 if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             })
     }
