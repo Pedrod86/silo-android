@@ -625,6 +625,7 @@ internal class PlusPlayerExtras(private val act: Activity, private val host: Hos
         val plex = spec.optString("kind") == "plex"
         val m = t.message.orEmpty()
         return when {
+            spec.optString("kind") == "tofa" -> "Subtitle search isn't available for Tofa titles yet."
             plex && (m.contains("401") || m.contains("403")) -> "Plex subtitle search needs Plex Pass on the server's account."
             m.contains("404") || m.contains("400") -> "This server has no subtitle search. Add the OpenSubtitles plugin in its settings."
             else -> "Couldn't search for subtitles: $m"

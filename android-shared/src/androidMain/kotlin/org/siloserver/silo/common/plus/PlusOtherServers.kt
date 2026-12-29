@@ -52,7 +52,7 @@ object PlusOtherServers {
     @Volatile private var autoOpened = false
 
     const val HEADING = "No Silo server?"
-    const val BODY = "Use Omniplay with your Emby, Jellyfin or Plex server instead."
+    const val BODY = "Use Omniplay with your Emby, Jellyfin, Plex or Tofa server instead."
 
     /** Remembered by the server screen, so the next launch opens the same one. */
     fun rememberKind(context: Context, kind: String) {
@@ -76,7 +76,11 @@ object PlusOtherServers {
     /** "Signed in as alex on Living room", or how to sign in. */
     fun status(context: Context, kind: String): String =
         if (EmbyClient.account(context, kind) == null) {
-            if (kind == EmbyClient.PLEX) "Sign in with your Plex account or a link code" else "Sign in with your server address"
+            when (kind) {
+                EmbyClient.PLEX -> "Sign in with your Plex account or a link code"
+                EmbyClient.TOFA -> "Sign in with a code"
+                else -> "Sign in with your server address"
+            }
         } else {
             MediaServersActivity.status(context, kind)
         }
@@ -100,6 +104,7 @@ object PlusOtherServers {
     fun badgeColours(kind: String): Pair<Color, Color> = when (kind) {
         EmbyClient.JELLYFIN -> Color(0xFF7B5CD6) to Color(0xFF1FA2E0)
         EmbyClient.PLEX -> Color(0xFFE5A00D) to Color(0xFFCC8A00)
+        EmbyClient.TOFA -> Color(0xFF14B8A6) to Color(0xFF0F766E)
         else -> Color(0xFF4CAF50) to Color(0xFF2E8B3A)
     }
 

@@ -74,6 +74,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.siloserver.silo.common.emby.PlaybackExtrasApi
+import org.siloserver.silo.common.emby.TofaClient
 import org.siloserver.silo.common.player.AudioFormatHint
 import org.siloserver.silo.common.player.DecodedVideoDynamicRange
 import org.siloserver.silo.common.player.FormatSplashView
@@ -473,8 +474,10 @@ class LiveTvPlayerActivity : Activity() {
         if (released) return
         if (stoppedInBackground) {
             stoppedInBackground = false
-            currentUrl?.let { startStream(it, currentUa, resumePositionMs) }
-            entries.getOrNull(index)?.let { if (catchup == null) embyStart(it, resumePositionMs) }
+            if (!reopenTofa(resumePositionMs)) {
+                currentUrl?.let { startStream(it, currentUa, resumePositionMs) }
+                entries.getOrNull(index)?.let { if (catchup == null) embyStart(it, resumePositionMs) }
+            }
         }
         afrApplied = ""
         if (measuredFps > 0f) applyFrameRate(measuredFps)
@@ -2324,7 +2327,16 @@ class LiveTvPlayerActivity : Activity() {
     /** A file from another plugin page (debrid): resolve its link, then play it. */
     private fun playFile(e: Entry) {
         loadJob = scope.launch {
-            val url = if (e.url.isNotEmpty()) {
+            val url = if (e.emby != null && TofaClient.isPlaceholder(e.url)) {
+                try {
+                    TofaClient.open(this@LiveTvPlayerActivity, e.emby)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    showStatus("Can't play ${e.name}: ${t.message}")
+                    return@launch
+                }
+            } else if (e.url.isNotEmpty()) {
                 e.url
             } else {
                 val r = try {
@@ -2368,6 +2380,16 @@ class LiveTvPlayerActivity : Activity() {
             startStream(url, null, e.startMs)
             embyStart(e, e.startMs)
         }
+    }
+
+    /** A Tofa stream ends when playback stops, so carrying on needs a new one. False for anything else. */
+    private fun reopenTofa(positionMs: Long): Boolean {
+        val e = entries.getOrNull(index)?.takeIf { TofaClient.isPlaceholder(it.url) } ?: return false
+        loadJob?.cancel()
+        embyStop()
+        showStatus("Loading…")
+        playFile(e.copy(startMs = positionMs))
+        return true
     }
 
     private fun updateInfoSub(e: Entry) {
@@ -2566,6 +2588,7 @@ class LiveTvPlayerActivity : Activity() {
 
     private fun restartStream() {
         val url = currentUrl ?: return
+        if (reopenTofa(player?.currentPosition ?: 0L)) return
         player?.let {
             it.stop()
             it.clearMediaItems()

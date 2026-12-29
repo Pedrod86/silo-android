@@ -383,7 +383,8 @@ class MultiViewActivity : Activity() {
     // ---------- choosing what to add ----------
 
     private fun pickSource(done: (Source) -> Unit) {
-        val accounts = EmbyClient.accounts(this)
+        // Tofa limits streams per viewer, and a tile has no way to end one.
+        val accounts = EmbyClient.accounts(this).filter { it.kind != EmbyClient.TOFA }
         val options = arrayListOf<Pair<String, () -> Unit>>()
         if (channels.isNotEmpty()) options += "📺  Live TV channel" to { pickChannel(done) }
         accounts.forEach { a -> options += "🎬  Film or show on ${EmbyClient.label(a.kind)} · ${a.serverName}" to { searchServer(a, done) } }

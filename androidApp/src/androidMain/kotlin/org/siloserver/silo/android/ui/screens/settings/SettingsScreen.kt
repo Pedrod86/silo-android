@@ -404,7 +404,7 @@ fun SettingsScreen(
                             SettingsNavigationRow(
                                 label = "Media Servers",
                                 icon = Icons.Filled.VideoLibrary,
-                                value = signedIn.joinToString(", ").ifEmpty { "Emby, Jellyfin, Plex" },
+                                value = signedIn.joinToString(", ").ifEmpty { "Emby, Jellyfin, Plex, Tofa" },
                                 onClick = { org.siloserver.silo.common.emby.MediaServersActivity.start(ctx) },
                             )
                         }

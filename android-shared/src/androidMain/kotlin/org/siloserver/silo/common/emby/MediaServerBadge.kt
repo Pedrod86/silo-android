@@ -23,11 +23,13 @@ import androidx.compose.ui.unit.dp
 object MediaServerBadge {
 
     const val PLEX = EmbyClient.PLEX
+    const val TOFA = EmbyClient.TOFA
     const val SILO = "silo"
 
     private fun colours(kind: String): IntArray = when (kind) {
         EmbyClient.JELLYFIN -> intArrayOf(0xFF7B5CD6.toInt(), 0xFF1FA2E0.toInt())
         PLEX -> intArrayOf(0xFFE5A00D.toInt(), 0xFFCC8A00.toInt())
+        TOFA -> intArrayOf(0xFF14B8A6.toInt(), 0xFF0F766E.toInt())
         SILO -> intArrayOf(0xFF3A3F4B.toInt(), 0xFF1E2128.toInt())
         else -> intArrayOf(0xFF4CAF50.toInt(), 0xFF2E8B3A.toInt())
     }
@@ -35,6 +37,7 @@ object MediaServerBadge {
     private fun letter(kind: String) = when (kind) {
         EmbyClient.JELLYFIN -> "J"
         PLEX -> "P"
+        TOFA -> "T"
         SILO -> "S"
         else -> "E"
     }
@@ -56,10 +59,12 @@ object MediaServerBadge {
     val Emby: ImageVector by lazy { icon("Emby") { letterE() } }
     val Jellyfin: ImageVector by lazy { icon("Jellyfin") { letterJ() } }
     val Plex: ImageVector by lazy { icon("Plex") { letterP() } }
+    val Tofa: ImageVector by lazy { icon("Tofa") { letterT() } }
 
     fun icon(kind: String): ImageVector = when (kind) {
         EmbyClient.JELLYFIN -> Jellyfin
         PLEX -> Plex
+        TOFA -> Tofa
         else -> Emby
     }
 
@@ -99,6 +104,10 @@ object MediaServerBadge {
     private fun PathBuilder.letterJ() = poly(
         10f, 6.5f, 16f, 6.5f, 16f, 9f, 14.5f, 9f, 14.5f, 17.5f, 8f, 17.5f, 8f, 13.5f,
         10.5f, 13.5f, 10.5f, 15f, 12f, 15f, 12f, 9f, 10f, 9f,
+    )
+
+    private fun PathBuilder.letterT() = poly(
+        7.5f, 6.5f, 16.5f, 6.5f, 16.5f, 9f, 13.25f, 9f, 13.25f, 17.5f, 10.75f, 17.5f, 10.75f, 9f, 7.5f, 9f,
     )
 
     private fun PathBuilder.letterP() {

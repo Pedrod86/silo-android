@@ -68,7 +68,8 @@ object SiloPlusTransfer {
             .put("seasonal", sp.getString("seasonal", null) ?: JSONObject.NULL))
         SiloPlusLogo.customBytes(context)?.let { o.put("logoPng", Base64.encodeToString(it, Base64.NO_WRAP)) }
         val servers = JSONArray()
-        EmbyClient.accounts(context).forEach { a ->
+        // Not Tofa: a sign-in used on two devices is ended by Tofa, so each device gets its own code.
+        EmbyClient.accounts(context).filter { it.kind != EmbyClient.TOFA }.forEach { a ->
             servers.put(JSONObject().put("kind", a.kind).put("api", a.api).put("serverName", a.serverName).put("serverId", a.serverId)
                 .put("userId", a.userId).put("userName", a.userName).put("token", a.token).put("typed", EmbyClient.lastAddress(context, a.kind)))
         }
@@ -126,7 +127,7 @@ object SiloPlusTransfer {
         val servers = bundle.optJSONArray("servers") ?: JSONArray()
         for (i in 0 until servers.length()) {
             val s = servers.optJSONObject(i) ?: continue
-            val kind = s.optString("kind").takeIf { it in EmbyClient.KINDS } ?: continue
+            val kind = s.optString("kind").takeIf { it in EmbyClient.KINDS && it != EmbyClient.TOFA } ?: continue
             EmbyClient.save(
                 context,
                 EmbyClient.Account(s.optString("api"), s.optString("serverName"), s.optString("serverId"), s.optString("userId"), s.optString("userName"), s.optString("token"), kind),

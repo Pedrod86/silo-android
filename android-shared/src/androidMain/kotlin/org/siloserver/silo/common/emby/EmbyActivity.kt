@@ -156,6 +156,7 @@ class EmbyActivity : Activity() {
             showSignIn()
         } else {
             showMain()
+            if (stack.isEmpty()) return
             openRequested(intent)
             if (intent.getStringExtra(EXTRA_ITEM).isNullOrEmpty() && MediaProfiles.askEachTime(this, kind) && MediaProfiles.list(this, kind).size > 1) {
                 root.post { profiles(whoIsWatching = true) }
@@ -215,6 +216,10 @@ class EmbyActivity : Activity() {
     private fun addPerson(a: Account) {
         if (a.kind == EmbyClient.PLEX) {
             addPlexHomeUser(a)
+            return
+        }
+        if (a.kind == EmbyClient.TOFA) {
+            chooseTofaProfile()
             return
         }
         scope.launch {
@@ -397,6 +402,7 @@ class EmbyActivity : Activity() {
 
     private fun showSignIn(error: String? = null) {
         if (kind == EmbyClient.PLEX) return showPlexSignIn(error)
+        if (kind == EmbyClient.TOFA) return showTofaSignIn(error)
         headerTitle.text = service
         headerActions.removeAllViews()
         tabsScroll.visibility = View.GONE
@@ -567,6 +573,159 @@ class EmbyActivity : Activity() {
         getCode.requestFocus()
     }
 
+    /** Tofa: a code approved on the viewer's phone or computer, then the server and who's watching. */
+    @SuppressLint("SetTextI18n")
+    private fun showTofaSignIn(error: String? = null) {
+        headerTitle.text = "Tofa"
+        headerActions.removeAllViews()
+        tabsScroll.visibility = View.GONE
+        stack.clear()
+        val col = column().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        form.addView(text(20f, bold = true).apply { text = "Sign in to Tofa" })
+        form.addView(text(14f, muted = true).apply {
+            text = "Get a code, then open the address it shows on your phone or computer, sign in to your Tofa account there and enter the code. Omniplay never sees your password."
+            setPadding(0, dp(6), 0, 0)
+        })
+        val status = statusText(error)
+        val spinner = ProgressBar(this).apply { visibility = View.GONE }
+        val codeView = text(if (isTv) 44f else 34f, bold = true).apply {
+            visibility = View.GONE
+            letterSpacing = 0.12f
+            setTextColor(p.primary.toArgb())
+            setPadding(0, dp(8), 0, dp(4))
+        }
+        var job: Job? = null
+        val getCode = button("Get a code") {}
+        getCode.setOnClickListener {
+            job?.cancel()
+            spinner.visibility = View.VISIBLE
+            status.setTextColor(p.secondaryText.toArgb())
+            status.text = "Asking Tofa for a code…"
+            job = scope.launch {
+                try {
+                    val code = TofaClient.newCode(this@EmbyActivity)
+                    codeView.text = code.userCode
+                    codeView.visibility = View.VISIBLE
+                    getCode.text = "New code"
+                    status.text = "Go to ${code.link.substringAfter("://").trimEnd('/')} and enter ${code.userCode}. Waiting for you to approve it…"
+                    var token: String? = null
+                    val until = System.currentTimeMillis() + code.expiresSeconds * 1000L
+                    while (token == null && System.currentTimeMillis() < until) {
+                        delay(code.intervalSeconds.coerceAtLeast(5) * 1000L)
+                        token = TofaClient.checkCode(this@EmbyActivity, code)
+                    }
+                    if (token == null) {
+                        codeView.visibility = View.GONE
+                        spinner.visibility = View.GONE
+                        status.text = "The code expired. Get a new one."
+                        return@launch
+                    }
+                    codeView.visibility = View.GONE
+                    status.text = "Finding your Tofa servers…"
+                    val servers = TofaClient.servers(this@EmbyActivity, token)
+                    if (servers.isEmpty()) throw TofaClient.TofaException("This Tofa account has no servers it can use")
+                    val server = if (servers.size == 1) servers[0] else choose("Which Tofa server?", servers) { it.name }
+                    if (server == null) {
+                        spinner.visibility = View.GONE
+                        status.text = "Get a new code to finish signing in."
+                        return@launch
+                    }
+                    status.text = "Connecting to ${server.name}…"
+                    val profiles = TofaClient.connect(this@EmbyActivity, server, token)
+                    val who = (if (profiles.size > 1) choose("Who's watching?", profiles) { it.name + if (it.locked) "  🔒" else "" } else null)
+                        ?: profiles.firstOrNull() ?: throw TofaClient.TofaException("This Tofa account has no profiles")
+                    useTofaProfile(who)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    spinner.visibility = View.GONE
+                    status.setTextColor(ERROR)
+                    status.text = "Couldn't sign in to Tofa: ${t.message}"
+                }
+            }
+        }
+        form.addView(actionRow(getCode, spinner), wrap().apply { topMargin = dp(14) })
+        form.addView(codeView)
+        form.addView(status)
+        showForm(col, form)
+        getCode.requestFocus()
+    }
+
+    private fun useTofaProfile(who: TofaClient.Profile) {
+        val next = TofaClient.accountFor(this, who)
+        MediaProfiles.switchTo(this, next)
+        acc = next
+        libraries = emptyList()
+        stack.clear()
+        showMain()
+    }
+
+    /** Someone else on the same Tofa account; no new sign-in needed. */
+    private fun chooseTofaProfile() {
+        scope.launch {
+            try {
+                val who = choose("Who's watching?", TofaClient.profiles(this@EmbyActivity)) { it.name + if (it.locked) "  🔒" else "" } ?: return@launch
+                useTofaProfile(who)
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                Toast.makeText(this@EmbyActivity, "Couldn't load your Tofa profiles: ${t.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    /** A locked Tofa profile: its PIN, or somebody else. */
+    @SuppressLint("SetTextI18n")
+    private fun showTofaPin(a: Account) {
+        headerTitle.text = "Tofa · ${a.serverName}"
+        headerActions.removeAllViews()
+        tabsScroll.visibility = View.GONE
+        stack.clear()
+        val col = column().apply { gravity = Gravity.CENTER_HORIZONTAL }
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        form.addView(text(20f, bold = true).apply { text = "${a.userName} is locked" })
+        val pin = field(form, "PIN", "", "Tofa profile PIN", InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        val status = statusText(null)
+        val spinner = ProgressBar(this).apply { visibility = View.GONE }
+        val unlock = button("Unlock") {}
+        fun submit() {
+            if (spinner.visibility == View.VISIBLE || pin.text.isEmpty()) return
+            spinner.visibility = View.VISIBLE
+            status.text = ""
+            scope.launch {
+                try {
+                    TofaClient.unlock(this@EmbyActivity, a.userId, pin.text.toString())
+                    showMain()
+                    openRequested(intent)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    spinner.visibility = View.GONE
+                    status.setTextColor(ERROR)
+                    status.text = t.message ?: "Couldn't unlock"
+                    pin.text.clear()
+                }
+            }
+        }
+        unlock.setOnClickListener { submit() }
+        onGo(pin) { submit() }
+        form.addView(actionRow(unlock, spinner), wrap().apply { topMargin = dp(14) })
+        form.addView(button("Someone else") { chooseTofaProfile() }, wrap())
+        form.addView(status)
+        showForm(col, form)
+        pin.requestFocus()
+    }
+
+    private suspend fun <V> choose(title: String, options: List<V>, name: (V) -> String): V? = suspendCancellableCoroutine { cont ->
+        val d = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setItems(options.map(name).toTypedArray()) { _, which -> if (cont.isActive) cont.resumeWith(Result.success(options[which])) }
+            .setOnCancelListener { if (cont.isActive) cont.resumeWith(Result.success(null)) }
+            .show()
+        cont.invokeOnCancellation { d.dismiss() }
+    }
+
     private suspend fun chooseServer(servers: List<PlexClient.Server>): PlexClient.Server? = suspendCancellableCoroutine { cont ->
         val d = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Which Plex server?")
@@ -651,9 +810,10 @@ class EmbyActivity : Activity() {
 
     private fun showMain() {
         val a = acc ?: return showSignIn()
+        if (a.kind == EmbyClient.TOFA && TofaClient.needsPin(this, a.userId)) return showTofaPin(a)
         headerTitle.text = "$service · ${a.serverName}"
         headerActions.removeAllViews()
-        headerActions.addView(chip("Player") { SiloPlusPlayer.showChooser(this) })
+        if (a.kind != EmbyClient.TOFA) headerActions.addView(chip("Player") { SiloPlusPlayer.showChooser(this) })
         // Omniplay profiles: each person signs in as their own user, as in Infuse.
         MediaProfiles.remember(this, a)
         headerActions.addView(chip("👤 ${a.userName}") { profiles() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
@@ -2001,7 +2161,8 @@ class EmbyActivity : Activity() {
                 val items = JSONArray()
                 var index = 0
                 // Omniplay: Emby / Plex player (server converts audio), Omniplay player, or another app.
-                val player = SiloPlusPlayer.mode(this@EmbyActivity)
+                // Tofa always plays here: its streams have to be ended when playback stops.
+                val player = if (a.kind == EmbyClient.TOFA) SiloPlusPlayer.SILO else SiloPlusPlayer.mode(this@EmbyActivity)
                 list.forEach { ep ->
                     val versions = MediaApi.versions(ep)
                     if (versions.isEmpty()) return@forEach
@@ -2058,7 +2219,7 @@ class EmbyActivity : Activity() {
                         val c = URL(url).openConnection() as HttpURLConnection
                         c.connectTimeout = 10_000
                         c.readTimeout = 15_000
-                        if (a.kind != EmbyClient.PLEX) c.setRequestProperty("X-Emby-Token", a.token)
+                        if (a.kind == EmbyClient.EMBY || a.kind == EmbyClient.JELLYFIN) c.setRequestProperty("X-Emby-Token", a.token)
                         try {
                             if (c.responseCode != 200) null else c.inputStream.use { BitmapFactory.decodeStream(it) }
                         } finally {

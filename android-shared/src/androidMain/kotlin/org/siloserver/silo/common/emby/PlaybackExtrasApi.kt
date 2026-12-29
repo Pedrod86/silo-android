@@ -46,6 +46,8 @@ object PlaybackExtrasApi {
 
     private fun isPlex(spec: JSONObject) = spec.optString("kind") == EmbyClient.PLEX
 
+    private fun isTofa(spec: JSONObject) = spec.optString("kind") == EmbyClient.TOFA
+
     private fun account(spec: JSONObject) = Account(
         api = spec.optString("api"), serverName = "", serverId = "",
         userId = spec.optString("user"), userName = "", token = spec.optString("token"),
@@ -58,7 +60,7 @@ object PlaybackExtrasApi {
     // ---------- markers, chapters and the server's subtitle files ----------
 
     suspend fun load(c: Context, spec: JSONObject): Extras =
-        if (isPlex(spec)) loadPlex(c, spec) else loadEmby(c, spec)
+        if (isTofa(spec)) TofaClient.extras(c, spec) else if (isPlex(spec)) loadPlex(c, spec) else loadEmby(c, spec)
 
     private suspend fun loadEmby(c: Context, spec: JSONObject): Extras {
         val a = account(spec)
@@ -253,6 +255,7 @@ object PlaybackExtrasApi {
     }
 
     suspend fun searchSubtitles(c: Context, spec: JSONObject, language3: String): List<SubResult> {
+        if (isTofa(spec)) throw java.io.IOException("not available for Tofa titles yet")
         val a = account(spec)
         val id = spec.optString("item")
         if (isPlex(spec)) {

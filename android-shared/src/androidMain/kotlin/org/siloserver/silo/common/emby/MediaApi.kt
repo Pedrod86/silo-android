@@ -6,7 +6,7 @@ import org.siloserver.silo.common.emby.EmbyClient.Account
 
 /**
  * What the Omniplay server screens ask of a server, answered by Emby, Jellyfin
- * (one API) or Plex. Items always come back in Emby's shape.
+ * (one API), Plex or Tofa. Items always come back in Emby's shape.
  */
 object MediaApi {
 
@@ -16,14 +16,17 @@ object MediaApi {
 
     private fun plex(a: Account) = a.kind == EmbyClient.PLEX
 
+    private fun tofa(a: Account) = a.kind == EmbyClient.TOFA
+
     suspend fun libraries(c: Context, a: Account): List<JSONObject> =
-        if (plex(a)) PlexClient.libraries(c, a) else EmbyClient.items(EmbyClient.get(c, a, "/Users/${a.userId}/Views"))
+        if (tofa(a)) TofaClient.libraries(c, a) else if (plex(a)) PlexClient.libraries(c, a) else EmbyClient.items(EmbyClient.get(c, a, "/Users/${a.userId}/Views"))
 
     suspend fun resume(c: Context, a: Account): List<JSONObject> =
-        if (plex(a)) PlexClient.resume(c, a) else EmbyClient.items(EmbyClient.get(c, a, "/Users/${a.userId}/Items/Resume?Limit=24&MediaTypes=Video&Recursive=true$FIELDS"))
+        if (tofa(a)) TofaClient.resume(c, a) else if (plex(a)) PlexClient.resume(c, a) else EmbyClient.items(EmbyClient.get(c, a, "/Users/${a.userId}/Items/Resume?Limit=24&MediaTypes=Video&Recursive=true$FIELDS"))
 
     /** Next episodes to watch; for one show when [seriesId] is given. Plex folds these into Continue watching. */
     suspend fun nextUp(c: Context, a: Account, seriesId: String? = null): List<JSONObject> = when {
+        tofa(a) -> TofaClient.nextUp(c, a, seriesId)
         plex(a) && seriesId == null -> emptyList()
         plex(a) -> PlexClient.nextUp(c, a, seriesId!!)
         seriesId == null -> EmbyClient.items(EmbyClient.get(c, a, "/Shows/NextUp?UserId=${a.userId}&Limit=24$FIELDS"))
@@ -31,10 +34,11 @@ object MediaApi {
     }
 
     suspend fun latest(c: Context, a: Account, libraryId: String): List<JSONObject> =
-        if (plex(a)) PlexClient.latest(c, a, libraryId) else EmbyClient.items(EmbyClient.get(c, a, "/Users/${a.userId}/Items/Latest?ParentId=$libraryId&Limit=20$FIELDS"))
+        if (tofa(a)) TofaClient.latest(c, a, libraryId) else if (plex(a)) PlexClient.latest(c, a, libraryId) else EmbyClient.items(EmbyClient.get(c, a, "/Users/${a.userId}/Items/Latest?ParentId=$libraryId&Limit=20$FIELDS"))
 
     /** One page of a library ([library] true) or a folder. [sort]: name, added, year or rating. */
     suspend fun browse(c: Context, a: Account, parentId: String, library: Boolean, collectionType: String, sort: String, start: Int, limit: Int): Pair<List<JSONObject>, Int> {
+        if (tofa(a)) return TofaClient.browse(c, a, parentId, sort, start, limit)
         if (plex(a)) return PlexClient.browse(c, a, parentId, library, collectionType, sort, start, limit)
         val types = when (collectionType) {
             "movies" -> "&IncludeItemTypes=Movie&Recursive=true"
@@ -57,6 +61,7 @@ object MediaApi {
     }
 
     suspend fun search(c: Context, a: Account, query: String, episodes: Boolean, limit: Int = 40): List<JSONObject> {
+        if (tofa(a)) return TofaClient.search(c, a, query.trim(), limit)
         if (plex(a)) return PlexClient.search(c, a, query.trim(), episodes, limit)
         val types = if (episodes) "Movie,Series,Episode,BoxSet,MusicVideo,Video" else "Movie,Series"
         return EmbyClient.items(EmbyClient.get(c, a,
@@ -65,17 +70,19 @@ object MediaApi {
     }
 
     suspend fun item(c: Context, a: Account, id: String): JSONObject =
-        if (plex(a)) PlexClient.item(c, a, id) else EmbyClient.get(c, a, "/Users/${a.userId}/Items/$id")
+        if (tofa(a)) TofaClient.item(c, a, id) else if (plex(a)) PlexClient.item(c, a, id) else EmbyClient.get(c, a, "/Users/${a.userId}/Items/$id")
 
     suspend fun seasons(c: Context, a: Account, seriesId: String): List<JSONObject> =
-        if (plex(a)) PlexClient.children(c, a, seriesId) else EmbyClient.items(EmbyClient.get(c, a, "/Shows/$seriesId/Seasons?UserId=${a.userId}&Fields=UserData"))
+        if (tofa(a)) TofaClient.seasons(c, a, seriesId) else if (plex(a)) PlexClient.children(c, a, seriesId) else EmbyClient.items(EmbyClient.get(c, a, "/Shows/$seriesId/Seasons?UserId=${a.userId}&Fields=UserData"))
 
     suspend fun episodes(c: Context, a: Account, seriesId: String, seasonId: String): List<JSONObject> =
-        if (plex(a)) PlexClient.children(c, a, seasonId)
+        if (tofa(a)) TofaClient.episodes(c, a, seriesId, seasonId)
+        else if (plex(a)) PlexClient.children(c, a, seasonId)
         else EmbyClient.items(EmbyClient.get(c, a, "/Shows/$seriesId/Episodes?UserId=${a.userId}&SeasonId=$seasonId&Fields=Overview,UserData,MediaSources,CanDelete"))
 
     suspend fun setPlayed(c: Context, a: Account, id: String, played: Boolean) {
-        if (plex(a)) PlexClient.setPlayed(c, a, id, played)
+        if (tofa(a)) TofaClient.setPlayed(c, a, id, played)
+        else if (plex(a)) PlexClient.setPlayed(c, a, id, played)
         else EmbyClient.send(c, a, if (played) "POST" else "DELETE", "/Users/${a.userId}/PlayedItems/$id")
     }
 
@@ -85,7 +92,8 @@ object MediaApi {
      * Whether this user may delete [item] from the server. Emby and Jellyfin
      * say so per item (CanDelete, for an administrator or a user allowed to
      * delete in that library); Plex only when the server's owner has turned on
-     * Allow media deletion (Settings › Library), and only the owner's account.
+     * Allow media deletion (Settings › Library), and only the owner's account;
+     * Tofa never, since Omniplay doesn't offer it there.
      */
     suspend fun canDelete(c: Context, a: Account, item: JSONObject): Boolean =
         if (plex(a)) PlexClient.allowsDeletion(c, a) else item.optBoolean("CanDelete")
@@ -97,15 +105,15 @@ object MediaApi {
 
     // ---------- favourites, extras and people (Infuse-style title pages) ----------
 
-    /** Whether the server keeps favourites: Emby and Jellyfin do; Plex has no favourites. */
-    fun hasFavourites(a: Account) = !plex(a)
+    /** Whether the server keeps favourites: Emby and Jellyfin do; Plex and Tofa have none. */
+    fun hasFavourites(a: Account) = !plex(a) && !tofa(a)
 
     suspend fun favourites(c: Context, a: Account): List<JSONObject> =
-        if (plex(a)) emptyList()
+        if (!hasFavourites(a)) emptyList()
         else EmbyClient.items(EmbyClient.get(c, a, "/Users/${a.userId}/Items?Filters=IsFavorite&Recursive=true&IncludeItemTypes=Movie,Series,Episode&SortBy=SortName&Limit=40$FIELDS"))
 
     suspend fun setFavourite(c: Context, a: Account, id: String, favourite: Boolean) {
-        if (plex(a)) return
+        if (!hasFavourites(a)) return
         EmbyClient.send(c, a, if (favourite) "POST" else "DELETE", "/Users/${a.userId}/FavoriteItems/$id")
     }
 
@@ -113,6 +121,7 @@ object MediaApi {
 
     /** Trailers, featurettes, deleted scenes and other extras kept with the title on the server. */
     suspend fun extras(c: Context, a: Account, id: String): List<JSONObject> {
+        if (tofa(a)) return emptyList()
         if (plex(a)) return PlexClient.extras(c, a, id)
         val trailers = runCatching { EmbyClient.items(EmbyClient.get(c, a, "/Users/${a.userId}/Items/$id/LocalTrailers")) }.getOrDefault(emptyList())
             .onEach { it.put("_extra", "Trailer") }
@@ -158,7 +167,7 @@ object MediaApi {
     // ---------- artwork ----------
 
     fun image(a: Account, item: JSONObject, want: Img): String? {
-        if (plex(a)) {
+        if (plex(a) || tofa(a)) {
             val path = when (want) {
                 Img.POSTER -> item.optString("_poster")
                 Img.WIDE -> item.optString("_wide").ifBlank { item.optString("_backdrop") }
@@ -166,6 +175,7 @@ object MediaApi {
                 Img.STILL -> item.optString("_still")
             }
             if (path.isBlank()) return null
+            if (tofa(a)) return TofaClient.image(path)
             return when (want) {
                 Img.POSTER -> PlexClient.image(a, path, 240, 360)
                 Img.WIDE, Img.STILL -> PlexClient.image(a, path, 480, 270)
@@ -211,7 +221,8 @@ object MediaApi {
     /** A short line describing one version, e.g. "4K · HEVC · HDR · 58.2 GB". */
     fun versionLabel(a: Account, v: JSONObject): String {
         val bits = ArrayList<String>()
-        if (plex(a)) {
+        if (plex(a) || tofa(a)) {
+            v.optString("_edition").takeIf { it.isNotBlank() }?.let { bits += it }
             val res = v.optString("_res").lowercase()
             if (res.isNotEmpty()) bits += if (res == "4k") "4K" else if (res.all(Char::isDigit)) "${res}p" else res.uppercase()
             v.optString("_vcodec").takeIf { it.isNotBlank() }?.let { bits += it.uppercase() }
@@ -253,7 +264,9 @@ object MediaApi {
     }
 
     fun streamUrl(c: Context, a: Account, item: JSONObject, version: JSONObject): String =
-        if (plex(a)) {
+        if (tofa(a)) {
+            TofaClient.placeholder(version.optString("Id"))
+        } else if (plex(a)) {
             PlexClient.streamUrl(a, version)
         } else {
             EmbyClient.streamUrl(c, a, item.optString("Id"), version.optString("Id").ifBlank { item.optString("Id") }, version.optString("Container"))
@@ -289,7 +302,9 @@ object MediaApi {
 
     /** What the player reports playback to, so resume points and watched marks sync. */
     fun reportSpec(a: Account, item: JSONObject, version: JSONObject): JSONObject =
-        if (plex(a)) {
+        if (tofa(a)) {
+            TofaClient.reportSpec(a, item, version)
+        } else if (plex(a)) {
             JSONObject().put("kind", EmbyClient.PLEX).put("api", a.api).put("token", a.token).put("item", item.optString("Id"))
                 .put("duration", item.optLong("RunTimeTicks") / 10_000)
         } else {

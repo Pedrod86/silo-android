@@ -150,6 +150,9 @@ internal fun TvPlusSideRail(
             RailItem(open, focused, "plex", org.siloserver.silo.common.emby.MediaServerBadge.Plex, "Plex", false) {
                 org.siloserver.silo.common.emby.EmbyActivity.start(context, org.siloserver.silo.common.emby.EmbyClient.PLEX)
             }
+            RailItem(open, focused, "tofa", org.siloserver.silo.common.emby.MediaServerBadge.Tofa, "Tofa", false) {
+                org.siloserver.silo.common.emby.EmbyActivity.start(context, org.siloserver.silo.common.emby.EmbyClient.TOFA)
+            }
             RailItem(open, focused, "aiostreams", Icons.Rounded.PlayCircle, "AIOStreams", false) { PluginAppsActivity.startAioStreams(context) }
             RailItem(open, focused, "apps", Icons.Rounded.Build, "Tools", false) { PluginAppsActivity.start(context) }
             if (org.siloserver.silo.common.plus.DashboardAccess.allowed()) {

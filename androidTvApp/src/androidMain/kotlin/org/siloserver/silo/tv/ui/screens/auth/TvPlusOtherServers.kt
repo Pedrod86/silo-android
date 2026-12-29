@@ -56,7 +56,7 @@ internal fun TvPlusOtherServers(modifier: Modifier = Modifier) {
                 ) { ink ->
                     PlusOtherServers.Badge(kind, 18.dp)
                     Text(
-                        if (kind in signedIn) EmbyClient.label(kind) else "${EmbyClient.label(kind)} sign in",
+                        EmbyClient.label(kind),
                         color = ink,
                         maxLines = 1,
                     )

@@ -47,7 +47,7 @@ class MediaServersActivity : Activity() {
         }
         col.addView(text(if (isTv) 28f else 24f, bold = true).apply { text = "Media Servers" })
         col.addView(text(14f, muted = true).apply {
-            text = "Your Silo servers, Emby, Jellyfin and Plex, and network shares, all in Omniplay. Add as many Silo servers as you like and switch between them here."
+            text = "Your Silo servers, Emby, Jellyfin, Plex and Tofa, and network shares, all in Omniplay. Add as many Silo servers as you like and switch between them here."
             setPadding(0, dp(6), 0, dp(16))
         })
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -97,7 +97,7 @@ class MediaServersActivity : Activity() {
         list.addView(addSilo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(18) })
         if (focusKind == "silo-add") toFocus = addSilo
 
-        list.addView(sectionLabel("Emby, Jellyfin and Plex"))
+        list.addView(sectionLabel("Emby, Jellyfin, Plex and Tofa"))
         EmbyClient.KINDS.forEach { kind ->
             val acc = EmbyClient.account(this, kind)
             val row = LinearLayout(this).apply {

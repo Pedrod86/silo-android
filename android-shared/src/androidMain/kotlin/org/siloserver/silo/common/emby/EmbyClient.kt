@@ -49,7 +49,8 @@ object EmbyClient {
     const val EMBY = "emby"
     const val JELLYFIN = "jellyfin"
     const val PLEX = "plex"
-    val KINDS = listOf(EMBY, JELLYFIN, PLEX)
+    const val TOFA = "tofa"
+    val KINDS = listOf(EMBY, JELLYFIN, PLEX, TOFA)
 
     /** Bumps on every sign-in and sign-out, so Compose screens showing the accounts refresh. */
     val changes = androidx.compose.runtime.mutableIntStateOf(0)
@@ -57,6 +58,7 @@ object EmbyClient {
     fun label(kind: String) = when (kind) {
         JELLYFIN -> "Jellyfin"
         PLEX -> "Plex"
+        TOFA -> "Tofa"
         else -> "Emby"
     }
 
@@ -161,7 +163,8 @@ object EmbyClient {
 
     fun signOut(context: Context, kind: String = EMBY) {
         val acc = account(context, kind)
-        if (acc != null && kind != PLEX) background.launch { runCatching { request(context, "POST", "${acc.api}/Sessions/Logout", acc.token, "") } }
+        if (kind == TOFA) TofaClient.clear(context)
+        if (acc != null && kind != PLEX && kind != TOFA) background.launch { runCatching { request(context, "POST", "${acc.api}/Sessions/Logout", acc.token, "") } }
         val e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
         listOf("token", "api", "user_id", "server_id", "server_name").forEach { e.remove(k(kind, it)) }
         e.apply()
@@ -290,6 +293,10 @@ object EmbyClient {
                 else -> "playing"
             }
             background.launch { runCatching { PlexClient.timeline(app, spec, state, positionMs) } }
+            return
+        }
+        if (spec.optString("kind") == TOFA) {
+            TofaClient.report(app, spec, positionMs, paused, stopped = path.endsWith("Stopped"))
             return
         }
         val body = JSONObject()
