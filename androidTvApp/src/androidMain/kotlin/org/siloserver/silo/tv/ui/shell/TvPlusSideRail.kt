@@ -130,7 +130,9 @@ internal fun TvPlusSideRail(
                     TvRootDestination.Calendar -> RailItem(open, focused, "calendar", Icons.Rounded.CalendarMonth, stringResource(CommonR.string.topBar_calendar), selectedRoot == dest) { onSelectRoot(dest) }
                 }
             }
-            RailItem(open, focused, "livetv", Icons.Rounded.LiveTv, "Live TV", false) { PluginAppsActivity.startLiveTv(context) }
+            if (SiloPlusThemes.showLiveTv) {
+                RailItem(open, focused, "livetv", Icons.Rounded.LiveTv, "Live TV", false) { PluginAppsActivity.startLiveTv(context) }
+            }
             if (org.siloserver.silo.common.plus.SiloPlusChannels.isOn()) {
                 RailItem(open, focused, "channels", Icons.Rounded.Tv, "My Channels", false) {
                     org.siloserver.silo.common.plus.ChannelsActivity.start(context)

@@ -29,12 +29,12 @@ fun Tab.openPlusScreen(context: Context) {
  * Omniplay bottom bar: Home · Libraries · Live TV · Servers · Media. For You,
  * Calendar and Downloads move to the profile menu; while one of them is open
  * (or the app starts offline on Downloads) it shows in the bar too, so the
- * bar always has the current page.
+ * bar always has the current page. Live TV can be hidden (Themes & fonts › Menu).
  */
-fun plusBarTabs(current: Tab): List<Tab> = buildList {
+fun plusBarTabs(current: Tab, showLiveTv: Boolean = true): List<Tab> = buildList {
     add(Tab.Home)
     add(Tab.Libraries)
-    add(Tab.LiveTv)
+    if (showLiveTv) add(Tab.LiveTv)
     add(Tab.MediaServers)
     add(Tab.Media)
     if (current == Tab.ForYou || current == Tab.Calendar || current == Tab.Downloads) add(current)

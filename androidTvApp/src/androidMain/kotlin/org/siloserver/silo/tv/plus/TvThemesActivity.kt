@@ -40,12 +40,15 @@ class TvThemesActivity : Activity() {
     private lateinit var frame: View
     private lateinit var fitValue: TextView
     private lateinit var tabsButton: TextView
+    private lateinit var liveTvButton: TextView
     private lateinit var logoButton: TextView
     private val scope = kotlinx.coroutines.MainScope()
 
     private fun logoLabel() = "  Logo: ${org.siloserver.silo.common.plus.SiloPlusLogo.name()}  "
 
     private fun tabsLabel() = if (SiloPlusThemes.showForYouCalendar) "  For You & Calendar: shown  " else "  For You & Calendar: hidden  "
+
+    private fun liveTvLabel() = if (SiloPlusThemes.showLiveTv) "  Live TV: shown  " else "  Live TV: hidden  "
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
 
@@ -109,6 +112,12 @@ class TvThemesActivity : Activity() {
             tabsButton.text = tabsLabel()
         }
         menuRow.addView(tabsButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12) })
+        // Hidden, Live TV still opens from Tools.
+        liveTvButton = fitButton(liveTvLabel()) {
+            SiloPlusThemes.setShowLiveTv(this, !SiloPlusThemes.showLiveTv)
+            liveTvButton.text = liveTvLabel()
+        }
+        menuRow.addView(liveTvButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12) })
         org.siloserver.silo.common.plus.SiloPlusLogo.ensureLoaded(this)
         logoButton = fitButton(logoLabel()) { chooseLogo() }
         menuRow.addView(logoButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12) })

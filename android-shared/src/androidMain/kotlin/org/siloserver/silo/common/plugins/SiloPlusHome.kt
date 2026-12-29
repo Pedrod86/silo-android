@@ -28,9 +28,9 @@ object SiloPlusHome {
         scope.launch { runCatching { MediaServerResume.refresh(app) } }
     }
 
-    /** The rows to put above Silo's own. */
-    fun sections(live: List<LiveTvRecents.Recent>, media: List<MediaServerResume.Entry>): List<ResolvedSection> =
-        listOfNotNull(LiveTvRecents.section(live), MediaServerResume.section(media))
+    /** The rows to put above Silo's own; [showLive] is off while Live TV is hidden. */
+    fun sections(live: List<LiveTvRecents.Recent>, media: List<MediaServerResume.Entry>, showLive: Boolean): List<ResolvedSection> =
+        listOfNotNull(if (showLive) LiveTvRecents.section(live) else null, MediaServerResume.section(media))
 
     fun isSection(id: String): Boolean = id == LiveTvRecents.SECTION_ID || id == MediaServerResume.SECTION_ID
 

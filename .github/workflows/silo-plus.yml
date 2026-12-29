@@ -73,7 +73,7 @@ jobs:
           VERSION="${{ inputs.release }}"
           VERSION="${VERSION#v}"
           if [[ -z "$VERSION" && "$GITHUB_REF" == refs/tags/plus-v* ]]; then VERSION="${GITHUB_REF_NAME#plus-v}"; fi
-          if [[ -z "$VERSION" ]]; then VERSION="2.36.0"; fi
+          if [[ -z "$VERSION" ]]; then VERSION="2.37.0"; fi
           # Rises with every run, so each build installs over the last one.
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -111,7 +111,6 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **New: Watchlist and Favorites in Movies and TV Shows** on phone and TV. Open Movies or TV Shows and pick Watchlist or Favorites to see just the ones you saved of that kind.
-            **Changed:** Apps is now called Tools. Themes & fonts, Multi view, YouTube, Speed test and Set up from phone (Set up a TV on the phone) moved there, so the profile menu is shorter.
+            **New: hide Live TV** on phone and TV. Open Tools, then Themes & fonts, and switch Live TV off under Menu. Its tab and the recently watched channels on Home go away, and you can still open it from Tools. It stays on until you change it, and each device has its own setting.
             Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
           files: apks/*.apk

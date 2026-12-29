@@ -176,7 +176,7 @@ private fun ThemeSettingsScreen(onBack: () -> Unit) {
             SectionTitle("Menu", p.secondaryText)
             MenuOption(
                 name = "Bottom bar",
-                description = "Home, Libraries, Live TV, Servers and Media along the bottom",
+                description = "Your main sections along the bottom",
                 selected = SiloPlusThemes.phoneMenu != "side",
                 onClick = { SiloPlusThemes.setPhoneMenu(context, "bottom") },
             )
@@ -185,6 +185,16 @@ private fun ThemeSettingsScreen(onBack: () -> Unit) {
                 description = "Every section down the left, including For You, Calendar and Downloads",
                 selected = SiloPlusThemes.phoneMenu == "side",
                 onClick = { SiloPlusThemes.setPhoneMenu(context, "side") },
+            )
+            MenuOption(
+                name = "Show Live TV",
+                description = if (SiloPlusThemes.showLiveTv) {
+                    "On the menu and Home. Tap to hide it."
+                } else {
+                    "Hidden from the menu and Home. You can still open it from Tools."
+                },
+                selected = SiloPlusThemes.showLiveTv,
+                onClick = { SiloPlusThemes.setShowLiveTv(context, !SiloPlusThemes.showLiveTv) },
             )
 
             Spacer(Modifier.height(28.dp))

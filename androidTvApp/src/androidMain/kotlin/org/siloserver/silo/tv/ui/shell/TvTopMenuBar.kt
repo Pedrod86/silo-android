@@ -222,6 +222,7 @@ fun TvTopMenuBar(
     val jellyfinFocusRequester = remember { FocusRequester() }
     val plexFocusRequester = remember { FocusRequester() }
     val liveTvContext = LocalContext.current
+    val showLiveTv = org.siloserver.silo.common.plus.SiloPlusThemes.showLiveTv
     val forYouFocusRequester = remember { FocusRequester() }
     val searchFocusRequester = remember { FocusRequester() }
     val profileFocusRequester = remember { FocusRequester() }
@@ -312,7 +313,7 @@ fun TvTopMenuBar(
     var lastHandledFocusRequest by remember { mutableStateOf<Pair<Int, TvTopMenuPanel?>>(0 to null) }
     val focusRequestIdentity = focusRequest to focusRequestTarget
     val focusRequestTargetAvailable =
-        isTopMenuFocusTargetAvailable(focusRequestTarget, destinations)
+        isTopMenuFocusTargetAvailable(focusRequestTarget, destinations, showLiveTv)
     LaunchedEffect(
         focusRequest,
         focusRequestTarget,
@@ -667,23 +668,25 @@ fun TvTopMenuBar(
 
             // Omniplay: Live TV. OK opens it; resting on it (or Down) shows its
             // dropdown: Recently watched, Favourites, TV guide.
-            TvTopMenuTab(
-                label = "Live TV",
-                icon = Icons.Rounded.LiveTv,
-                isSelected = false,
-                isFocused = focusedButton == TvTopMenuFocus.LiveTv,
-                canFocus = canFocusButton(TvTopMenuFocus.LiveTv),
-                focusRequester = liveTvFocusRequester,
-                onFocusChanged = { hasFocus ->
-                    focusedButton = if (hasFocus) {
-                        TvTopMenuFocus.LiveTv
-                    } else {
-                        focusedButton.takeUnless { it == TvTopMenuFocus.LiveTv }
-                    }
-                },
-                onClick = { PluginAppsActivity.startLiveTv(liveTvContext) },
-                modifier = Modifier.onGloballyPositioned { onTabAnchor(TvTopMenuPanel.LiveTv, it) },
-            )
+            if (showLiveTv) {
+                TvTopMenuTab(
+                    label = "Live TV",
+                    icon = Icons.Rounded.LiveTv,
+                    isSelected = false,
+                    isFocused = focusedButton == TvTopMenuFocus.LiveTv,
+                    canFocus = canFocusButton(TvTopMenuFocus.LiveTv),
+                    focusRequester = liveTvFocusRequester,
+                    onFocusChanged = { hasFocus ->
+                        focusedButton = if (hasFocus) {
+                            TvTopMenuFocus.LiveTv
+                        } else {
+                            focusedButton.takeUnless { it == TvTopMenuFocus.LiveTv }
+                        }
+                    },
+                    onClick = { PluginAppsActivity.startLiveTv(liveTvContext) },
+                    modifier = Modifier.onGloballyPositioned { onTabAnchor(TvTopMenuPanel.LiveTv, it) },
+                )
+            }
 
             // Omniplay: Emby, Jellyfin and Plex in one Media Servers page.
             TvTopMenuTab(

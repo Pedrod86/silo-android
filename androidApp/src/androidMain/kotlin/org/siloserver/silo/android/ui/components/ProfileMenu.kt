@@ -197,14 +197,16 @@ fun ProfileMenu(
                 },
             )
         } else {
-            SiloMenuItem(
-                label = "Live TV",
-                icon = Icons.Rounded.LiveTv,
-                onClick = {
-                    onDismissRequest()
-                    PluginAppsActivity.startLiveTv(context)
-                },
-            )
+            if (org.siloserver.silo.common.plus.SiloPlusThemes.showLiveTv) {
+                SiloMenuItem(
+                    label = "Live TV",
+                    icon = Icons.Rounded.LiveTv,
+                    onClick = {
+                        onDismissRequest()
+                        PluginAppsActivity.startLiveTv(context)
+                    },
+                )
+            }
             SiloMenuItem(
                 label = "Media Servers",
                 icon = Icons.Rounded.Dns,

@@ -173,6 +173,7 @@ fun HomeScreen(
         org.siloserver.silo.common.plugins.SiloPlusHome.refresh(context)
         onPauseOrDispose { }
     }
+    val showLiveTv = org.siloserver.silo.common.plus.SiloPlusThemes.showLiveTv
     val regularSections = remember(
         sections,
         preferenceRevision,
@@ -181,9 +182,10 @@ fun HomeScreen(
         profileScopeId,
         liveRecents,
         mediaResume,
+        showLiveTv,
     ) {
         val arranged = sectionPreferences.arrangedSections(sections, profileId = profileScopeId)
-        org.siloserver.silo.common.plugins.SiloPlusHome.sections(liveRecents, mediaResume) + arranged
+        org.siloserver.silo.common.plugins.SiloPlusHome.sections(liveRecents, mediaResume, showLiveTv) + arranged
     }
     val catalogRepository: CatalogRepository = koinInject()
     val catalogLanguage: CatalogLanguageRevision = koinInject()

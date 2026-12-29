@@ -599,7 +599,7 @@ fun MainScreen(
                         }
                     }
                 },
-                tabs = plusBarTabs(currentTab),
+                tabs = plusBarTabs(currentTab, showLiveTv = org.siloserver.silo.common.plus.SiloPlusThemes.showLiveTv),
                 accessory = bottomNavAccessory,
             )
             }

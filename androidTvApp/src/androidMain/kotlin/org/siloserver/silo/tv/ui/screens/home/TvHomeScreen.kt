@@ -119,12 +119,13 @@ fun TvHomeScreen(
         org.siloserver.silo.common.plugins.SiloPlusHome.refresh(liveTvContext)
         onPauseOrDispose { }
     }
-    val visibleSections = remember(normalizedSections, homeSectionPreferenceState.layout, liveRecents, mediaResume) {
+    val showLiveTv = org.siloserver.silo.common.plus.SiloPlusThemes.showLiveTv
+    val visibleSections = remember(normalizedSections, homeSectionPreferenceState.layout, liveRecents, mediaResume, showLiveTv) {
         val arranged = TvHomeSectionPreferences.arrange(
             sections = normalizedSections,
             layout = homeSectionPreferenceState.layout,
         )
-        val plus = org.siloserver.silo.common.plugins.SiloPlusHome.sections(liveRecents, mediaResume)
+        val plus = org.siloserver.silo.common.plugins.SiloPlusHome.sections(liveRecents, mediaResume, showLiveTv)
         if (arranged.isNotEmpty()) plus + arranged else arranged
     }
     val openCollection: ((SectionCollectionCard) -> Unit)? = { card ->

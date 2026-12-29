@@ -5,9 +5,11 @@ private const val TopMenuFocusMaxAttempts = 6
 internal fun isTopMenuFocusTargetAvailable(
     target: TvTopMenuPanel?,
     destinations: List<TvRootDestination>,
+    showLiveTv: Boolean = true,
 ): Boolean = when (target) {
     is TvTopMenuPanel.Root -> target.dest in destinations
-    TvTopMenuPanel.Profile, TvTopMenuPanel.LiveTv, null -> true
+    TvTopMenuPanel.LiveTv -> showLiveTv
+    TvTopMenuPanel.Profile, null -> true
 }
 
 internal suspend fun handleTopMenuFocusRequestIfAvailable(

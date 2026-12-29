@@ -72,7 +72,8 @@ fun PlusSideRail(currentTab: Tab, onTabSelected: (Tab) -> Unit, modifier: Modifi
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        plusSideTabs.forEach { tab ->
+        val showLiveTv = org.siloserver.silo.common.plus.SiloPlusThemes.showLiveTv
+        plusSideTabs.filter { showLiveTv || it != Tab.LiveTv }.forEach { tab ->
             val selected = tab == currentTab
             val tint = if (selected) colors.primary else colors.onSurfaceVariant
             Column(

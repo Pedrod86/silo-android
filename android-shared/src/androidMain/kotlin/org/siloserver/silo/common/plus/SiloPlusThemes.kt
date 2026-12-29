@@ -235,6 +235,18 @@ object SiloPlusThemes {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("tv_foryou_calendar", value).apply()
     }
 
+    /**
+     * Whether Live TV shows in the main interface: its menu tab and Home's
+     * recently watched channels. Hidden, it still opens from Tools.
+     */
+    var showLiveTv: Boolean by mutableStateOf(true)
+        private set
+
+    fun setShowLiveTv(context: Context, value: Boolean) {
+        showLiveTv = value
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("show_live_tv", value).apply()
+    }
+
     /** The picked font id, or [THEME_FONT] to follow the theme. */
     var fontId: String by mutableStateOf(THEME_FONT)
         private set
@@ -281,6 +293,7 @@ object SiloPlusThemes {
         // The sidebar layout was removed (the remote couldn't leave it): always the top bar.
         tvMenu = "top"
         showForYouCalendar = prefs.getBoolean("tv_foryou_calendar", false)
+        showLiveTv = prefs.getBoolean("show_live_tv", true)
         phoneMenu = if (prefs.getString("phone_menu", "bottom") == "side") "side" else "bottom"
         loaded = true
         recompute(context)
