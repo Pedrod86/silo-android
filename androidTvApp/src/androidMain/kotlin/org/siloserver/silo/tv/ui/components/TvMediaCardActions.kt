@@ -109,6 +109,8 @@ fun TvMediaCardContextMenu(
     isPlayed: Boolean,
     isFavorite: Boolean,
     isInWatchlist: Boolean,
+    /** False when a plain press opened the menu: its key-up is already spent, so there is nothing to swallow. */
+    openedByHold: Boolean = true,
 ) {
     // Nothing to compose while closed — this is called for every card in
     // every rail, so the requester/position-provider allocations below must
@@ -119,7 +121,7 @@ fun TvMediaCardContextMenu(
     // popup immediately focuses its first row, so the matching key-up would
     // otherwise click that row as though it were a fresh selection. Swallow
     // the remainder of the opening press, then arm the menu for the next one.
-    var awaitingOpeningPressRelease by remember(expanded) { mutableStateOf(expanded) }
+    var awaitingOpeningPressRelease by remember(expanded) { mutableStateOf(expanded && openedByHold) }
     val firstRowFocus = remember { FocusRequester() }
     val popupMarginPx = with(LocalDensity.current) { 8.dp.roundToPx() }
     val popupPositionProvider = remember(popupMarginPx) {

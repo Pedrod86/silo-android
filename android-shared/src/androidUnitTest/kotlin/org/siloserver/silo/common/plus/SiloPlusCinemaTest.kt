@@ -57,6 +57,20 @@ class SiloPlusCinemaTest {
     }
 
     @Test
+    fun savedFilmsStayPerProfileAfterLeavingTheRow() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val film = SiloPlusCinema.pick(videos(), videos(movie(4, "2027-01-15")), today).single()
+        app.getSharedPreferences("silo_plus_cinema", 0).edit().putString("movies", SiloPlusCinema.encode(listOf(film))).commit()
+        SiloPlusCinema.flow(app)
+        assertTrue(SiloPlusCinemaWatchlist.set(app, "a", "4", saved = true))
+        assertFalse(SiloPlusCinemaWatchlist.set(app, "a", "99", saved = true))
+        assertEquals(listOf(film), SiloPlusCinemaWatchlist.stored(app, "a"))
+        assertTrue(SiloPlusCinemaWatchlist.list(app, "b").isEmpty())
+        assertTrue(SiloPlusCinemaWatchlist.set(app, "a", "4", saved = false))
+        assertTrue(SiloPlusCinemaWatchlist.stored(app, "a").isEmpty())
+    }
+
+    @Test
     fun emptyingTheCacheKeepsFoldersInUse() {
         val cache = Files.createTempDirectory("cache").toFile()
         val pictures = File(cache, "image_cache").apply { mkdirs() }

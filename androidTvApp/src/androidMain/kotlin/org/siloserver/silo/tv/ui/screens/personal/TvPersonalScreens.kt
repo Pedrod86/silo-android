@@ -24,11 +24,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import org.siloserver.silo.tv.ui.focus.rememberTvFlatReturnRestoration
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -43,6 +46,12 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import org.siloserver.silo.common.R as CommonR
 import org.koin.core.parameter.parametersOf
+import org.koin.compose.koinInject
+import org.siloserver.silo.common.plus.SiloPlusCinema
+import org.siloserver.silo.common.plus.SiloPlusCinemaWatchlist
+import org.siloserver.silo.model.profile.ActiveProfileStore
+import org.siloserver.silo.tv.ui.components.TvCollectionOwners
+import org.siloserver.silo.tv.ui.components.TvCollectionRow
 import org.siloserver.silo.tv.ui.components.TvCatalogGrid
 import org.siloserver.silo.tv.ui.components.TvErrorScreen
 import org.siloserver.silo.tv.ui.components.TvLoadingScreen
@@ -141,6 +150,7 @@ fun TvWatchlistScreen(
     PersonalGrid(
         title = stringResource(CommonR.string.personal_watchlist_title),
         surfaceKey = "personal-watchlist",
+        cinemaFilms = rememberCinemaWatchlist(),
         icon = Icons.Outlined.BookmarkBorder,
         emptyMessage = stringResource(CommonR.string.personal_watchlist_emptyYours),
         state = state,
@@ -174,6 +184,7 @@ internal fun TvLibraryPersonalGrid(
             title = stringResource(if (favorites) CommonR.string.personal_favorites_title else CommonR.string.personal_watchlist_title),
             surfaceKey = "library-${if (favorites) "favorites" else "watchlist"}-$mediaType",
             icon = if (favorites) Icons.Filled.Favorite else Icons.Outlined.BookmarkBorder,
+            cinemaFilms = if (movies && !favorites) rememberCinemaWatchlist() else emptyList(),
             emptyMessage = when {
                 !favorites -> stringResource(if (movies) CommonR.string.personal_movies_empty else CommonR.string.personal_tvShows_empty)
                 movies -> stringResource(CommonR.string.personal_favorites_emptyMovies)
@@ -239,6 +250,7 @@ fun TvWatchlistInline(
         controls = controls,
         emptyMessage = stringResource(CommonR.string.personal_watchlist_emptyYours),
         emptyIcon = Icons.Outlined.BookmarkBorder,
+        cinemaFilms = rememberCinemaWatchlist(),
         onItemClick = onItemClick,
         onLoadMore = viewModel::loadMore,
         onRetry = viewModel::retry,
@@ -357,8 +369,11 @@ private fun PersonalGrid(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     onInitialContentFocus: () -> Unit,
+    /** Omniplay: films not out yet that the viewer saved from Home; shown above the grid. */
+    cinemaFilms: List<SiloPlusCinema.Movie> = emptyList(),
 ) {
     val startPadding = tvPageStartPadding()
+    val columns = tvPresetGridColumns(6)
     val gridState = rememberLazyGridState()
     val restoreItemFocusRequester = remember { FocusRequester() }
     var openPanel by remember { mutableStateOf<TvPersonalPanel?>(null) }
@@ -382,7 +397,12 @@ private fun PersonalGrid(
         // The controls occupy a spanning grid item ahead of the cards, so an
         // ITEM index is one row-slot short of the grid index.
         scrollToItem = { itemIndex ->
-            gridState.scrollToItem(itemIndex + if (controls != null) 1 else 0)
+            // The first row of cards keeps the saved cinema films above it in view.
+            if (cinemaFilms.isNotEmpty() && itemIndex < columns) {
+                gridState.scrollToItem(0)
+            } else {
+                gridState.scrollToItem(itemIndex + if (controls != null) 1 else 0)
+            }
         },
         requestFocus = restoreItemFocusRequester::requestFocus,
         onRestored = onInitialContentFocus,
@@ -476,7 +496,7 @@ private fun PersonalGrid(
                     // Match every other catalog grid (browse/person/collections):
                     // the adaptive default rendered ~5 oversized columns here
                     // (QA 2026-07-08).
-                    fixedColumnCount = tvPresetGridColumns(6),
+                    fixedColumnCount = columns,
                     gridState = gridState,
                     restoreItemIndex = restoration.requesterItemIndex,
                     restoreItemFocusRequester = restoreItemFocusRequester,
@@ -497,6 +517,7 @@ private fun PersonalGrid(
                                 onSort = { openPanel = TvPersonalPanel.Sort },
                                 onFilter = { openPanel = TvPersonalPanel.Filter },
                                 onClearFilters = { controls?.clearFilters() },
+                                cinemaFilms = cinemaFilms,
                             )
                         }
                     },
@@ -504,7 +525,7 @@ private fun PersonalGrid(
                         val error = state.error
                         if (error != null) {
                             TvErrorScreen(message = error.text(), onRetry = onRetry)
-                        } else {
+                        } else if (cinemaFilms.isEmpty() || controlsState?.facetSelection?.hasActiveFilters == true) {
                             EmptyState(
                                 message = if (controlsState?.facetSelection?.hasActiveFilters == true) {
                                     stringResource(CommonR.string.personal_noMatchesBody)
@@ -540,6 +561,7 @@ private fun PersonalInlineGrid(
     firstItemFocusRequester: FocusRequester? = null,
     favoriteMediaKind: TvFavoriteMediaKind? = null,
     onFavoriteMediaKindSelected: ((TvFavoriteMediaKind) -> Unit)? = null,
+    cinemaFilms: List<SiloPlusCinema.Movie> = emptyList(),
 ) {
     val controlsState by controls.uiState.collectAsState()
     var openPanel by remember { mutableStateOf<TvPersonalPanel?>(null) }
@@ -608,6 +630,7 @@ private fun PersonalInlineGrid(
                         onFilter = { openPanel = TvPersonalPanel.Filter },
                         onClearFilters = controls::clearFilters,
                         sortPillFocusRequester = firstItemFocusRequester.takeIf { listIsEmpty },
+                        cinemaFilms = cinemaFilms,
                     )
                 }
             },
@@ -617,7 +640,7 @@ private fun PersonalInlineGrid(
                 val error = state.error
                 if (error != null) {
                     TvErrorScreen(message = error.text(), onRetry = onRetry)
-                } else {
+                } else if (cinemaFilms.isEmpty() || controlsState.facetSelection.hasActiveFilters) {
                     EmptyState(
                         message = if (controlsState.facetSelection.hasActiveFilters) {
                             stringResource(CommonR.string.personal_noMatchesBody)
@@ -649,7 +672,10 @@ private fun PersonalControlHeader(
     onFilter: () -> Unit,
     onClearFilters: () -> Unit,
     sortPillFocusRequester: FocusRequester? = null,
+    cinemaFilms: List<SiloPlusCinema.Movie> = emptyList(),
 ) {
+    val foldersFocus = remember { FocusRequester() }
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -670,7 +696,7 @@ private fun PersonalControlHeader(
             text = "Folders",
             selected = false,
             onClick = { org.siloserver.silo.common.plus.SiloPlusFolders.browse(context) },
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier.padding(start = 8.dp).focusRequester(foldersFocus),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 7.dp),
         )
         TvFilterChip(
@@ -691,6 +717,51 @@ private fun PersonalControlHeader(
             )
         }
     }
+    CinemaWatchlistRow(films = cinemaFilms, onEmptied = foldersFocus::requestFocus)
+    }
+}
+
+/** Omniplay: the active profile's saved cinema films; child and age-limited profiles get none. */
+@Composable
+private fun rememberCinemaWatchlist(): List<SiloPlusCinema.Movie> {
+    val profiles: ActiveProfileStore = koinInject()
+    val profile by profiles.activeProfile.collectAsState()
+    val films = SiloPlusCinemaWatchlist.movies()
+    return if (SiloPlusCinema.allowedFor(profile)) films else emptyList()
+}
+
+@Composable
+private fun CinemaWatchlistRow(films: List<SiloPlusCinema.Movie>, onEmptied: () -> Unit) {
+    val context = LocalContext.current
+    val rowFocus = remember { FocusRequester() }
+    // Removing a film takes the focused card away; hand focus to what is left.
+    var shown by remember { mutableStateOf(films.size) }
+    LaunchedEffect(films.size) {
+        val removed = films.size < shown
+        shown = films.size
+        if (removed) {
+            repeat(3) { withFrameNanos { } }
+            runCatching { if (films.isEmpty()) onEmptied() else rowFocus.requestFocus() }
+        }
+    }
+    if (films.isEmpty()) return
+    val cards = remember(films) { films.map(SiloPlusCinema::card) }
+    val labels = remember(films) { films.associate { it.id.toString() to it.label() } }
+    TvCollectionRow(
+        title = "In cinemas & coming soon",
+        collections = cards,
+        onCollectionClick = { card, _ -> SiloPlusCinema.open(context, card) },
+        onCollectionFocused = { _, _ -> },
+        startPadding = 8.dp,
+        endPadding = 8.dp,
+        itemSpacing = 18.dp,
+        rowTopPadding = 8.dp,
+        rowBottomPadding = 8.dp,
+        posterWidth = 92.dp,
+        owners = TvCollectionOwners(),
+        rowContainerFocusRequester = rowFocus,
+        subtitleFor = { labels[it.id] },
+    )
 }
 
 @Composable

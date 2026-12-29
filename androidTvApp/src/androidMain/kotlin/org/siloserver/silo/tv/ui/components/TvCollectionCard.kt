@@ -16,7 +16,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -55,6 +57,9 @@ internal fun TvCollectionCard(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     width: Dp? = null,
+    /** Omniplay: pressing or holding OK opens this menu instead of the card. */
+    menu: TvMediaCardActions? = null,
+    menuInWatchlist: Boolean = false,
 ) {
     // Same focus treatment (lift + white outline + shadow) and caption metrics
     // as `TvMediaCard`, so collection posters sit alongside Browse posters
@@ -63,9 +68,36 @@ internal fun TvCollectionCard(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val cardFocus = siloCardDefaults(shape = TvCollectionCardShape)
 
+    var menuOpen by remember { mutableStateOf(false) }
+    var menuHeld by remember { mutableStateOf(false) }
+
     Column(modifier = if (width != null) Modifier.width(width) else Modifier.fillMaxWidth()) {
+        if (menu != null) {
+            TvMediaCardContextMenu(
+                expanded = menuOpen,
+                onDismiss = { menuOpen = false },
+                actions = menu,
+                isPlayed = false,
+                isFavorite = false,
+                isInWatchlist = menuInWatchlist,
+                openedByHold = menuHeld,
+            )
+        }
         Card(
-            onClick = onClick,
+            onClick = {
+                if (menu != null) {
+                    menuHeld = false
+                    menuOpen = true
+                } else {
+                    onClick()
+                }
+            },
+            onLongClick = menu?.let {
+                {
+                    menuHeld = true
+                    menuOpen = true
+                }
+            },
             interactionSource = interactionSource,
             shape = CardDefaults.shape(shape = TvCollectionCardShape),
             scale = cardFocus.scale,

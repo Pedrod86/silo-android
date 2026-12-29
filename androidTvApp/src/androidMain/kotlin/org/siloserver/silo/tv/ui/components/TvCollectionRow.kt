@@ -1,5 +1,6 @@
 package org.siloserver.silo.tv.ui.components
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,12 +25,15 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.i18n.LocaleFormat
 import org.siloserver.silo.common.i18n.stringResourceWithNames
+import org.siloserver.silo.common.plus.SiloPlusCinema
+import org.siloserver.silo.common.plus.SiloPlusCinemaWatchlist
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionCollectionCard
 import org.siloserver.silo.model.section.SectionItem
@@ -103,7 +107,7 @@ internal fun SectionCollectionCard.tvMarqueeItem(): SectionItem = SectionItem(
     type = "collection",
     title = title,
     // Omniplay: a cinema film says when it is out and what it is about.
-    overview = org.siloserver.silo.common.plus.SiloPlusCinema.description(this),
+    overview = SiloPlusCinema.description(this),
     posterUrl = posterUrl?.takeIf { it.isNotBlank() },
     posterThumbhash = posterThumbhash?.takeIf { it.isNotBlank() },
     backdropUrl = backdropUrl?.takeIf { it.isNotBlank() },
@@ -149,8 +153,13 @@ internal fun TvCollectionRow(
     showHeader: Boolean = true,
     /** Up from any card, as [TvMediaRow]'s: return true to consume it. */
     onDirectionUp: (() -> Boolean)? = null,
+    /** Omniplay: a card's second line, in place of its count. */
+    subtitleFor: (SectionCollectionCard) -> String? = { null },
 ) {
     if (collections.isEmpty()) return
+    val hasCinemaCards = collections.any(SiloPlusCinema::isCard)
+    val context = LocalContext.current
+    val savedFilms = if (hasCinemaCards) SiloPlusCinemaWatchlist.movies() else emptyList()
     val rowState = rememberLazyListState()
 
     LaunchedEffect(restoreFocusRequest, restoreFocusIndex) {
@@ -231,12 +240,30 @@ internal fun TvCollectionRow(
                     val ownerLine = owners.ownerName(card)?.let { name ->
                         stringResourceWithNames(CommonR.string.collections_posterCard_byOwner, name)
                     }
-                    val subtitle = ownerLine ?: countLine
+                    val subtitle = ownerLine ?: subtitleFor(card) ?: countLine
                     TvCollectionCard(
                         collection = card.toLibraryCollection(),
                         subtitle = subtitle,
                         width = posterWidth,
                         onClick = { onCollectionClick(card, index) },
+                        // Omniplay: a cinema film offers its trailer or the Watchlist.
+                        menu = if (SiloPlusCinema.isCard(card)) {
+                            TvMediaCardActions(
+                                onPlay = { onCollectionClick(card, index) },
+                                playLabel = "Watch trailer",
+                                onToggleWatchlist = { save ->
+                                    val message = when {
+                                        !SiloPlusCinemaWatchlist.set(context, card.id, save) -> "Couldn't change your Watchlist"
+                                        save -> "${card.title} is in your Watchlist"
+                                        else -> "${card.title} is out of your Watchlist"
+                                    }
+                                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                        } else {
+                            null
+                        },
+                        menuInWatchlist = savedFilms.any { it.id.toString() == card.id },
                         focusRequester = firstItemFocusRequester.takeIf { index == 0 },
                         modifier = Modifier
                             .then(

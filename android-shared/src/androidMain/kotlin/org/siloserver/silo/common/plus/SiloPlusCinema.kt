@@ -28,7 +28,7 @@ import java.util.Locale
 /**
  * Omniplay: Home's banner. It shows films in cinemas now and coming soon, from
  * TMDB rather than the library, so it works whichever server is signed in.
- * Opening one plays its trailer.
+ * Opening one plays its trailer; on TV it first offers the trailer or the Watchlist.
  */
 object SiloPlusCinema {
 
@@ -147,24 +147,27 @@ object SiloPlusCinema {
             sectionType = COLLECTION_POSTERS_SECTION_TYPE,
             title = "In cinemas & coming soon",
             totalCount = movies.size,
-            collections = movies.map { m ->
-                SectionCollectionCard(
-                    id = m.id.toString(),
-                    source = SOURCE,
-                    title = m.title,
-                    posterUrl = m.poster.takeIf { it.isNotBlank() },
-                    backdropUrl = m.backdrop,
-                )
-            },
+            collections = movies.map(::card),
         )
     }
+
+    fun card(movie: Movie): SectionCollectionCard = SectionCollectionCard(
+        id = movie.id.toString(),
+        source = SOURCE,
+        title = movie.title,
+        posterUrl = movie.poster.takeIf { it.isNotBlank() },
+        backdropUrl = movie.backdrop,
+    )
+
+    /** A film on the row now, by its card's id. */
+    internal fun movie(id: String): Movie? = state.value.firstOrNull { it.id.toString() == id }
 
     fun isCard(card: SectionCollectionCard): Boolean = card.source == SOURCE
 
     /** What the TV banner says under the title. */
     fun description(card: SectionCollectionCard): String? {
         if (!isCard(card)) return null
-        val movie = state.value.firstOrNull { it.id.toString() == card.id } ?: return null
+        val movie = movie(card.id) ?: return null
         return listOf(movie.label(), movie.overview).filter { it.isNotBlank() }.joinToString(" · ")
     }
 
@@ -219,7 +222,7 @@ object SiloPlusCinema {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    private fun encode(movies: List<Movie>): String = JSONArray().apply {
+    internal fun encode(movies: List<Movie>): String = JSONArray().apply {
         movies.forEach {
             put(
                 JSONObject().put("id", it.id).put("title", it.title).put("overview", it.overview)
@@ -228,7 +231,7 @@ object SiloPlusCinema {
         }
     }.toString()
 
-    private fun decode(raw: String?): List<Movie> {
+    internal fun decode(raw: String?): List<Movie> {
         val arr = raw?.let { runCatching { JSONArray(it) }.getOrNull() } ?: return emptyList()
         return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.map {
             Movie(it.optInt("id"), it.optString("title"), it.optString("overview"), it.optString("poster"), it.optString("backdrop"), it.optString("release"))

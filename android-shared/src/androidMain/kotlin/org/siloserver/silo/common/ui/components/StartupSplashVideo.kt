@@ -1,6 +1,9 @@
 package org.siloserver.silo.common.ui.components
 
+import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Color as AndroidColor
+import android.media.AudioManager
 import android.os.SystemClock
 import android.view.SurfaceView
 import android.view.View
@@ -66,7 +69,9 @@ fun StartupSplashVideo(
     val player = remember(context, splashRes) {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_OFF
-            volume = 0f
+            // Omniplay: the splash has sound. It never takes audio focus, so it
+            // can't stop what another app is playing; see [splashVolume].
+            volume = splashVolume(context)
             setMediaItem(
                 MediaItem.fromUri(
                     RawResourceDataSource.buildRawResourceUri(splashRes),
@@ -175,6 +180,17 @@ private fun StartupSplashResizeMode.toPlayerViewResizeMode(): Int =
         StartupSplashResizeMode.Fit -> AspectRatioFrameLayout.RESIZE_MODE_FIT
         StartupSplashResizeMode.Crop -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
     }
+
+/**
+ * Omniplay: full, or silent when another app is playing or a phone is on silent
+ * or vibrate. The box's or phone's own media volume sets how loud it is.
+ */
+private fun splashVolume(context: Context): Float {
+    val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0f
+    val tv = context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+    val silenced = !tv && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL
+    return if (silenced || audio.isMusicActive) 0f else 1f
+}
 
 private fun AtomicBoolean.dispatchOnce(block: () -> Unit) {
     if (compareAndSet(false, true)) block()
