@@ -73,7 +73,7 @@ jobs:
           VERSION="${{ inputs.release }}"
           VERSION="${VERSION#v}"
           if [[ -z "$VERSION" && "$GITHUB_REF" == refs/tags/plus-v* ]]; then VERSION="${GITHUB_REF_NAME#plus-v}"; fi
-          if [[ -z "$VERSION" ]]; then VERSION="2.40.0"; fi
+          if [[ -z "$VERSION" ]]; then VERSION="2.41.0"; fi
           # Rises with every run, so each build installs over the last one.
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -111,7 +111,7 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **Save films that aren't out yet (TV):** press OK on a film in "In cinemas & coming soon", then pick Add to Watchlist or Watch trailer. Saved films, with their cinema dates, are at the top of your Watchlist. They stay on that TV, for that profile.
-            **Intro with sound** on phone and TV, including the Christmas one. It stays quiet if other audio is playing or your phone is on silent.
+            **Intro on phones and tablets:** it now also plays when you open Omniplay again after Back closed it, or after at least 30 seconds in another app. You carry on where you left off. Locking the screen, returning to a video or tapping a link doesn't play it.
+            **Intro fix:** phones that can't play the tall version now get a smaller one instead of none.
             Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
           files: apks/*.apk

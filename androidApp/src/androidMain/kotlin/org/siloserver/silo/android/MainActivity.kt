@@ -8,11 +8,14 @@ import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -32,6 +35,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import org.siloserver.silo.common.diagnostics.DiagnosticsLifecycleLogger
 import org.siloserver.silo.android.downloads.LEGACY_PUBLIC_DOWNLOAD_PERMISSION
@@ -64,6 +70,7 @@ import org.siloserver.silo.android.ui.screens.onboarding.OnboardingTourLocalCach
 import org.siloserver.silo.android.ui.theme.SiloTheme
 import org.siloserver.silo.common.network.ServerReachabilityMonitor
 import org.siloserver.silo.common.pip.SiloPictureInPictureCoordinator
+import org.siloserver.silo.common.plus.SiloPlusSeasons
 import org.siloserver.silo.common.profiles.ProfileAwayTracker
 import org.siloserver.silo.common.profiles.ProfileLaunchBehavior
 import org.siloserver.silo.common.profiles.ProfileLaunchPreferences
@@ -100,12 +107,16 @@ import org.koin.java.KoinJavaComponent.get
 class MainActivity : ComponentActivity() {
 
     companion object {
-        // The startup splash plays once per process (a genuine cold launch). It
-        // survives Activity recreation / return-from-background so we don't replay
-        // it on warm re-open; a process death resets it, which is itself a cold
-        // start. Mirrors the TV-side flag in MainTvActivity.
+        // The startup splash plays on a cold launch. This flag survives Activity
+        // recreation; a process death resets it, which is itself a cold start.
+        // Omniplay: on phones it also plays when the app is opened again after
+        // Back closed it, or after a while in the background (see
+        // [splashReplayObserver]).
         @Volatile
         private var hasShownColdSplash = false
+
+        /** Omniplay: a shorter trip to another app and back shows no splash. */
+        private const val SPLASH_REPLAY_AFTER_MS = 30_000L
 
         // Profile Selection's launch rule applies once per process; a later
         // Activity in the same process (Back left Silo, then it was reopened)
@@ -147,6 +158,38 @@ class MainActivity : ComponentActivity() {
         private const val LAUNCH_PROFILE_LIST_TIMEOUT_MS = 3_000L
     }
 
+    /** Omniplay: the splash is playing over the screen the viewer left. */
+    private var splashReplaying by mutableStateOf(false)
+    private var isActivityStarted = false
+
+    /**
+     * Omniplay: replays the splash when the whole app comes back after
+     * [SPLASH_REPLAY_AFTER_MS] away. It watches the process, not this Activity,
+     * so opening the app's own other screens doesn't count as leaving. Turning
+     * the screen off doesn't count either, nor does returning to a video.
+     */
+    private val splashReplayObserver = object : DefaultLifecycleObserver {
+        private var leftAt: Long? = null
+
+        override fun onStop(owner: LifecycleOwner) {
+            val screenOn = getSystemService(PowerManager::class.java)?.isInteractive != false
+            leftAt = if (screenOn) SystemClock.elapsedRealtime() else null
+        }
+
+        override fun onStart(owner: LifecycleOwner) {
+            val left = leftAt ?: return
+            leftAt = null
+            if (
+                isActivityStarted &&
+                hasShownColdSplash &&
+                SiloPlusSeasons.playersOpen == 0 &&
+                SystemClock.elapsedRealtime() - left >= SPLASH_REPLAY_AFTER_MS
+            ) {
+                splashReplaying = true
+            }
+        }
+    }
+
     private val externalRouteRequestFactory = ExternalRouteRequestFactory()
     // Retain the latest request even while Compose is between collectors (for
     // example while an existing top Activity is being resumed by onNewIntent).
@@ -178,6 +221,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         consumedExternalRoute = savedInstanceState?.getString(STATE_CONSUMED_EXTERNAL_ROUTE)
+        // Omniplay: Back closed the app and its icon opened it again.
+        if (savedInstanceState == null && intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true) {
+            hasShownColdSplash = false
+        }
+        ProcessLifecycleOwner.get().lifecycle.addObserver(splashReplayObserver)
         enableEdgeToEdge()
         maybeRequestNotificationPermission()
         maybeRequestLegacyPublicDownloadPermission()
@@ -228,39 +276,12 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val resolvedRoute = startRoute
                     if (resolvedRoute == null || !splashPlaybackComplete) {
-                        // iOS StartupSplashView parity: the video plays in a
-                        // SMALL centered box — min(60% of screen width, 320dp)
-                        // on black — not full-bleed (QA 2026-07-08).
-                        BoxWithConstraints(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.Black),
-                        ) {
-                            val videoWidth = minOf(maxWidth * 0.6f, 320.dp)
-                            // Omniplay: the server hall splash is a full scene and fills the
-                            // screen; the Christmas logo keeps the small box.
-                            val fillsScreen = remember { startupSplashFillsScreen(this@MainActivity) }
-                            StartupSplashVideo(
-                                modifier = if (fillsScreen) {
-                                    Modifier.fillMaxSize()
-                                } else {
-                                    Modifier
-                                        .align(Alignment.Center)
-                                        .width(videoWidth)
-                                        .aspectRatio(16f / 9f)
-                                },
-                                resizeMode = if (fillsScreen) StartupSplashResizeMode.Crop else StartupSplashResizeMode.Fit,
-                                portrait = maxHeight > maxWidth,
-                                backgroundColor = Color.Black,
-                                // iOS parity: video end or 4s, whichever first
-                                // (StartupSplashView maximumDisplayDuration).
-                                maxVisibleMillis = 4_000L,
-                                onPlaybackComplete = {
-                                    splashPlaybackComplete = true
-                                    hasShownColdSplash = true
-                                },
-                            )
-                        }
+                        StartupSplash(
+                            onComplete = {
+                                splashPlaybackComplete = true
+                                hasShownColdSplash = true
+                            },
+                        )
                     } else {
                         Box(modifier = Modifier.fillMaxSize()) {
                             AppNavigation(
@@ -309,11 +330,61 @@ class MainActivity : ComponentActivity() {
                                         },
                                 )
                             }
+                            if (splashReplaying) {
+                                StartupSplash(onComplete = { splashReplaying = false })
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    /** The startup splash on black. It swallows touches, so nothing under a replay can be tapped. */
+    @Composable
+    private fun StartupSplash(onComplete: () -> Unit) {
+        // iOS StartupSplashView parity: the video plays in a
+        // SMALL centered box — min(60% of screen width, 320dp)
+        // on black — not full-bleed (QA 2026-07-08).
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent().changes.forEach { it.consume() }
+                        }
+                    }
+                },
+        ) {
+            val videoWidth = minOf(maxWidth * 0.6f, 320.dp)
+            // Omniplay: the server hall splash is a full scene and fills the
+            // screen; the Christmas logo keeps the small box.
+            val fillsScreen = remember { startupSplashFillsScreen(this@MainActivity) }
+            StartupSplashVideo(
+                modifier = if (fillsScreen) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .align(Alignment.Center)
+                        .width(videoWidth)
+                        .aspectRatio(16f / 9f)
+                },
+                resizeMode = if (fillsScreen) StartupSplashResizeMode.Crop else StartupSplashResizeMode.Fit,
+                portrait = maxHeight > maxWidth,
+                backgroundColor = Color.Black,
+                // iOS parity: video end or 4s, whichever first
+                // (StartupSplashView maximumDisplayDuration).
+                maxVisibleMillis = 4_000L,
+                onPlaybackComplete = onComplete,
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(splashReplayObserver)
+        super.onDestroy()
     }
 
     /**
@@ -342,6 +413,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        isActivityStarted = true
         DiagnosticsLifecycleLogger.state("foreground")
         get<ProfileAwayTracker>(ProfileAwayTracker::class.java).onForeground()
         val refresher = get<ServerDrivenConfigRefresher>(ServerDrivenConfigRefresher::class.java)
@@ -381,6 +453,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Omniplay: a tapped link or notification goes straight to its screen.
+        splashReplaying = false
         // A genuinely new Intent has not been consumed, whatever the old one
         // carried.
         intent.removeExtra(EXTRA_EXTERNAL_ROUTE_CONSUMED)
@@ -399,6 +473,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         DiagnosticsLifecycleLogger.state("background")
         super.onStop()
+        isActivityStarted = false
         // A configuration-change recreation is not leaving Silo.
         if (!isChangingConfigurations) {
             get<ProfileAwayTracker>(ProfileAwayTracker::class.java).onBackground()

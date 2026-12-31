@@ -35,6 +35,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
+import org.siloserver.silo.common.R
 
 /**
  * Initial app-loading animation shown before the root navigation graph is ready.
@@ -107,14 +108,25 @@ fun StartupSplashVideo(
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            private var fallbackTried = false
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     playbackFinished = true
                 }
             }
 
+            // Omniplay: a phone that can't decode the tall video gets the
+            // smallest one instead of no splash.
             override fun onPlayerError(error: PlaybackException) {
-                playbackFinished = true
+                if (fallbackTried || splashRes == R.raw.startup_splash) {
+                    playbackFinished = true
+                    return
+                }
+                fallbackTried = true
+                val fallback = RawResourceDataSource.buildRawResourceUri(R.raw.startup_splash)
+                player.setMediaItem(MediaItem.fromUri(fallback))
+                player.prepare()
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
