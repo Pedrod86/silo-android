@@ -1,3 +1,41 @@
+# Omniplay
+
+Omniplay is an Android phone and Android TV app for your own media server, made by Pedrod86. It is built on the open-source [Silo Android apps](https://github.com/Silo-Server/silo-android); thank you to the Silo developers for all of that work. Omniplay is not an official Silo app.
+
+On top of Silo's apps it adds a Live TV player and guide, Emby, Jellyfin, Plex and Tofa servers, My Channels, Watchlist and Favorites folders, Multi view, YouTube, themes and fonts, an admin Dashboard, and updates inside the app.
+
+## Install Omniplay
+
+Every version is on the [latest release](https://github.com/Pedrod86/silo-android/releases/latest) page. Pick the file for your device:
+
+| Device | File |
+|---|---|
+| Phone or tablet | `omniplay-phone-<version>.apk` |
+| Android TV, Google TV, Fire TV | `omniplay-tv-<version>.apk` |
+
+Versions up to 2.41.0 are named `silo-plus-phone-…` and `silo-plus-tv-…`. Later releases keep copies under those names so that older installs can still update.
+
+**Phone or tablet**
+
+1. Open the [latest release](https://github.com/Pedrod86/silo-android/releases/latest) on the phone and tap the **phone** file.
+2. Open the download. If Android asks, allow your browser to install unknown apps, then tap **Install**.
+3. Open Omniplay, enter your server's address, and sign in.
+
+**Android TV, Google TV or Fire TV**
+
+1. Install **Downloader** by AFTVnews from the TV's app store.
+2. Allow Downloader to install unknown apps. On Fire TV this is in **Settings › My Fire TV › Developer options**.
+3. In Downloader, enter `github.com/Pedrod86/silo-android/releases/latest` and choose the **tv** file.
+4. Open Omniplay and sign in.
+
+Omniplay installs next to the official Silo app. It checks for new versions itself and offers to install them; your sign-in and settings stay.
+
+The app's code is on the [`silo-plus`](https://github.com/Pedrod86/silo-android/tree/silo-plus) branch.
+
+---
+
+> Everything below is Silo's own README, kept for developers. Where it differs from Omniplay, the notes above apply: its install links are for the official Silo app, and Omniplay has no Watch Party.
+
 # Silo Android
 
 Android **phone** and **Android TV** clients for the [Silo](https://github.com/Silo-Server/silo-server) self-hosted media server — stream and download your movies, shows, music, audiobooks, and ebooks, with quality-aware playback and multi-server/multi-profile support.
