@@ -110,7 +110,7 @@ object SiloPlusUpdater {
         }
         if (!tag.startsWith("plus-v")) return null
         val version = tag.removePrefix("plus-v")
-        val apk = (if (tv) "silo-plus-tv-" else "silo-plus-phone-") + version + ".apk"
+        val apk = (if (tv) "omniplay-tv-" else "omniplay-phone-") + version + ".apk"
         return Release(version, "", "https://github.com/$REPO/releases/download/$tag/$apk", 0L)
     }
 
@@ -126,7 +126,7 @@ object SiloPlusUpdater {
             val tag = json.optString("tag_name")
             if (!tag.startsWith("plus-v")) return null
             val version = tag.removePrefix("plus-v")
-            val want = if (tv) "silo-plus-tv-" else "silo-plus-phone-"
+            val want = if (tv) "omniplay-tv-" else "omniplay-phone-"
             val assets = json.optJSONArray("assets") ?: return null
             for (i in 0 until assets.length()) {
                 val a = assets.optJSONObject(i) ?: continue
@@ -203,7 +203,7 @@ object SiloPlusUpdater {
     private fun fetchApk(context: Context, release: Release, progress: (Int) -> Unit): File? {
         val dir = File(context.cacheDir, "silo_plus_update").apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
-        val out = File(dir, "silo-plus-${release.version}.apk")
+        val out = File(dir, "omniplay-${release.version}.apk")
         var url = URL(release.apkUrl)
         // GitHub redirects release downloads to its file host.
         repeat(5) {
@@ -258,7 +258,7 @@ object SiloPlusUpdater {
         val id = installer.createSession(params)
         installer.openSession(id).use { session ->
             apk.inputStream().use { input ->
-                session.openWrite("silo-plus.apk", 0, apk.length()).use { output ->
+                session.openWrite("omniplay.apk", 0, apk.length()).use { output ->
                     input.copyTo(output, 64 * 1024)
                     session.fsync(output)
                 }

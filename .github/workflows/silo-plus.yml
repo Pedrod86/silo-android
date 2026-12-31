@@ -1,8 +1,7 @@
 name: Omniplay APKs
 
-# Builds the Silo Plus phone and TV APKs (Silo with an Apps section for the
-# server's plugin pages, app ID org.siloserver.silo.plus) from the silo-plus
-# branch. Run it from the Actions tab with a version, or push a tag named
+# Builds the Omniplay phone and TV APKs (app ID org.siloserver.silo.plus) from
+# the silo-plus branch. Run it from the Actions tab with a version, or push a tag named
 # plus-vX.Y.Z, to publish a GitHub release; pushes to silo-plus just build.
 #
 # Signing: add these repository secrets once (Settings → Secrets and variables
@@ -73,7 +72,7 @@ jobs:
           VERSION="${{ inputs.release }}"
           VERSION="${VERSION#v}"
           if [[ -z "$VERSION" && "$GITHUB_REF" == refs/tags/plus-v* ]]; then VERSION="${GITHUB_REF_NAME#plus-v}"; fi
-          if [[ -z "$VERSION" ]]; then VERSION="2.41.0"; fi
+          if [[ -z "$VERSION" ]]; then VERSION="2.42.0"; fi
           # Rises with every run, so each build installs over the last one.
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -93,14 +92,19 @@ jobs:
       - name: Collect APKs
         run: |
           mkdir apks
-          cp androidApp/build/outputs/apk/release/androidApp-universal-release.apk "apks/silo-plus-phone-${VERSION}.apk"
-          cp androidTvApp/build/outputs/apk/release/androidTvApp-universal-release.apk "apks/silo-plus-tv-${VERSION}.apk"
+          cp androidApp/build/outputs/apk/release/androidApp-universal-release.apk "apks/omniplay-phone-${VERSION}.apk"
+          cp androidTvApp/build/outputs/apk/release/androidTvApp-universal-release.apk "apks/omniplay-tv-${VERSION}.apk"
+          # Omniplay 2.41 and older look for their update under the old names, so
+          # each release carries the same two files under those names as well.
+          # Dropping them would leave those installs without in-app updates.
+          cp "apks/omniplay-phone-${VERSION}.apk" "apks/silo-plus-phone-${VERSION}.apk"
+          cp "apks/omniplay-tv-${VERSION}.apk" "apks/silo-plus-tv-${VERSION}.apk"
           ls -l apks
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs apks/silo-plus-tv-${VERSION}.apk | grep -i "SHA-256" | head -1 || true
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs apks/omniplay-tv-${VERSION}.apk | grep -i "SHA-256" | head -1 || true
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.TEST_SIGNED == '1' && 'silo-plus-apks-TEST-SIGNED' || 'silo-plus-apks' }}
+          name: ${{ env.TEST_SIGNED == '1' && 'omniplay-apks-TEST-SIGNED' || 'omniplay-apks' }}
           path: apks/*.apk
 
       - name: Publish release
@@ -111,7 +115,7 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **Intro on phones and tablets:** it now also plays when you open Omniplay again after Back closed it, or after at least 30 seconds in another app. You carry on where you left off. Locking the screen, returning to a video or tapping a link doesn't play it.
-            **Intro fix:** phones that can't play the tall version now get a smaller one instead of none.
-            Phone/tablet: `silo-plus-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `silo-plus-tv-${{ env.VERSION }}.apk`.
+            **New file names:** the app downloads are now called Omniplay. Installed apps update as usual and keep your sign-in and settings.
+            Phone/tablet: `omniplay-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `omniplay-tv-${{ env.VERSION }}.apk`.
+            The `silo-plus-…` files are the same apps under their old names, so older versions can still find this update.
           files: apks/*.apk
