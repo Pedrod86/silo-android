@@ -14,7 +14,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
-import org.koin.compose.koinInject
+import org.koin.core.context.GlobalContext
 import org.siloserver.silo.common.emby.EmbyClient
 import org.siloserver.silo.common.emby.MediaApi
 import org.siloserver.silo.common.emby.PlexClient
@@ -165,14 +165,18 @@ object ShowThemes {
     }
 }
 
+/** This module has no Compose injection, so its composables read the app's instances directly. */
+@Composable
+private inline fun <reified T : Any> app(): T = remember { GlobalContext.get().get<T>() }
+
 /**
  * Omniplay: [own], the theme Silo sent for the [detail] on screen, else the one
  * a connected Plex, Emby or Jellyfin server has for the same show or film.
  */
 @Composable
 fun rememberThemeOrServers(own: ThemeSelection?, detail: ItemDetail?): ThemeSelection? {
-    val catalog: CatalogRepository = koinInject()
-    val settings: PlayerSettingsStore = koinInject()
+    val catalog: CatalogRepository = app()
+    val settings: PlayerSettingsStore = app()
     val context = LocalContext.current.applicationContext
     val enabled by settings.themeMusicEnabledFlow.collectAsState(initial = false)
     val target = remember(detail) { detail?.let(ShowThemes::ofDetail) }
@@ -194,9 +198,9 @@ private const val SETTLE_MS = 800L
  */
 @Composable
 fun SearchThemeMusic(query: String, titles: List<SiloTitle>, searching: Boolean, focused: ThemeTarget? = null) {
-    val service: ThemeMusicService = koinInject()
-    val catalog: CatalogRepository = koinInject()
-    val settings: PlayerSettingsStore = koinInject()
+    val service: ThemeMusicService = app()
+    val catalog: CatalogRepository = app()
+    val settings: PlayerSettingsStore = app()
     val context = LocalContext.current.applicationContext
     val enabled by settings.themeMusicEnabledFlow.collectAsState(initial = false)
     var target by remember { mutableStateOf<ThemeTarget?>(null) }
