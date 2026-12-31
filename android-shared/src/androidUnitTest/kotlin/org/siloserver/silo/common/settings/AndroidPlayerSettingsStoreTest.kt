@@ -1302,21 +1302,24 @@ class AndroidPlayerSettingsStoreTest {
     }
 
     @Test
-    fun `theme music stays on when the server only has its default, and off when someone chose off`() = runTest {
-        val effective = mutableMapOf(defaulted(PlaybackSettingsKeys.ThemeMusicEnabled, JsonPrimitive(false)))
-        val store = newStore(repository = SettingsRepository(FakeSettingsApi(effective = effective)))
-        store.refreshFromServer()
-        assertEquals(true, store.themeMusicEnabledFlow.first())
-
-        val chosen = newStore(
+    fun `theme music stays on when the server only has its default`() = runTest {
+        val store = newStore(
             repository = SettingsRepository(
-                FakeSettingsApi(
-                    effective = mapOf(stored(PlaybackSettingsKeys.ThemeMusicEnabled, JsonPrimitive(false), SettingScope.PROFILE.wire)),
-                ),
+                FakeSettingsApi(effective = mapOf(defaulted(PlaybackSettingsKeys.ThemeMusicEnabled, JsonPrimitive(false)))),
             ),
         )
-        chosen.refreshFromServer()
-        assertEquals(false, chosen.themeMusicEnabledFlow.first())
+        store.refreshFromServer()
+
+        assertEquals(true, store.themeMusicEnabledFlow.first())
+    }
+
+    @Test
+    fun `theme music stays off when someone chose off for the profile`() = runTest {
+        val off = stored(PlaybackSettingsKeys.ThemeMusicEnabled, JsonPrimitive(false), SettingScope.PROFILE.wire)
+        val store = newStore(repository = SettingsRepository(FakeSettingsApi(effective = mapOf(off))))
+        store.refreshFromServer()
+
+        assertEquals(false, store.themeMusicEnabledFlow.first())
     }
 
     // ---- Subtitle brightness (revision 32) -----------------------------
