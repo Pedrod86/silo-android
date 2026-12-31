@@ -54,6 +54,11 @@ import org.siloserver.silo.common.emby.MediaApi.Img
 import org.siloserver.silo.common.plugins.LiveTvPlayerActivity
 import org.siloserver.silo.common.plugins.SiloPlusPlayer
 import org.siloserver.silo.common.plus.SiloPlusThemes
+import org.siloserver.silo.common.plus.ShowThemes
+import org.siloserver.silo.common.plus.ThemeTarget
+import org.siloserver.silo.common.thememusic.ThemeMusicService
+import org.siloserver.silo.model.catalog.ThemeSelection
+import org.siloserver.silo.repository.CatalogRepository
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -92,6 +97,13 @@ class EmbyActivity : Activity() {
     /** The page's multi-select while it is on; Back leaves it first. */
     private var activeSelection: Selection? = null
     private var lastSearch = ""
+
+    // Theme music of the title on screen (see ShowThemes).
+    private val themes by lazy { org.koin.core.context.GlobalContext.get().get<ThemeMusicService>() }
+    private val themePage = Any()
+    private var theme: ThemeSelection? = null
+    private var themeJob: Job? = null
+    private var visible = false
 
     private val isTv by lazy { packageManager.hasSystemFeature("android.software.leanback") }
     private val p get() = SiloPlusThemes.p
@@ -372,6 +384,47 @@ class EmbyActivity : Activity() {
                 delay(700)
                 stack.lastOrNull()?.let { render(it) }
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        theme?.let { themes.show(themePage, it) }
+    }
+
+    override fun onStop() {
+        visible = false
+        themes.hide(themePage)
+        super.onStop()
+    }
+
+    /** Fades the theme out; the same title's next page picks it up where it was. */
+    private fun quietTheme() {
+        themeJob?.cancel()
+        if (theme == null) return
+        theme = null
+        themes.hide(themePage)
+    }
+
+    /** Plays the theme [find] turns up, once the page has held still for [wait] ms. */
+    private fun playTheme(wait: Long = 0, find: suspend () -> ThemeSelection?) {
+        themeJob?.cancel()
+        themeJob = scope.launch {
+            delay(wait)
+            val found = try {
+                find()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Throwable) {
+                null
+            }
+            if (found == null) {
+                quietTheme()
+                return@launch
+            }
+            theme = found
+            if (visible) themes.show(themePage, found)
         }
     }
 
@@ -894,6 +947,7 @@ class EmbyActivity : Activity() {
 
     private fun render(page: Page) {
         activeSelection = null
+        quietTheme()
         content.removeAllViews()
         content.addView(page.build(), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
@@ -1307,6 +1361,7 @@ class EmbyActivity : Activity() {
             if (q.isBlank()) {
                 grid.removeAllViews()
                 status.text = ""
+                quietTheme()
                 runOthers("")
                 return
             }
@@ -1320,6 +1375,10 @@ class EmbyActivity : Activity() {
                     list.forEach { filler.add(card(a, it, wide = false)) }
                     status.text = if (list.isEmpty()) "No results on ${a.serverName} for \"$q\"" else "${list.size} results on ${a.serverName}"
                     runOthers(q)
+                    playTheme(wait = 800) {
+                        ShowThemes.bestShow(q, list.filter { it.optString("Type") == "Series" }) { it.optString("Name") }
+                            ?.let { ShowThemes.ofItem(this@EmbyActivity, a, it.optString("Id")) }
+                    }
                 } catch (c: CancellationException) {
                     throw c
                 } catch (t: Throwable) {
@@ -1795,6 +1854,7 @@ class EmbyActivity : Activity() {
             }
             col.removeAllViews()
             val isEpisode = item.optString("Type") == "Episode"
+            playTheme { ShowThemes.ofItem(this@EmbyActivity, a, if (isEpisode) item.optString("SeriesId") else id) }
             backdrop(col, a, item, still = isEpisode)
             if (isEpisode) col.addView(text(15f, muted = true).apply { text = item.optString("SeriesName") })
             col.addView(text(if (isTv) 26f else 22f, bold = true).apply {
@@ -1856,6 +1916,7 @@ class EmbyActivity : Activity() {
                 if (isAuthError(t)) expired() else status.text = "Couldn't load: ${t.message}"
                 return@launch
             }
+            playTheme { ShowThemes.ofItem(this@EmbyActivity, a, seriesId) }
             col.removeAllViews()
             backdrop(col, a, series, still = false)
             col.addView(text(if (isTv) 26f else 22f, bold = true).apply { text = series.optString("Name") })
@@ -2037,6 +2098,14 @@ class EmbyActivity : Activity() {
                 }
             }
             val sources = spec.optJSONArray("sources") ?: JSONArray()
+            playTheme {
+                val ids = (0 until sources.length()).mapNotNull { sources.optJSONObject(it) }.associate { it.optString("kind") to it.optString("id") }
+                ShowThemes.find(
+                    this,
+                    org.koin.core.context.GlobalContext.get().get<CatalogRepository>(),
+                    ThemeTarget(spec.optString("name"), spec.optInt("year"), isShow, ids[MediaServerBadge.SILO], ids - MediaServerBadge.SILO),
+                )
+            }
             for (i in 0 until sources.length()) {
                 val s = sources.optJSONObject(i) ?: continue
                 val k = s.optString("kind")

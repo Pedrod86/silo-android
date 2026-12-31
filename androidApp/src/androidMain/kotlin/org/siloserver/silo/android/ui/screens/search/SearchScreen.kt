@@ -110,6 +110,12 @@ fun SearchScreen(
         viewModel.selectInitialMediaType(initialMediaType)
     }
 
+    // Omniplay: the theme music of the show being searched for.
+    val themeTitles = remember(state.results) {
+        state.results.map { org.siloserver.silo.common.emby.SiloTitle(it.contentId, it.title, it.year, it.type, null) }
+    }
+    org.siloserver.silo.common.plus.SearchThemeMusic(state.query, themeTitles, state.isSearching)
+
     Scaffold(
         topBar = {
             if (onBackClick != null) {

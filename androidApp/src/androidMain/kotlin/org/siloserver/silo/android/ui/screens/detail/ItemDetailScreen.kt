@@ -209,7 +209,10 @@ fun ItemDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsState()
-    DetailThemeMusic(koinInject<ThemeMusicService>(), rememberDetailThemes(state))
+    DetailThemeMusic(
+        koinInject<ThemeMusicService>(),
+        org.siloserver.silo.common.plus.rememberThemeOrServers(rememberDetailThemes(state), state.detail),
+    )
     val shuffleLauncher = org.siloserver.silo.android.ui.screens.shuffle.rememberShuffleLauncher(onShuffleStarted)
     val seriesRedirect = remember(state.detail, allowSeriesRedirect) {
         state.detail?.takeIf { allowSeriesRedirect }?.let(::seriesDetailRedirect)

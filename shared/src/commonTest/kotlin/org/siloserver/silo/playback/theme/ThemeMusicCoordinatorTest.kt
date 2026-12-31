@@ -47,12 +47,28 @@ class ThemeMusicCoordinatorTest {
             },
             otherAudioActive = { otherAudio },
             timeSource = scope.testScheduler.timeSource,
+            fromOtherServer = { it.ownerId.startsWith("other:") },
         )
         val playing get() = audios.lastOrNull()?.let { it.playing && !it.released } ?: false
     }
 
     private val heat = ThemeSelection("movie:heat", listOf(ThemeTrack("7")))
     private val series = ThemeSelection("series:1", listOf(ThemeTrack("3")))
+
+    @Test
+    fun anotherServersThemeNeedsNoCapability() = runTest {
+        val h = Harness(this)
+        h.available = false
+        h.coordinator.setPreferences(enabled = true, loop = false)
+        h.coordinator.show(Any(), ThemeSelection("other:1", listOf(ThemeTrack("9"))))
+        settle()
+        assertEquals(listOf("other:1/9"), h.grants)
+        assertTrue(h.playing)
+
+        h.coordinator.show(Any(), heat)
+        settle()
+        assertFalse(h.playing, "Silo's own theme still needs it")
+    }
 
     @Test
     fun playsOnlyWhileEnabled() = runTest {

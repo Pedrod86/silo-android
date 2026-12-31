@@ -75,7 +75,7 @@ interface PlayerSettingsStore {
     val autoSkipCreditsFlow: Flow<Boolean>
     val autoPlayNextFlow: Flow<Boolean>
 
-    /** `ui.theme_music_enabled` as this device resolves it; off by default. */
+    /** `ui.theme_music_enabled` as this device resolves it; on by default in Omniplay. */
     val themeMusicEnabledFlow: Flow<Boolean>
 
     /** `ui.theme_music_loop` as this device resolves it; off by default. */

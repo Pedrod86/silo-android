@@ -281,7 +281,7 @@ fun TvItemDetailScreen(
     val state by viewModel.uiState.collectAsState()
     org.siloserver.silo.common.thememusic.DetailThemeMusic(
         org.koin.compose.koinInject(),
-        rememberTvDetailThemes(state),
+        org.siloserver.silo.common.plus.rememberThemeOrServers(rememberTvDetailThemes(state), state.detail),
     )
     val shuffleLauncher = org.siloserver.silo.common.ui.rememberShuffleLauncher(
         org.koin.compose.koinInject(),

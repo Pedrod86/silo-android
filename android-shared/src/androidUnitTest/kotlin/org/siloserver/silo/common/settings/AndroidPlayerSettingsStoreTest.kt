@@ -1286,9 +1286,9 @@ class AndroidPlayerSettingsStoreTest {
     }
 
     @Test
-    fun `theme music is off by default and the switches write this device's values`() = runTest {
+    fun `theme music is on by default and the switches write this device's values`() = runTest {
         val store = newStore()
-        assertEquals(false, store.themeMusicEnabledFlow.first())
+        assertEquals(true, store.themeMusicEnabledFlow.first())
         assertEquals(false, store.themeMusicLoopFlow.first())
 
         store.setThemeMusicEnabled(true)
@@ -1299,6 +1299,24 @@ class AndroidPlayerSettingsStoreTest {
         val flushed = fakeFlusher.calls.filterNot { it.isDelete }.associate { it.key to it.value }
         assertEquals("true", flushed[SettingKeys.UI_THEME_MUSIC_ENABLED])
         assertEquals("true", flushed[SettingKeys.UI_THEME_MUSIC_LOOP])
+    }
+
+    @Test
+    fun `theme music stays on when the server only has its default, and off when someone chose off`() = runTest {
+        val effective = mutableMapOf(defaulted(PlaybackSettingsKeys.ThemeMusicEnabled, JsonPrimitive(false)))
+        val store = newStore(repository = SettingsRepository(FakeSettingsApi(effective = effective)))
+        store.refreshFromServer()
+        assertEquals(true, store.themeMusicEnabledFlow.first())
+
+        val chosen = newStore(
+            repository = SettingsRepository(
+                FakeSettingsApi(
+                    effective = mapOf(stored(PlaybackSettingsKeys.ThemeMusicEnabled, JsonPrimitive(false), SettingScope.PROFILE.wire)),
+                ),
+            ),
+        )
+        chosen.refreshFromServer()
+        assertEquals(false, chosen.themeMusicEnabledFlow.first())
     }
 
     // ---- Subtitle brightness (revision 32) -----------------------------
@@ -1459,7 +1477,7 @@ class AndroidPlayerSettingsStoreTest {
         assertTrue(api.requestedKeys.isNotEmpty())
         assertTrue(SettingKeys.UI_THEME_MUSIC_ENABLED !in api.requestedKeys)
         assertTrue(SettingKeys.UI_THEME_MUSIC_LOOP !in api.requestedKeys)
-        assertEquals(false, store.themeMusicEnabledFlow.first())
+        assertEquals(true, store.themeMusicEnabledFlow.first())
 
         revision = capabilitiesAt(11)
         store.refreshFromServer()

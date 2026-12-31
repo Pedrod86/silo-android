@@ -140,6 +140,15 @@ fun TvSearchScreen(
     // Omniplay: remember searches that found something.
     org.siloserver.silo.common.plus.SiloPlusSearchHistory.ensureLoaded(androidx.compose.ui.platform.LocalContext.current)
     org.siloserver.silo.common.plus.RememberSearch(state.query, found = state.items.isNotEmpty() || state.people.isNotEmpty())
+    // Omniplay: the theme music of the highlighted title, or of the show being searched for.
+    var themeFocus by remember { mutableStateOf<org.siloserver.silo.common.plus.ThemeTarget?>(null) }
+    val themeTitles = remember(state.items) {
+        state.items.map { org.siloserver.silo.common.emby.SiloTitle(it.contentId, it.title, it.year, it.type, null) }
+    }
+    org.siloserver.silo.common.plus.SearchThemeMusic(state.query, themeTitles, state.isLoading, themeFocus)
+    val onThemeFocus: (org.siloserver.silo.common.plus.ThemeTarget, Boolean) -> Unit = { title, focused ->
+        if (focused) themeFocus = title else if (themeFocus == title) themeFocus = null
+    }
     OnViewerAccessChanged(koinInject<AccessChangeSignals>(), viewModel.accessChanges) { viewModel.refreshForAccessChange() }
     val requestState by requestSearchViewModel.uiState.collectAsState()
     val requestsFeatureStore: RequestsFeatureStore = koinInject()
@@ -680,6 +689,10 @@ fun TvSearchScreen(
                 // same shape. A stale false whose id is no longer the focused
                 // one is ignored here.
                 val id = tvSearchCatalogItemId(item.contentId)
+                val show = org.siloserver.silo.common.plus.ShowThemes.isShow(item.type)
+                if (show || item.type.equals("movie", ignoreCase = true)) {
+                    onThemeFocus(org.siloserver.silo.common.plus.ThemeTarget(item.title, item.year, show, item.contentId), focused)
+                }
                 if (focused) {
                     focusedReturnItemId = id
                     focusedRegion = TvSearchFocusRegion.CatalogResults
@@ -803,6 +816,7 @@ fun TvSearchScreen(
                     query = state.query,
                     tv = true,
                     silo = state.items.map { org.siloserver.silo.common.emby.SiloTitle(it.contentId, it.title, it.year, it.type, it.posterUrl) },
+                    onTitleFocus = onThemeFocus,
                 )
                 TvRequestSearchSection(
                     query = state.query,

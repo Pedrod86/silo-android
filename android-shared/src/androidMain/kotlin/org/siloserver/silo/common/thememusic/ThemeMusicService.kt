@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
+import org.siloserver.silo.common.plus.ShowThemes
 import org.siloserver.silo.common.settings.PlayerSettingsStore
 import org.siloserver.silo.model.catalog.ThemeSelection
 import org.siloserver.silo.network.ApiResult
@@ -72,6 +73,7 @@ class ThemeMusicService(
         player = ThemeMusicPlayer(scope, ::grant, ::createAudio),
         capability = ::readCapability,
         otherAudioActive = { audioManager?.isMusicActive == true },
+        fromOtherServer = { ShowThemes.isMediaServer(it.ownerId) },
     )
 
     init {
@@ -99,6 +101,8 @@ class ThemeMusicService(
     }
 
     private suspend fun grant(ownerId: String, themeId: String): ThemeGrant? {
+        // Omniplay: a connected Plex, Emby or Jellyfin server plays its own.
+        if (ShowThemes.isMediaServer(ownerId)) return ShowThemes.url(ownerId)?.let { ThemeGrant(it, converted = false) }
         val scope = tokens.snapshotCurrentScope()?.takeIf { !it.profileId.isNullOrBlank() } ?: return null
         return when (val result = api.grant(ownerId, themeId, acceptedFormats, scope)) {
             is ApiResult.Success -> ThemeGrant(result.data.url, result.data.isConverted)

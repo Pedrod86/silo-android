@@ -35,6 +35,8 @@ class ThemeMusicCoordinator(
      */
     private val otherAudioActive: () -> Boolean = { false },
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /** Omniplay: whether a theme comes from another server, so Silo's [capability] has no say in it. */
+    private val fromOtherServer: (ThemeSelection) -> Boolean = { false },
 ) {
     private var enabled = false
     private var loop = false
@@ -96,10 +98,12 @@ class ThemeMusicCoordinator(
     private fun apply() {
         val current = selection
         if (!enabled || page == null) return stop(immediate = false)
-        val answer = available
-        val stale = availableAt?.let { it.elapsedNow() >= CAPABILITY_TTL_MILLIS.milliseconds } ?: true
-        if (stale) readCapability()
-        if (answer != true) return stop(immediate = false)
+        if (current == null || !fromOtherServer(current)) {
+            val answer = available
+            val stale = availableAt?.let { it.elapsedNow() >= CAPABILITY_TTL_MILLIS.milliseconds } ?: true
+            if (stale) readCapability()
+            if (answer != true) return stop(immediate = false)
+        }
         if (current?.items.isNullOrEmpty()) return stop(immediate = false)
         if (!player.isAudible && otherAudioActive()) return stop(immediate = false)
         player.select(current, loop)

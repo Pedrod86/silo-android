@@ -50,6 +50,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
+import org.siloserver.silo.common.plus.ThemeTarget
 import kotlin.math.abs
 
 /** A movie or show from Silo's own search results, to merge with the servers'. */
@@ -60,6 +61,14 @@ private class Source(val kind: String, val account: EmbyClient.Account?, val id:
 private class TitleGroup(val name: String, var year: Int, val show: Boolean, val key: String) {
     val sources = ArrayList<Source>()
 }
+
+private fun TitleGroup.themeTarget() = ThemeTarget(
+    title = name,
+    year = year,
+    show = show,
+    siloId = sources.firstOrNull { it.kind == MediaServerBadge.SILO }?.id,
+    serverIds = sources.filter { it.kind != MediaServerBadge.SILO }.associate { it.kind to it.id },
+)
 
 private fun norm(s: String) = s.lowercase().replace("&", "and").filter { it.isLetterOrDigit() }
 
@@ -116,6 +125,8 @@ fun MediaServerSearchSection(
     subtleColor: Color = Color.White.copy(alpha = 0.6f),
     accent: Color = Color(0xFF6EC6FF),
     horizontalPadding: Dp = 0.dp,
+    /** A title gained or lost the highlight (TV), for its theme music. */
+    onTitleFocus: ((ThemeTarget, Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val accounts = remember { EmbyClient.accounts(context) }
@@ -182,7 +193,7 @@ fun MediaServerSearchSection(
                 contentPadding = PaddingValues(horizontal = horizontalPadding + 4.dp, vertical = 8.dp),
             ) {
                 items(groups, key = { (if (it.show) "s:" else "m:") + it.key + ":" + it.year }) { g ->
-                    TitleCard(g, tv, textColor, subtleColor, accent)
+                    TitleCard(g, tv, textColor, subtleColor, accent, onTitleFocus)
                 }
             }
         }
@@ -190,7 +201,14 @@ fun MediaServerSearchSection(
 }
 
 @Composable
-private fun TitleCard(g: TitleGroup, tv: Boolean, textColor: Color, subtleColor: Color, accent: Color) {
+private fun TitleCard(
+    g: TitleGroup,
+    tv: Boolean,
+    textColor: Color,
+    subtleColor: Color,
+    accent: Color,
+    onTitleFocus: ((ThemeTarget, Boolean) -> Unit)?,
+) {
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
@@ -199,7 +217,10 @@ private fun TitleCard(g: TitleGroup, tv: Boolean, textColor: Color, subtleColor:
         modifier = Modifier
             .width(if (tv) 132.dp else 108.dp)
             .scale(if (focused) 1.06f else 1f)
-            .onFocusChanged { focused = it.isFocused }
+            .onFocusChanged {
+                if (focused != it.isFocused) onTitleFocus?.invoke(g.themeTarget(), it.isFocused)
+                focused = it.isFocused
+            }
             .clickable {
                 val only = g.sources.singleOrNull()
                 if (only != null && only.kind == MediaServerBadge.SILO) {
