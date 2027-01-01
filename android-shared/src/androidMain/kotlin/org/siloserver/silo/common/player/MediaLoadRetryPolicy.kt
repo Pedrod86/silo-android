@@ -71,7 +71,8 @@ internal class SiloMediaLoadErrorHandlingPolicy(
 
     fun trackDirectPlayReads(factory: DataSource.Factory) = DataSource.Factory {
         val upstream = factory.createDataSource()
-        object : DataSource by upstream {
+        // Outermost, so a small read costs neither this count nor anything below it.
+        SmallReadDataSource(object : DataSource by upstream {
             private var request: DataSpec? = null
             private var bytes = 0L
             private var firstReadMs = C.TIME_UNSET
@@ -84,6 +85,9 @@ internal class SiloMediaLoadErrorHandlingPolicy(
                 sustained = false
                 return upstream.open(dataSpec)
             }
+
+            // `by` does not forward Java default methods; Media3 chooses extractors by these.
+            override fun getResponseHeaders(): Map<String, List<String>> = upstream.responseHeaders
 
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                 val count = upstream.read(buffer, offset, length)
@@ -103,7 +107,7 @@ internal class SiloMediaLoadErrorHandlingPolicy(
                 request = null
                 upstream.close()
             }
-        }
+        })
     }
 
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
@@ -595,7 +599,7 @@ private fun List<Throwable>.isHttpReadFailure(): Boolean = any {
         it.type == HttpDataSource.HttpDataSourceException.TYPE_READ
 }
 
-private fun Uri.isLocalMediaUri(): Boolean =
+internal fun Uri.isLocalMediaUri(): Boolean =
     scheme.equals("file", ignoreCase = true) || scheme.equals("content", ignoreCase = true)
 
 private fun ProtocolException.isUnexpectedEndOfStream(): Boolean =

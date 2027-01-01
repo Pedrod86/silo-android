@@ -1,5 +1,7 @@
 package org.siloserver.silo.tv.ui.screens.detail
 
+import org.siloserver.silo.model.catalog.Season
+import org.siloserver.silo.model.catalog.SeasonPicker
 import org.siloserver.silo.common.i18n.text
 import org.siloserver.silo.model.catalog.EpisodeRange
 import java.util.Locale
@@ -9,9 +11,12 @@ import org.siloserver.silo.model.catalog.DisplayRating
 import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.ItemDetail
+import org.siloserver.silo.model.catalog.editionName
 import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.selectedMediaRuntimeMinutes
 import org.siloserver.silo.model.catalog.titleRatings
+import org.siloserver.silo.player.isDolbyVision
+import org.siloserver.silo.player.isHdr
 import org.siloserver.silo.tv.ui.components.TvHeroFactToken
 import java.time.Instant
 import java.time.LocalDate
@@ -20,6 +25,7 @@ import java.time.ZoneId
 import android.content.res.Resources
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.i18n.LocaleInteger
+import org.siloserver.silo.common.ui.seasonLabel
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.EpisodeCodeStyle
 
@@ -72,7 +78,7 @@ internal object TvDetailMetadata {
             listOf(EpisodeLabel.code(episode, EpisodeCodeStyle.Dotted).text(resources))
         } else {
             listOfNotNull(
-                seasonLabel(resources, episode.seasonNumber),
+                resources.seasonLabel(episode.seasonNumber),
                 resources.getString(CommonR.string.detail_episode, LocaleFormat.integer(episode.episodeNumber))
                     .takeIf { episode.episodeNumber > 0 && EpisodeLabel.airDate(episodeLabels, episode.airDate) == null },
             )
@@ -80,20 +86,21 @@ internal object TvDetailMetadata {
 
     /** Episode editorial facts used by the combined Series page. These mirror
      * tvOS: the episode's air date and runtime replace the Show facts, while
-     * version choices remain directly beneath the episode carousel. The Show's
-     * [ratings] stay, like its content-rating chip, so focusing an episode
-     * never drops the ratings row. */
+     * version choices remain directly beneath the episode carousel. [ratings]
+     * are the episode's own, never the Show's. */
     fun seriesEpisodeFactsLine(
         resources: Resources,
         episode: EpisodeListItem,
         runtimeMinutes: Int = episode.runtime,
         ratings: List<DisplayRating> = emptyList(),
         zone: ZoneId = ZoneId.systemDefault(),
+        edition: String? = null,
     ): List<TvHeroFactToken> = buildList {
         abbreviatedDate(episode.airDate, zone)?.let {
             add(TvHeroFactToken.TextToken(it))
         }
         runtimeLabel(resources, runtimeMinutes)?.let { add(TvHeroFactToken.TextToken(it)) }
+        edition?.let { add(TvHeroFactToken.TextToken(it, truncates = true)) }
         EpisodeRange.countOrNull(episode)?.let { add(TvHeroFactToken.EpisodeCount(it)) }
         ratings.forEach { add(TvHeroFactToken.ExternalRating(it)) }
     }
@@ -106,6 +113,8 @@ internal object TvDetailMetadata {
         selectedEditionId: String? = null,
         includePlaybackFormats: Boolean = true,
         zone: ZoneId = ZoneId.systemDefault(),
+        /** The library's seasons once read: only they count, not missing or upcoming ones. */
+        librarySeasons: List<Season> = emptyList(),
     ): List<TvHeroFactToken> {
         val tokens = mutableListOf<TvHeroFactToken>()
         val selectedVersion = selectTvDetailDisplayVersion(detail, selectedFileId, selectedEditionId, preferredQuality)
@@ -118,7 +127,7 @@ internal object TvDetailMetadata {
         }
         when {
             detail.type.equals("series", ignoreCase = true) ->
-                detail.seasonCount?.takeIf { it > 0 }?.let {
+                SeasonPicker.seasonCount(librarySeasons, detail.seasonCount)?.let {
                     tokens += TvHeroFactToken.TextToken(
                         resources.getQuantityString(CommonR.plurals.catalog_seasons, it, it),
                     )
@@ -128,6 +137,8 @@ internal object TvDetailMetadata {
                     tokens += TvHeroFactToken.TextToken(it)
                 }
         }
+        // The shown file's edition. The Edition button names it only in its menu, and needs two.
+        detail.editionName(selectedVersion)?.let { tokens += TvHeroFactToken.TextToken(it, truncates = true) }
         detail.titleRatings().forEach { tokens += TvHeroFactToken.ExternalRating(it) }
         if (includePlaybackFormats) {
             tokens += qualityTokens(selectedVersion)
@@ -146,15 +157,8 @@ internal object TvDetailMetadata {
         }
     }
 
-    private fun seasonLabel(resources: Resources, seasonNumber: Int): String =
-        if (seasonNumber == 0) {
-            resources.getString(CommonR.string.detail_specials)
-        } else {
-            resources.getString(CommonR.string.detail_season, LocaleFormat.integer(seasonNumber))
-        }
-
     private fun episodeNumberLabel(resources: Resources, detail: ItemDetail): String? {
-        val seasonPart = detail.seasonNumber?.let { n -> seasonLabel(resources, n) }
+        val seasonPart = detail.seasonNumber?.let { n -> resources.seasonLabel(n) }
         // A date-labeled series' air date already leads the facts line; its episode number is synthetic.
         val episodePart = detail.episodeNumber?.takeIf { it > 0 && EpisodeLabel.airDate(detail.episodeLabels, detail.airDate) == null }?.let {
             resources.getString(CommonR.string.detail_episode, LocaleFormat.integer(it))
@@ -208,9 +212,9 @@ internal object TvDetailMetadata {
         val tokens = mutableListOf<TvHeroFactToken>()
         resolutionLabel(version.resolution)?.let { tokens += TvHeroFactToken.Chip(it) }
         when {
-            TvPlaybackFormatting.isDolbyVision(version) ->
+            version.isDolbyVision() ->
                 tokens += TvHeroFactToken.Chip("DOLBY VISION")
-            TvPlaybackFormatting.isHdr(version) ->
+            version.isHdr() ->
                 tokens += TvHeroFactToken.Chip("HDR")
         }
         primaryAudioLabel(version)?.let { tokens += TvHeroFactToken.Chip(it) }

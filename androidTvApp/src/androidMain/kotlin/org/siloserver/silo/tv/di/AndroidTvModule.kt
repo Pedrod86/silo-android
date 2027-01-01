@@ -2,11 +2,12 @@
 
 package org.siloserver.silo.tv.di
 
+import org.siloserver.silo.tv.ui.util.visibleOnTv
+import org.siloserver.silo.network.getOrNull
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.SettingsRepository
 import org.siloserver.silo.tv.BuildConfig
 import org.siloserver.silo.tv.data.preferences.LegacyTvPrefsMigration
-import org.siloserver.silo.tv.data.preferences.TvHomeSectionPreferences
 import org.siloserver.silo.tv.data.preferences.TvLibrarySelectionStore
 import org.siloserver.silo.common.network.AndroidDeviceMetadataProvider
 import org.siloserver.silo.common.pairing.TvDeviceName
@@ -180,14 +181,14 @@ val androidTvModule = module {
     // androidModule for why every identity reporter resolves this instead of
     // deriving its own answer.
     single { SiloClientBuildIdentity(BuildConfig.BUILD_NUMBER, BuildConfig.RELEASE_CHANNEL) }
-    // Settings → Experimental → Watch Party: on by default only in debug builds.
+    // Settings → General → Features → Watch Party: on by default across builds.
     single {
         org.siloserver.silo.common.watchparty.WatchPartyExperiment(
             prefs = androidContext().getSharedPreferences(
                 org.siloserver.silo.common.watchparty.WatchPartyExperiment.PREFS_NAME,
                 android.content.Context.MODE_PRIVATE,
             ),
-            defaultEnabled = BuildConfig.DEBUG,
+            defaultEnabled = true,
             onDisabled = { get<org.siloserver.silo.watchtogether.RoomSession>().depart() },
         )
     }
@@ -206,9 +207,16 @@ val androidTvModule = module {
         SubtitleManager(
             libassBridge = get(),
             presentation = AndroidSubtitlePresentation.Television,
+            subtitleOffsetHolder = get(),
         )
     }
     single { AudioTrackManager() }
+    single {
+        val registry = get<org.siloserver.silo.network.ServerRegistry>()
+        org.siloserver.silo.tv.ui.screens.player.TvTitleReturns(
+            owner = { registry.activeEntry.value?.let { entry -> "${entry.id}|${entry.profileId}" } },
+        )
+    }
     single {
         VideoPlaybackBackendFactory(
             playerFactory = get(),
@@ -216,7 +224,7 @@ val androidTvModule = module {
             subtitleManager = get(),
         )
     }
-    single { AudioCapabilityManager(androidContext()) }
+    single { AudioCapabilityManager(androidContext(), appPackedPassthrough = get()) }
     single { PlaybackCapabilityDetector(androidContext(), get(), get(), get()) }
     single(AUDIOBOOK_PLAYBACK_SESSION_MANAGER_QUALIFIER) {
         PlaybackSessionManager(
@@ -282,12 +290,15 @@ val androidTvModule = module {
             capabilityDetector = get(),
             bookmarksStore = get(),
             userItemStatePort = get(),
+            personalDataRepository = get(),
             outboxSyncScheduler = get(),
             finalPlaybackPositionWriter = get(),
             serverRegistry = get(),
             profileRepository = get(),
             offlineMediaResolver = get(),
             audiobookSettings = get(),
+            playerSettings = get(),
+            activePlayer = get(),
             seekIntervalStore = get(),
             audiobookSeekRouter = get(),
             savedStateHandle = get(),
@@ -308,9 +319,18 @@ val androidTvModule = module {
         org.siloserver.silo.common.settings.BrowsePrefsStore(androidContext(), get(), keyPrefix = "androidtv")
     }
 
-    // tvOS-parity Home row visibility/order, local to this TV and partitioned
-    // by active server + profile.
-    single { TvHomeSectionPreferences(androidContext(), get()) }
+    // Home Sections editor: the active profile's Home row order and
+    // visibility, read from and saved to the server.
+    single<org.siloserver.silo.repository.LegacyHomeLayoutStore> {
+        org.siloserver.silo.tv.ui.screens.settings.LegacyTvHomeLayout(androidContext())
+    }
+    viewModel {
+        val data = get<org.siloserver.silo.repository.PersonalDataRepository>()
+        org.siloserver.silo.viewmodel.HomeSectionsEditorViewModel(get(), get()) {
+            val libraries = data.knownUserLibraries().getOrNull().orEmpty()
+            org.siloserver.silo.tv.ui.screens.settings.tvHomeRowFilter(libraries)
+        }
+    }
 
     // One-shot legacy `tv_prefs` import (playback settings → server device
     // overrides; selected-library id → active profile's selection store).
@@ -357,7 +377,7 @@ val androidTvModule = module {
             onAwayIntervalStarted = watchNextSeeder::scheduleProfileExpiryCheck,
         )
     }
-    single { TvActiveProfileReset(get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { TvActiveProfileReset(get(), get(), get(), get(), get(), get(), get(), get(), advisoryAgeStore = get()) }
 
     // Deep-link bridge between MainTvActivity (producer) and TvAppNavigation
     // (consumer). The Activity writes incoming Silo app-scheme URIs here on
@@ -462,9 +482,22 @@ val androidTvModule = module {
     // Auth ViewModels
     viewModel {
         val tokens = get<org.siloserver.silo.network.TokenManager>()
-        TvServerSetupViewModel(get(), get(), hasSession = { !tokens.getAccessToken().isNullOrBlank() })
+        TvServerSetupViewModel(
+            get(),
+            get(),
+            hasSession = { !tokens.getAccessToken().isNullOrBlank() },
+            secureOrigin = org.siloserver.silo.common.network.SecureOriginResolver()::secureOrigin,
+        )
     }
     viewModel { org.siloserver.silo.tv.ui.screens.auth.TvSetupViewModel(get()) }
+    single { org.siloserver.silo.repository.SavedServerValidator(get(), get(), get()) }
+    viewModel { params ->
+        val registry = get<org.siloserver.silo.network.ServerRegistry>()
+        org.siloserver.silo.common.recovery.ServerRecoveryViewModel(
+            params.get(), registry.entries, registry.activeServerId,
+            get<org.siloserver.silo.repository.SavedServerValidator>()::check,
+        )
+    }
     viewModel { org.siloserver.silo.tv.ui.screens.auth.TvSignupViewModel(get()) }
     viewModel { params ->
         TvLoginViewModel(
@@ -570,9 +603,15 @@ val androidTvModule = module {
 
     // Content ViewModels
     // Starts hidden: the screens that show its rows report when they are on screen.
-    viewModel { HomeViewModel(get(), get(), get(), get(), getOrNull(), get(), get(), catalogLanguage = get(), startShown = false) }
+    viewModel {
+        HomeViewModel(
+            get(), get(), get(), get(), getOrNull(), get(), get(),
+            catalogLanguage = get(), startShown = false, homeLayoutChanges = get(), homeLayouts = get(),
+            hasVisibleCards = { rows -> rows.visibleOnTv().isNotEmpty() },
+        )
+    }
     viewModel { org.siloserver.silo.tv.ui.screens.home.TvUpcomingViewModel(get()) }
-    viewModel { RecommendationsViewModel(get(), catalogLanguage = get()) }
+    viewModel { RecommendationsViewModel(get(), catalogLanguage = get(), mediaActions = get()) }
     // The Requests page loads its view models when it composes.
     viewModel { params ->
         RequestsViewModel(get(), loadOnInit = params.getOrNull<Boolean>() ?: true)
@@ -584,8 +623,11 @@ val androidTvModule = module {
     viewModel {
         CalendarViewModel(
             repository = get(),
-            timezoneId = java.util.TimeZone.getDefault().id,
+            timezoneProvider = { java.util.TimeZone.getDefault().id },
             todayProvider = { java.time.LocalDate.now().toString() },
+            filterStore = org.siloserver.silo.tv.ui.screens.calendar.TvCalendarFilterStore(
+                org.siloserver.silo.common.calendar.CalendarPrefsStore(androidContext()),
+            ),
         )
     }
     viewModel { org.siloserver.silo.tv.ui.screens.browse.TvBrowseViewModel(get()) }
@@ -607,6 +649,7 @@ val androidTvModule = module {
     }
     // Box set id, then its library id.
     viewModel { params -> org.siloserver.silo.viewmodel.BoxSetViewModel(get(), params[0], params[1]) }
+    viewModel { params -> org.siloserver.silo.viewmodel.ProfileAllowancesViewModel(get(), params.get()) }
     viewModel { params ->
         TvLibraryDetailViewModel(
             sectionRepository = get(),
@@ -617,6 +660,8 @@ val androidTvModule = module {
             mediaScope = params.values.getOrNull(3) as? String,
             browsePrefs = get(),
             catalogLanguage = get(),
+            mediaActions = get(),
+            userItemState = get(),
         )
     }
     viewModel { params ->
@@ -632,7 +677,7 @@ val androidTvModule = module {
     }
     // TV never shows reading items, so a row's page drops them as the row does.
     viewModel { params ->
-        org.siloserver.silo.viewmodel.SectionBrowseViewModel(get(), params.get()) { item ->
+        org.siloserver.silo.viewmodel.SectionBrowseViewModel(get(), get(), params.get()) { item ->
             !org.siloserver.silo.tv.ui.util.isTvHiddenMediaType(item.type)
         }
     }
@@ -656,6 +701,7 @@ val androidTvModule = module {
             capabilityDetector = get(),
             seriesTrackChoiceWriter = get(),
             awaitPlaybackSettled = playbackLifecycle::awaitPendingStop,
+            ratings = get(),
         )
     }
     // Watch Party: the shared hub, lobby (keyed per room; roomId is the
@@ -686,6 +732,7 @@ val androidTvModule = module {
     viewModel {
         val catalog = get<org.siloserver.silo.repository.CatalogRepository>()
         org.siloserver.silo.viewmodel.WatchPartyPickerViewModel(
+            catalog = catalog,
             repository = get(),
             availability = get(),
             search = { query ->
@@ -695,6 +742,36 @@ val androidTvModule = module {
                     is ApiResult.NetworkError -> result
                 }
             },
+        )
+    }
+    viewModel {
+        org.siloserver.silo.viewmodel.LiveTvGuideViewModel(
+            store = get(),
+            catalog = get(),
+            viewPreference = org.siloserver.silo.common.livetv.DeviceGuideViewPreference(androidContext()),
+        )
+    }
+    viewModel {
+        org.siloserver.silo.viewmodel.LiveTvChannelViewModel(
+            store = get(),
+            // One line per tune, play start, file end and stop, for counting rollovers.
+            log = { android.util.Log.i("SiloLiveTv", it) },
+        )
+    }
+    viewModel {
+        val registry = get<org.siloserver.silo.network.ServerRegistry>()
+        val owner = { registry.activeEntry.value?.let { entry -> entry.profileId?.let { "${entry.id}|$it" } } }
+        org.siloserver.silo.tv.ui.screens.livetv.TvPlayerRows(
+            store = get(),
+            recentIds = org.siloserver.silo.common.livetv.DeviceRecentChannels(androidContext(), owner),
+            tip = org.siloserver.silo.tv.ui.screens.livetv.TvListTip(androidContext(), owner),
+        )
+    }
+    single {
+        org.siloserver.silo.common.livetv.LiveTvForegroundStarter(
+            store = get(),
+            profileSwitches = get<org.siloserver.silo.repository.ProfileRepository>().profileSwitches,
+            identityTransitions = get(),
         )
     }
     viewModel { params ->
@@ -711,6 +788,7 @@ val androidTvModule = module {
             segmentSkipController = get(),
             sessionLifecycle = get(),
             sleepTimer = get(),
+            remoteDevices = get(),
             subtitlesRepository = get(),
             userItemStatePort = get(),
             finalPlaybackPositionWriter = get(),
@@ -726,6 +804,8 @@ val androidTvModule = module {
             seriesTrackChoiceWriter = get(),
             trickplayManifests = get(),
             identityTransitions = get(),
+            serverRegistry = get(),
+            secondarySubtitleLoader = get<org.siloserver.silo.common.player.SiloPlayerFactory>().secondarySubtitleLoader,
         )
     }
 
@@ -750,6 +830,9 @@ val androidTvModule = module {
             initialTitle = params.get(),
         )
     }
+    viewModel { params ->
+        org.siloserver.silo.viewmodel.CollectionPlacementViewModel(params.get(), get(), get(), get(), get())
+    }
 
     // Settings.
     viewModel {
@@ -770,6 +853,8 @@ val androidTvModule = module {
             watchNextSeeder = get(),
             playbackConnection = get(),
             bandwidthProbe = get(),
+            advisoryAgeStore = get(),
+            liveTvStore = get(),
         )
     }
     viewModel { TvDiagnosticsViewModel(get()) }

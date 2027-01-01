@@ -8,8 +8,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.stringResource
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.i18n.LocaleFormat
 import org.siloserver.silo.common.i18n.LocaleInteger
@@ -24,9 +26,14 @@ import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.settings.EpisodeSpoilerPrefs
 import org.siloserver.silo.model.settings.EpisodeSpoilers
+import org.siloserver.silo.tv.ui.util.tvArtworkAspectRatioForMediaType
+import kotlinx.coroutines.CompletableJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -73,6 +80,16 @@ data class TvMarqueeContent(
     val backdropIsEpisodeStill: Boolean? = null,
     /** The server's air date the detail line opens with as "Aired Mar 12, 2026"; null when unknown. */
     val airDate: String? = null,
+    /**
+     * Width over height of the poster standing in for a missing backdrop:
+     * [TvSquareCoverAspect] for audiobooks, [TvPosterCoverAspect] for posters.
+     * The hero frames that cover whole instead of cropping it across the
+     * backdrop area. Null for a real backdrop, or an episode, whose poster can
+     * be a landscape still.
+     */
+    val coverAspect: Float? = null,
+    /** The card is in a Continue Watching row, so the line ends with the time left. */
+    val isContinueWatching: Boolean = false,
 ) {
     /** Backdrop art for the root hero. Like tvOS, the section artwork is shown
      *  immediately; an episode can later upgrade to its higher-resolution series
@@ -100,7 +117,7 @@ data class TvMarqueeContent(
         if (hideStills == hidesStills && hideSynopsis == synopsisHidden) return this
         // Revealing needs the source item's artwork and text back.
         if ((hidesStills && !hideStills) || (synopsisHidden && !hideSynopsis)) {
-            return from(source, rowTitle = "", spoilers = prefs).copy(id = id)
+            return from(source, rowTitle = "", spoilers = prefs, isContinueWatching = isContinueWatching).copy(id = id)
         }
         // Hiding drops only what is now hidden, so explicit series artwork
         // (such as an enrichment backdrop) stays.
@@ -119,28 +136,36 @@ data class TvMarqueeContent(
     /**
      * Fold a landed [TvMarqueeEnrichment] into this content (tvOS
      * `TVFocusMarqueeModel.backdropURL` + `detailLine`). The aired/cast line
-     * applies to every item; the backdrop upgrade applies to episodes only —
-     * non-episodes keep their own section backdrop. The crossfade [id] is
+     * applies to every item; detail can replace an episode still or a framed
+     * poster with a real backdrop. An existing section backdrop wins. The crossfade [id] is
      * preserved, so the swap reads as an in-place refresh, not a new block.
      */
     fun withEnrichment(enrichment: TvMarqueeEnrichment): TvMarqueeContent {
         // A card that carries its series backdrop already shows the art the
         // detail would bring, so the hero never swaps a second time.
-        val upgradeBackdrop = isEpisode && source.seriesHeroBackdrop() == null &&
+        val upgradeBackdrop = (coverAspect != null || (isEpisode && source.seriesHeroBackdrop() == null)) &&
             !enrichment.backdropUrl.isNullOrBlank() &&
             (!hidesStills || enrichment.backdropIsEpisodeStill == false)
         val enrichedLine = enrichment.detailLine != null || enrichment.airDate != null
-        return copy(
+        val withLine = copy(
             detailLine = if (enrichedLine) enrichment.detailLine else detailLine,
             airDate = if (enrichedLine) enrichment.airDate else airDate,
-            backdropUrl = if (upgradeBackdrop) enrichment.backdropUrl else backdropUrl,
-            backdropThumbhash = if (upgradeBackdrop) {
-                enrichment.backdropThumbhash ?: backdropThumbhash
-            } else {
-                backdropThumbhash
-            },
-            backdropIsEpisodeStill = if (upgradeBackdrop) enrichment.backdropIsEpisodeStill else backdropIsEpisodeStill,
         )
+        return when {
+            upgradeBackdrop -> withLine.copy(
+                coverAspect = null,
+                backdropUrl = enrichment.backdropUrl,
+                backdropThumbhash = enrichment.backdropThumbhash ?: backdropThumbhash,
+                backdropIsEpisodeStill = enrichment.backdropIsEpisodeStill,
+            )
+            // A framed cover uses the detail's poster, which the server sizes
+            // for the detail page and so comes back sharper than the card's.
+            // Its ThumbHash is already the same item's poster's.
+            coverAspect != null && !enrichment.posterUrl.isNullOrBlank() -> withLine.copy(
+                backdropUrl = enrichment.posterUrl,
+            )
+            else -> withLine
+        }
     }
 
     companion object {
@@ -155,20 +180,27 @@ data class TvMarqueeContent(
             rowTitle: String,
             rowIdentity: String = rowTitle,
             spoilers: EpisodeSpoilerPrefs = EpisodeSpoilerPrefs.NONE,
+            isContinueWatching: Boolean = false,
         ): TvMarqueeContent {
             val isEpisode = item.type.equals("episode", ignoreCase = true)
             val unwatchedEpisode = isEpisode && EpisodeSpoilers.isUnwatched(item)
 
             val meta = mutableListOf<TvHeroFactToken>()
-            if (isEpisode) {
+            if (item.type == "live_tv") {
+                item.networks.firstOrNull()?.let { meta += TvHeroFactToken.TextToken(it, truncates = true) }
+                item.genres.firstOrNull { it.isNotBlank() }?.let { meta += TvHeroFactToken.TextToken(it) }
+                if (item.year > 0) meta += TvHeroFactToken.NumberToken(LocaleInteger(item.year))
+            } else if (isEpisode) {
                 episodeToken(item.seasonNumber, item.episodeNumber, item.episodeLabels, item.airDate)?.let { meta += it }
                 if (item.title.isNotBlank()) meta += TvHeroFactToken.TextToken(item.title, truncates = true)
+                lengthText(item.runtime, item.durationSeconds)?.let { meta += it }
             } else {
                 if (item.year > 0) meta += TvHeroFactToken.NumberToken(LocaleInteger(item.year))
                 lengthText(item.runtime, item.durationSeconds)?.let { meta += it }
                 ExternalRatings.primary(item.ratingImdb, item.ratingTmdb)?.let { meta += TvHeroFactToken.ExternalRating(it) }
                 item.genres.firstOrNull { it.isNotBlank() }?.let { meta += TvHeroFactToken.TextToken(it) }
             }
+            if (isContinueWatching) timeLeftText(item.positionSeconds, item.durationSeconds)?.let { meta += it }
 
             val badges = item.contentRating
                 ?.takeIf { it.isNotBlank() }
@@ -218,6 +250,8 @@ data class TvMarqueeContent(
                 } else {
                     item.posterIsEpisodeStill
                 },
+                coverAspect = item.heroCoverAspect(),
+                isContinueWatching = isContinueWatching,
             )
         }
 
@@ -273,6 +307,14 @@ data class TvMarqueeContent(
             return runtimeText((duration / 60.0).roundToInt())
         }
 
+        /** "23 min left" for a started title under 95% watched, by tvOS's rule. */
+        private fun timeLeftText(positionSeconds: Double?, durationSeconds: Double?): TvHeroFactToken? {
+            if (positionSeconds == null || durationSeconds == null) return null
+            if (positionSeconds <= 0.0 || durationSeconds <= 0.0 || positionSeconds / durationSeconds >= 0.95) return null
+            val minutes = ceil((durationSeconds - positionSeconds) / 60.0).toInt()
+            return runtimeText(minutes)?.let { TvHeroFactToken.ResToken(CommonR.string.home_timeLeft, listOf(it)) }
+        }
+
         private fun runtimeText(minutes: Int?): TvHeroFactToken? {
             if (minutes == null || minutes <= 0) return null
             return if (minutes >= 60) {
@@ -324,6 +366,8 @@ data class TvMarqueeEnrichment(
     /** The detail's provenance for [backdropUrl]; null when unknown. */
     val backdropIsEpisodeStill: Boolean? = null,
     val airDate: String? = null,
+    /** The detail's poster, which a framed hero cover prefers. */
+    val posterUrl: String? = null,
 ) {
     companion object {
         fun from(detail: ItemDetail): TvMarqueeEnrichment {
@@ -337,6 +381,7 @@ data class TvMarqueeEnrichment(
                 backdropUrl = detail.backdropUrl?.takeIf { it.isNotBlank() },
                 backdropThumbhash = detail.backdropThumbhash,
                 backdropIsEpisodeStill = detail.backdropIsEpisodeStill,
+                posterUrl = detail.posterUrl?.takeIf { it.isNotBlank() },
                 // A date-labeled game's date already leads the meta row; a
                 // series card's row has no date, so it keeps "Aired …".
                 airDate = detail.airDate?.takeIf {
@@ -384,9 +429,45 @@ class TvFocusMarqueeState internal constructor() {
     var enrichment: TvMarqueeEnrichment? by mutableStateOf(null)
         private set
 
-    /** Base content with only its effective artwork upgraded for the backdrop. */
+    // A previous visit cannot guarantee the decode is still in Coil's cache.
+    private var loadedCoverUrl by mutableStateOf<String?>(null)
+
+    /** Keep the row cover visible until the preferred detail image is ready. */
     val backdropContent: TvMarqueeContent?
-        get() = content?.let { base -> enrichment?.let(base::withEnrichment) ?: base }
+        get() = content?.let { backdrop(it, enrichment, loadedCoverUrl) }
+
+    internal val pendingCover: TvPendingCover?
+        get() = content?.let { pendingCover(it, enrichment, loadedCoverUrl) }
+
+    private fun backdrop(base: TvMarqueeContent, detail: TvMarqueeEnrichment?, loadedCover: String?): TvMarqueeContent {
+        if (detail == null) return base
+        val coverPending = pendingCover(base, detail, loadedCover) != null
+        return base.withEnrichment(if (coverPending) detail.copy(backdropUrl = null, posterUrl = null) else detail)
+    }
+
+    private fun pendingCover(base: TvMarqueeContent, detail: TvMarqueeEnrichment?, loadedCover: String?): TvPendingCover? {
+        val aspect = base.coverAspect ?: return null
+        if (detail == null) return null
+        val url = detail.backdropUrl ?: detail.posterUrl ?: return null
+        if (url == loadedCover) return null
+        return TvPendingCover(url, aspect.takeIf { detail.backdropUrl == null })
+    }
+
+    /** What [content] becomes if focus stays where it is, for building it ahead. */
+    internal val upNext: TvMarqueeContent?
+        get() = candidate?.takeIf { it.id != content?.id }?.withCurrentSpoilers()
+
+    /** What [enrichment] becomes with [upNext]. */
+    internal val upNextEnrichment: TvMarqueeEnrichment?
+        get() = upNext?.let { enrichmentCache[it.contentId] }
+
+    /** What [backdropContent] becomes with [upNext]. */
+    internal val upNextBackdrop: TvMarqueeContent?
+        get() = upNext?.let { backdrop(it, enrichmentCache[it.contentId], loadedCover = null) }
+
+    internal fun markCoverLoaded(url: String) {
+        if (pendingCover?.url == url) loadedCoverUrl = url
+    }
 
     internal var candidate: TvMarqueeContent? by mutableStateOf(null)
 
@@ -398,8 +479,8 @@ class TvFocusMarqueeState internal constructor() {
 
     /** Per-contentId enrichment cache (tvOS `enrichmentCache`) so scrubbing
      *  back over a row never refetches item detail. Persists for the page. */
-    private val enrichmentCache = mutableMapOf<String, TvMarqueeEnrichment>()
-    private val enrichmentRequests = mutableSetOf<String>()
+    private val enrichmentCache = ConcurrentHashMap<String, TvMarqueeEnrichment>()
+    private val enrichmentRequests = ConcurrentHashMap<String, CompletableJob>()
 
     /** The profile's spoiler protection, kept current by [rememberTvFocusMarqueeState]. */
     internal var spoilerPrefs: EpisodeSpoilerPrefs = EpisodeSpoilerPrefs.NONE
@@ -411,7 +492,7 @@ class TvFocusMarqueeState internal constructor() {
         }
 
     private fun TvMarqueeContent.withCurrentSpoilers(): TvMarqueeContent =
-        TvMarqueeContent.from(source, rowTitle = "", spoilers = spoilerPrefs).copy(id = id)
+        TvMarqueeContent.from(source, rowTitle = "", spoilers = spoilerPrefs, isContinueWatching = isContinueWatching).copy(id = id)
 
     /** Refresh retained watch state without another focus event or a new detail fetch. */
     internal fun refreshSources(rows: List<ResolvedSection>) {
@@ -420,15 +501,20 @@ class TvFocusMarqueeState internal constructor() {
             // A collection card previews its stand-in item (tvMarqueeItems).
             val item = row.tvMarqueeItems().firstOrNull { it.contentId == contentId } ?: return this
             if (item == source) return this
-            return TvMarqueeContent.from(item, row.title, row.id, spoilerPrefs)
+            return TvMarqueeContent.from(item, row.title, row.id, spoilerPrefs, isContinueWatching)
         }
         content = content?.refreshed()
         candidate = candidate?.refreshed()
     }
 
     /** Report card focus. The displayed content swaps on the next composition turn. */
-    fun preview(item: SectionItem, rowTitle: String, rowIdentity: String = rowTitle) {
-        val next = TvMarqueeContent.from(item, rowTitle, rowIdentity, spoilerPrefs)
+    fun preview(
+        item: SectionItem,
+        rowTitle: String,
+        rowIdentity: String = rowTitle,
+        isContinueWatching: Boolean = false,
+    ) {
+        val next = TvMarqueeContent.from(item, rowTitle, rowIdentity, spoilerPrefs, isContinueWatching)
         focusedMarqueeId = next.id
         // Focus is back on the already-displayed card: cancel any pending swap
         // so a brief A→B→A scrub within the debounce window can't commit a
@@ -445,9 +531,14 @@ class TvFocusMarqueeState internal constructor() {
      * is only for page entry: once focus has produced displayed or pending
      * content, the seed is ignored so it never fights real navigation.
      */
-    fun seedInitialPreview(item: SectionItem, rowTitle: String, rowIdentity: String = rowTitle) {
+    fun seedInitialPreview(
+        item: SectionItem,
+        rowTitle: String,
+        rowIdentity: String = rowTitle,
+        isContinueWatching: Boolean = false,
+    ) {
         if (focusedMarqueeId != null) return
-        val next = TvMarqueeContent.from(item, rowTitle, rowIdentity, spoilerPrefs)
+        val next = TvMarqueeContent.from(item, rowTitle, rowIdentity, spoilerPrefs, isContinueWatching)
         if (candidate?.id == next.id || content?.id == next.id) return
         candidate = next
     }
@@ -455,6 +546,7 @@ class TvFocusMarqueeState internal constructor() {
     internal fun commit(value: TvMarqueeContent?) {
         // Apply cached enrichment in the same snapshot as the base-content swap,
         // so revisiting an item presents one complete frame without a refetch.
+        if (value?.id != content?.id) loadedCoverUrl = null
         enrichment = value?.contentId?.let(enrichmentCache::get)
         content = value?.withCurrentSpoilers()
     }
@@ -464,29 +556,68 @@ class TvFocusMarqueeState internal constructor() {
         enrichmentCache[contentId]
 
     /** Claim a detail request across both focus-driven loading and proactive
-     *  row warming. Only one coroutine may fetch an item at a time. */
-    internal fun beginEnrichmentRequest(contentId: String): Boolean {
-        if (contentId in enrichmentCache || contentId in enrichmentRequests) return false
-        enrichmentRequests += contentId
-        return true
+     *  row warming. Only one coroutine may fetch an item at a time; another
+     *  waits, and takes over if that one was cancelled or failed. False once
+     *  the detail is there. */
+    internal suspend fun beginEnrichmentRequest(contentId: String): Boolean {
+        while (!enrichmentCache.containsKey(contentId)) {
+            val underWay = enrichmentRequests.putIfAbsent(contentId, Job()) ?: return true
+            underWay.join()
+        }
+        return false
     }
 
     internal fun finishEnrichmentRequest(contentId: String) {
-        enrichmentRequests -= contentId
+        enrichmentRequests.remove(contentId)?.complete()
     }
 
     /** Cache freshly-fetched enrichment and publish it only if the matching
      *  card still owns the hero. A stale response warms its cache without
-     *  mutating the active card. */
+     *  mutating the active card. Main thread only, like [commit]. */
     internal fun applyEnrichment(contentId: String, value: TvMarqueeEnrichment) {
         enrichmentCache[contentId] = value
         if (content?.contentId == contentId) enrichment = value
     }
 }
 
+/**
+ * The shape the root hero frames this item's poster at when it has no
+ * backdrop: square for audiobooks, 2:3 for other posters. Null when it has a
+ * backdrop, and for an episode, whose poster can be a landscape still.
+ */
+internal fun SectionItem.heroCoverAspect(): Float? = when {
+    type.equals("episode", ignoreCase = true) || posterIsEpisodeStill == true -> null
+    !backdropUrl.isNullOrBlank() || posterUrl.isNullOrBlank() -> null
+    // The shape the item's card draws the same artwork at.
+    else -> tvArtworkAspectRatioForMediaType(type) ?: TvPosterCoverAspect
+}
+
+/**
+ * Whether the root hero may show the backdrop from this item's detail: only
+ * where the item brings no artwork of its own to fill the hero with. See
+ * [TvMarqueeContent.withEnrichment].
+ */
+internal fun SectionItem.heroTakesDetailBackdrop(): Boolean =
+    heroCoverAspect() != null || (type.equals("episode", ignoreCase = true) && seriesHeroBackdrop() == null)
+
+/** Detail image replacing a framed cover. A null aspect requests a landscape backdrop. */
+internal data class TvPendingCover(val url: String, val aspect: Float?)
+
+/** [TvMarqueeContent.coverAspect] for a square audiobook cover. */
+const val TvSquareCoverAspect = 1f
+
+/** [TvMarqueeContent.coverAspect] for a 2:3 poster. */
+const val TvPosterCoverAspect = 2f / 3f
+
 /** Tuned Skyline timing: 0.5 s with the tvOS `.easeInOut` curve. */
 const val TvMarqueeCrossfadeMs = 500
 const val TvMarqueeFocusRestMillis = 150L
+
+/** What waiting for a frame adds on average. */
+private const val HalfFrameMillis = 8L
+
+/** What passing a new hero on to all that shows it takes on a slow device. */
+private const val PassOnMillis = 5L
 val TvMarqueeEasing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
 /**
@@ -502,27 +633,40 @@ fun rememberTvFocusMarqueeState(
     val state = remember { TvFocusMarqueeState() }
     val spoilerPrefs = LocalEpisodeSpoilerPrefs.current
     SideEffect { state.spoilerPrefs = spoilerPrefs }
-    LaunchedEffect(state.candidate) {
-        val candidate = state.candidate ?: return@LaunchedEffect
-        // Page-entry seed stays immediate so the hero never opens blank. Only
-        // subsequent D-pad focus moves wait for the focus-rest interval.
-        if (state.content != null) delay(TvMarqueeFocusRestMillis)
-        if (state.candidate == candidate) state.commit(candidate)
+    val spareTime = rememberTvSpareTime()
+    // Both effects watch the state themselves instead of being keyed on it: a
+    // key is read while composing, so the caller, a whole page of rows, would
+    // recompose on every move.
+    LaunchedEffect(state) {
+        snapshotFlow { state.candidate }.collectLatest { candidate ->
+            if (candidate == null) return@collectLatest
+            // Page-entry seed stays immediate so the hero never opens blank. Only
+            // subsequent D-pad focus moves wait for the focus-rest interval.
+            if (state.content != null) {
+                delay(TvMarqueeFocusRestMillis - HalfFrameMillis)
+                // Right after a frame: passing the change on takes a while, and
+                // begun just before one it would make that one late.
+                spareTime.await(atLeastMillis = PassOnMillis)
+            }
+            if (state.candidate == candidate) state.commit(candidate)
+        }
     }
 
     // Populate the cache and enrich the active hero when identity still
     // matches. Near-viewport proactive prefetch usually wins this request; the
     // shared claim prevents duplicates when it is already in flight.
-    LaunchedEffect(state.content?.id, state.focusedMarqueeId, fetchDetail) {
+    LaunchedEffect(state, fetchDetail) {
         val fetch = fetchDetail ?: return@LaunchedEffect
-        if (!state.hasSettledRealFocus) return@LaunchedEffect
-        val contentId = state.content?.contentId ?: return@LaunchedEffect
-        if (!state.beginEnrichmentRequest(contentId)) return@LaunchedEffect
-        try {
-            val detail = runCatching { fetch(contentId) }.getOrNull() ?: return@LaunchedEffect
-            state.applyEnrichment(contentId, TvMarqueeEnrichment.from(detail))
-        } finally {
-            state.finishEnrichmentRequest(contentId)
+        snapshotFlow { state.content?.id to state.focusedMarqueeId }.collectLatest {
+            if (!state.hasSettledRealFocus) return@collectLatest
+            val contentId = state.content?.contentId ?: return@collectLatest
+            if (!state.beginEnrichmentRequest(contentId)) return@collectLatest
+            try {
+                val detail = runCatching { fetch(contentId) }.getOrNull() ?: return@collectLatest
+                state.applyEnrichment(contentId, TvMarqueeEnrichment.from(detail))
+            } finally {
+                state.finishEnrichmentRequest(contentId)
+            }
         }
     }
     return state

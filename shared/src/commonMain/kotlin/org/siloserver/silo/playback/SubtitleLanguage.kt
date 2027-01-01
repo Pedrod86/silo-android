@@ -9,15 +9,11 @@ package org.siloserver.silo.playback
  * artifact for the selection fallback, so matching uses the primary language.
  */
 /**
- * A resolved subtitle preference, with "" collapsed back to null.
+ * A resolved preference, with "" collapsed back to null.
  *
- * The two representations mean the same thing in the settings store — the
- * contract spells "no preference" as JSON null, the store spells it as the
- * empty string — but they mean opposite things to subtitle auto-selection: a
- * blank-but-present language is read as an explicit "off", while null means
- * "nothing chosen, decide normally". Any preference crossing from settings
- * into playback goes through here so the store's spelling cannot be mistaken
- * for a user's choice.
+ * Both mean "no preference" once resolved. They differ before that: for a
+ * language, the server's "" is the viewer's own None, while an absent value
+ * leaves the choice to the next scope. Pick the scope first, then collapse.
  */
 fun String?.orNullIfBlank(): String? = this?.takeIf { it.isNotBlank() }
 
@@ -31,6 +27,20 @@ fun canonicalSubtitleLanguage(language: String?): String? {
         ?: return null
     return ISO_639_2_TO_639_1[primary] ?: primary
 }
+
+/**
+ * Whether two codes name the same language, whatever their form: `eng` and
+ * `en`, `por` and `pt-BR`. Bokmål and Nynorsk count as Norwegian, which files
+ * and pickers use for either. A missing or undetermined language matches
+ * nothing.
+ */
+fun isSameLanguage(first: String?, second: String?): Boolean {
+    val language = spokenLanguageKey(first) ?: return false
+    return language == spokenLanguageKey(second)
+}
+
+private fun spokenLanguageKey(language: String?): String? =
+    canonicalSubtitleLanguage(language)?.let { if (it == "nb" || it == "nn") "no" else it }
 
 /**
  * ISO 639-2 (bibliographic and terminology) codes that have an ISO 639-1
@@ -76,4 +86,27 @@ private val ISO_639_2_TO_639_1: Map<String, String> = mapOf(
     "tur" to "tr", "twi" to "tw", "uig" to "ug", "ukr" to "uk", "urd" to "ur", "uzb" to "uz",
     "ven" to "ve", "vie" to "vi", "vol" to "vo", "wel" to "cy", "cym" to "cy", "wln" to "wa",
     "wol" to "wo", "xho" to "xh", "yid" to "yi", "yor" to "yo", "zha" to "za", "zul" to "zu",
+)
+
+/**
+ * Whether two tags name the same regional or written variant of a language,
+ * whatever their spelling: `pt-BR`, `pt_br` and `por-BR`. A Chinese region
+ * counts as the script it writes, since the pickers offer `zh-Hans` and
+ * `zh-Hant` while files often say `zh-CN` or `zh-TW`.
+ */
+fun isSameLanguageVariant(first: String?, second: String?): Boolean {
+    val variant = languageVariantKey(first) ?: return false
+    return variant == languageVariantKey(second)
+}
+
+private fun languageVariantKey(language: String?): String? {
+    val primary = canonicalSubtitleLanguage(language) ?: return null
+    val subtags = language.orEmpty().trim().lowercase().split('-', '_').drop(1)
+    val script = if (primary == "zh") subtags.firstNotNullOfOrNull(CHINESE_SCRIPTS::get) else null
+    return (listOf(primary) + (script?.let(::listOf) ?: subtags)).joinToString("-")
+}
+
+private val CHINESE_SCRIPTS: Map<String, String> = mapOf(
+    "hans" to "hans", "cn" to "hans", "sg" to "hans",
+    "hant" to "hant", "tw" to "hant", "hk" to "hant", "mo" to "hant",
 )

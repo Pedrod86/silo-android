@@ -25,6 +25,7 @@ import org.koin.core.parameter.parametersOf
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.i18n.getStringWithNames
 import org.siloserver.silo.common.i18n.stringResourceWithNames
+import org.siloserver.silo.common.watchparty.WatchPartyPreviews
 import org.siloserver.silo.model.feature.WatchPartyExposure
 import org.siloserver.silo.model.watchtogether.MemberRole
 import org.siloserver.silo.model.watchtogether.RoomPhase
@@ -109,7 +110,7 @@ internal fun rememberTvWatchPartyDetailOption(
     val stagingSupported = (available as? WatchPartyAvailability.Available)?.features?.stagedSelection == true
     val knownMode = current.selectionMode == RoomSelectionMode.HostPick || current.selectionMode == RoomSelectionMode.Vote
     return when {
-        host && current.phase == RoomPhase.Lobby && current.selectionMode == RoomSelectionMode.HostPick &&
+        host && current.confirmedLobby && current.selectionMode == RoomSelectionMode.HostPick &&
             stagingSupported ->
             TvWatchPartyDetailOption(
                 title = stringResource(CommonR.string.watchParty_entry_addToParty),
@@ -127,7 +128,7 @@ internal fun rememberTvWatchPartyDetailOption(
                 },
             )
         current.selfRole != MemberRole.Unknown && knownMode &&
-            (current.phase == RoomPhase.Lobby || current.phase == RoomPhase.Playing) ->
+            (current.confirmedLobby || current.phase == RoomPhase.Playing) ->
             TvWatchPartyDetailOption(
                 title = stringResource(CommonR.string.watchParty_entry_suggest),
                 subtitle = stringResource(CommonR.string.watchParty_entry_suggestSubtitle),
@@ -175,6 +176,7 @@ private fun DetailHostRunner(
 ) {
     val context = LocalContext.current
     val availability: WatchPartyAvailabilityRepository = koinInject()
+    val previews: WatchPartyPreviews = koinInject()
     val hub: WatchPartyHubViewModel = koinViewModel(key = "tv-detail-watch-party-hub")
     val state by hub.uiState.collectAsState()
     val latestNavigate by rememberUpdatedState(onNavigate)
@@ -193,7 +195,7 @@ private fun DetailHostRunner(
             null -> Unit // The hub's first probe is still running.
             is WatchPartyAvailability.Available -> {
                 started = true
-                TvWatchPartyPreviews.put(request.item)
+                previews.put(request.item)
                 hub.clearError()
                 hub.hostWithItem(request.item)
             }
@@ -229,13 +231,14 @@ private fun DetailStageRunner(
 ) {
     val context = LocalContext.current
     val repository: WatchTogetherRepository = koinInject()
+    val previews: WatchPartyPreviews = koinInject()
     val lobby: WatchPartyLobbyViewModel = koinViewModel(
         key = "tv-detail-watch-party-lobby-${request.roomId}",
         parameters = { parametersOf(request.roomId) },
     )
     val latestNavigate by rememberUpdatedState(onNavigate)
     LaunchedEffect(request) {
-        TvWatchPartyPreviews.put(request.item)
+        previews.put(request.item)
         lobby.stage(request.item)
         val staged = withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
             repository.roomSnapshot.first { room ->

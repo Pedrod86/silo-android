@@ -1,5 +1,6 @@
 package org.siloserver.silo.android.ui.screens.watchparty
 
+import org.siloserver.silo.common.watchparty.watchPartyTime
 import org.siloserver.silo.watchtogether.WatchPartyReconnectingBanner
 import org.siloserver.silo.common.i18n.text
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -133,6 +134,8 @@ internal interface WatchPartyRoomActions {
     fun chooseTitle() {}
     fun suggest() {}
     fun start() {}
+    fun resume() {}
+    fun setAutoAdvance(enabled: Boolean)
     fun setLobbyReady(ready: Boolean) {}
     fun returnToPlayback()
     fun setMode(mode: RoomSelectionMode) {}
@@ -174,14 +177,24 @@ internal fun rememberWatchPartyStagedTitle(room: RoomSnapshot?, suggestions: Lis
     // state decides whether spoiler protection still hides it.
     LaunchedEffect(stagedId, libraryId, room?.phase) {
         val id = stagedId ?: return@LaunchedEffect
-        when (val result = catalog.getItemDetail(id, libraryId)) {
-            is ApiResult.Success -> detail = result.data
-            is ApiResult.Error -> unavailable = result.code == 403 || result.code == 404
+        when (val result = catalog.getItemDetail(id, libraryId, fresh = true)) {
+            is ApiResult.Success -> {
+                detail = result.data
+                unavailable = false
+            }
+            is ApiResult.Error -> if (result.code == 403 || result.code == 404) {
+                detail = null
+                unavailable = true
+            }
             is ApiResult.NetworkError -> Unit
         }
+        // The cached copy stands in for a failed read, but must not undo a refusal.
+        if (detail == null && !unavailable) detail = catalog.getCachedItemDetail(id, libraryId)
     }
     stagedId ?: return null
-    val preview = handoff.preview(stagedId) ?: suggestions.firstOrNull { it.contentId == stagedId }?.toPartyItem()
+    // A refused title shows nothing of what this device or the room knew about it.
+    val preview = if (unavailable) null
+    else handoff.preview(stagedId) ?: suggestions.firstOrNull { it.contentId == stagedId }?.toPartyItem()
     val loaded = detail
     if (loaded == null) {
         return WatchPartyStagedTitle(
@@ -254,8 +267,10 @@ internal fun WatchPartyRoomContent(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     extraBanner: (@Composable () -> Unit)? = null,
+    /** The player under this panel reached the end of the title. */
+    playbackEnded: Boolean = false,
 ) {
-    val lobby = room.phase == RoomPhase.Lobby
+    val lobby = room.confirmedLobby
     val voteLobby = lobby && room.selectionMode == RoomSelectionMode.Vote
     val unavailable = staged?.unavailable == true
     val winner = roomVoteWinner(suggestions)
@@ -275,7 +290,7 @@ internal fun WatchPartyRoomContent(
         leader?.let { WatchPartySpoilers.of(it).hidesPoster(spoilerPrefs) } ?: false
     }
 
-    val primary = watchPartyPrimaryAction(room, features, suggestions, unavailable)
+    val primary = watchPartyPrimaryAction(room, features, suggestions, unavailable, playbackEnded)
     val secondary = watchPartySecondaryAction(room, primary)
     val hint = watchPartyLobbyHint(room, suggestions)?.text()
     val lobbyBanner = watchPartyLobbyBanner(room, unavailable, reconnecting = showReconnect)
@@ -315,6 +330,13 @@ internal fun WatchPartyRoomContent(
                 text = stringResource(CommonR.string.watchParty_button_changeTitle),
                 kind = WatchPartyButtonKind.Secondary,
                 enabled = eligibility.canStage,
+                onClick = actions::chooseTitle,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            WatchPartySecondaryAction.ChooseSomethingElse -> WatchPartyButton(
+                text = stringResource(CommonR.string.watchParty_button_chooseSomethingElse),
+                kind = WatchPartyButtonKind.Secondary,
+                enabled = connected && eligibility.canReplace,
                 onClick = actions::chooseTitle,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -546,12 +568,27 @@ private fun PrimaryButton(
         is WatchPartyPrimaryAction.Start -> {
             // A voting room starts its leader; a host-pick room its staged title.
             val vote = room.selectionMode == RoomSelectionMode.Vote
+            val resume = room.resumePositionSeconds?.takeIf { !vote && it > 0 }
             WatchPartyButton(
-                text = primary.title?.let { stringResourceWithNames(CommonR.string.watchParty_button_startWinner, it) }
+                text = resume?.let { stringResource(CommonR.string.watchParty_next_resume, watchPartyTime(it)) }
+                    ?: primary.title?.let { stringResourceWithNames(CommonR.string.watchParty_button_startWinner, it) }
                     ?: stringResource(CommonR.string.watchParty_button_startForEveryone),
                 icon = Icons.Filled.PlayArrow,
                 enabled = connected && if (vote) eligibility.canPromote && winner != null else eligibility.canStart,
-                onClick = { if (vote) winner?.let(actions::promote) else actions.start() },
+                onClick = {
+                    when {
+                        vote -> winner?.let(actions::promote)
+                        resume != null -> actions.resume()
+                        else -> actions.start()
+                    }
+                },
+                modifier = full,
+            )
+            if (resume != null) WatchPartyButton(
+                text = stringResource(CommonR.string.watchParty_next_restart),
+                kind = WatchPartyButtonKind.Secondary,
+                enabled = connected && eligibility.canStart,
+                onClick = actions::start,
                 modifier = full,
             )
         }
@@ -594,6 +631,13 @@ private fun PrimaryButton(
             onClick = actions::returnToPlayback,
             modifier = full,
         )
+        WatchPartyPrimaryAction.ReturnToLobby -> WatchPartyButton(
+            text = stringResource(CommonR.string.watchParty_button_returnToLobby),
+            icon = Icons.AutoMirrored.Filled.Undo,
+            enabled = eligibility.canStop,
+            onClick = actions::returnEveryoneToLobby,
+            modifier = full,
+        )
         WatchPartyPrimaryAction.None -> Unit
     }
 }
@@ -628,15 +672,16 @@ private fun WatchPartyOptionsMenu(
             val whoChooses = stringResource(CommonR.string.watchParty_options_whoChooses)
             val everyoneVotes = stringResource(CommonR.string.watchParty_options_everyoneVotes)
             val hostLabel = stringResource(CommonR.string.watchParty_options_host)
-            val playPause = stringResource(CommonR.string.watchParty_options_playPause)
+            val upgrades = features?.partyUpgrades == true
+            val playPause = stringResource(if (upgrades) CommonR.string.watchParty_next_controls else CommonR.string.watchParty_options_playPause)
             val hostOnly = stringResource(CommonR.string.watchParty_options_hostOnly)
-            val hostAndGuests = stringResource(CommonR.string.watchParty_options_hostAndGuests)
+            val hostAndGuests = stringResource(if (upgrades) CommonR.string.watchParty_next_everyone else CommonR.string.watchParty_options_hostAndGuests)
             val vote = room.selectionMode == RoomSelectionMode.Vote
             val guestsControl = room.guestControlPolicy == GuestControlPolicy.GuestPlayPause
             when (page) {
                 OptionsPage.Main -> {
                     if (host) {
-                        if (room.phase == RoomPhase.Lobby && features?.selectionModeSwitch == true) {
+                        if (room.confirmedLobby && features?.selectionModeSwitch == true) {
                             OptionRow(
                                 whoChooses,
                                 icon = Icons.Outlined.PanTool,
@@ -647,9 +692,23 @@ private fun WatchPartyOptionsMenu(
                         OptionRow(
                             playPause,
                             icon = Icons.Outlined.SmartDisplay,
-                            value = if (guestsControl) hostAndGuests else hostOnly,
+                            value = when {
+                                !guestsControl -> hostOnly
+                                upgrades && !room.guestsCanSeek -> stringResource(CommonR.string.watchParty_next_legacy)
+                                else -> hostAndGuests
+                            },
                             enabled = eligibility.canSetPolicy,
                         ) { page = OptionsPage.Policy }
+                        if (upgrades && !vote) {
+                            OptionRow(
+                                stringResource(CommonR.string.watchParty_next_auto),
+                                checked = room.autoAdvance,
+                                enabled = eligibility.canSetPolicy,
+                            ) {
+                                close()
+                                actions.setAutoAdvance(!room.autoAdvance)
+                            }
+                        }
                         if (room.phase == RoomPhase.Playing && features?.stopPlayback == true) {
                             OptionRow(
                                 stringResource(CommonR.string.watchParty_options_returnToLobby),
@@ -695,9 +754,14 @@ private fun WatchPartyOptionsMenu(
                         close()
                         if (guestsControl) actions.setPolicy(GuestControlPolicy.HostOnly)
                     }
-                    OptionRow(hostAndGuests, checked = guestsControl, enabled = eligibility.canSetPolicy) {
+                    val allControls = guestsControl && (!upgrades || room.guestsCanSeek)
+                    OptionRow(
+                        if (upgrades) stringResource(CommonR.string.watchParty_next_sharedControls) else hostAndGuests,
+                        checked = allControls,
+                        enabled = eligibility.canSetPolicy,
+                    ) {
                         close()
-                        if (!guestsControl) actions.setPolicy(GuestControlPolicy.GuestPlayPause)
+                        if (!allControls) actions.setPolicy(GuestControlPolicy.GuestPlayPause)
                     }
                 }
             }

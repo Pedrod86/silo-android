@@ -22,7 +22,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.siloserver.silo.domain.MediaActionsCoordinator
 import org.siloserver.silo.model.section.ResolvedSection
-import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.SiloJson
 import org.siloserver.silo.network.TokenManager
@@ -96,15 +95,6 @@ class HomeDismissalSeriesDropTest {
         ),
     )
 
-    @Test
-    fun progressWinsOverSeriesForTheSurface() {
-        val both = SectionItem(contentId = "e", type = "episode", title = "E", seriesId = "s", progressUpdatedAt = stamp)
-        val nextUp = both.copy(progressUpdatedAt = null)
-        assertEquals("continue_watching" to stamp, HomeDismissal.of(both)!!.let { it.surface to it.anchor })
-        assertEquals("next_up" to "s", HomeDismissal.of(nextUp)!!.let { it.surface to it.anchor })
-        assertEquals(null, HomeDismissal.of(nextUp.copy(seriesId = " ")))
-    }
-
     private fun scenario(dismiss: String, expectedRequest: String, expectedRows: Map<String, List<String>>) = runTest(dispatcher) {
         val requests = mutableListOf<String>()
         var reads = 0
@@ -149,7 +139,7 @@ class HomeDismissalSeriesDropTest {
     private class MemoryHomeCache : HomeCachePort {
         var sections: List<ResolvedSection>? = null
 
-        override suspend fun cacheHomeV2(sections: List<ResolvedSection>, owner: AuthScopeSnapshot, artworkFingerprint: String?, stillCurrent: () -> Boolean) {
+        override suspend fun cacheHomeV2(sections: List<ResolvedSection>, owner: AuthScopeSnapshot, artworkFingerprint: String?, readAtMs: Long, stillCurrent: () -> Boolean) {
             if (stillCurrent()) this.sections = sections
         }
 

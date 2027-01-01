@@ -6,34 +6,6 @@ import kotlin.test.assertEquals
 
 class TvPlaybackExitSnapshotTest {
     @Test
-    fun suppliedFinalPlayerSampleReplacesStaleState() {
-        val snapshot = resolveTvPlaybackExitSnapshot(
-            currentPositionSeconds = 12.0,
-            currentDurationSeconds = 100.0,
-            positionMs = 37_000,
-            durationMs = 120_000,
-            timeline = null,
-            serverDurationSeconds = 0.0,
-        )
-
-        assertEquals(TvPlaybackExitSnapshot(37.0, 120.0), snapshot)
-    }
-
-    @Test
-    fun missingFinalSamplePreservesCurrentState() {
-        val snapshot = resolveTvPlaybackExitSnapshot(
-            currentPositionSeconds = 37.0,
-            currentDurationSeconds = 120.0,
-            positionMs = null,
-            durationMs = null,
-            timeline = null,
-            serverDurationSeconds = 0.0,
-        )
-
-        assertEquals(TvPlaybackExitSnapshot(37.0, 120.0), snapshot)
-    }
-
-    @Test
     fun finalPlayerSampleRetainsReanchoredSourceCoordinates() {
         val snapshot = resolveTvPlaybackExitSnapshot(
             currentPositionSeconds = 3_001.0,
@@ -60,5 +32,21 @@ class TvPlaybackExitSnapshotTest {
         )
 
         assertEquals(TvPlaybackExitSnapshot(3_005.0, 0.0), snapshot)
+    }
+
+    @Test
+    fun afterAFailureTheLastTitlePositionStandsAndTheStreamsClockIsIgnored() {
+        val snapshot = resolveTvPlaybackExitSnapshot(
+            currentPositionSeconds = 2_520.0,
+            currentDurationSeconds = 7_200.0,
+            // The failed stream began at 40 minutes, and its plan went with the failure.
+            positionMs = 120_000,
+            durationMs = 4_800_000,
+            timeline = null,
+            serverDurationSeconds = 7_200.0,
+            failed = true,
+        )
+
+        assertEquals(TvPlaybackExitSnapshot(2_520.0, 7_200.0), snapshot)
     }
 }

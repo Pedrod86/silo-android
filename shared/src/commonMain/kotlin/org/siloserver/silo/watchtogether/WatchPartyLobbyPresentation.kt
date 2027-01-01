@@ -94,6 +94,9 @@ sealed interface WatchPartyPrimaryAction {
     /** The room is playing; this device can go back to the player. */
     data object ReturnToPlayback : WatchPartyPrimaryAction
 
+    /** Host whose player reached the end of the title: bring everyone back to pick again. */
+    data object ReturnToLobby : WatchPartyPrimaryAction
+
     data object None : WatchPartyPrimaryAction
 }
 
@@ -106,7 +109,7 @@ private val RoomSnapshot.managedBySelf: Boolean
  * its leader; a host-pick room starts its staged title.
  */
 fun watchPartyCanStart(room: RoomSnapshot?, features: WatchPartyFeatures?, suggestions: List<Suggestion>): Boolean {
-    if (room == null || !room.managedBySelf || room.phase != RoomPhase.Lobby) return false
+    if (room == null || !room.managedBySelf || !room.confirmedLobby) return false
     return when (room.selectionMode) {
         // Starting a voting room promotes its leader, which needs the promote route.
         RoomSelectionMode.Vote -> features?.voteHostOverride == true && roomVoteWinner(suggestions) != null
@@ -115,19 +118,23 @@ fun watchPartyCanStart(room: RoomSnapshot?, features: WatchPartyFeatures?, sugge
     }
 }
 
+/** [playbackEnded] is this device's player sitting at the end of the title. */
 fun watchPartyPrimaryAction(
     room: RoomSnapshot,
     features: WatchPartyFeatures?,
     suggestions: List<Suggestion>,
     selectionUnavailable: Boolean = false,
+    playbackEnded: Boolean = false,
 ): WatchPartyPrimaryAction {
     val manages = room.managedBySelf
-    when (room.phase) {
-        RoomPhase.Playing ->
-            return if (selectionUnavailable && !manages) WatchPartyPrimaryAction.None else WatchPartyPrimaryAction.ReturnToPlayback
-        RoomPhase.Lobby -> Unit
-        else -> return WatchPartyPrimaryAction.None
+    if (room.phase == RoomPhase.Playing) {
+        // A finished player has nothing to return to.
+        if (playbackEnded) {
+            return if (manages && features?.stopPlayback == true) WatchPartyPrimaryAction.ReturnToLobby else WatchPartyPrimaryAction.None
+        }
+        return if (selectionUnavailable && !manages) WatchPartyPrimaryAction.None else WatchPartyPrimaryAction.ReturnToPlayback
     }
+    if (!room.confirmedLobby) return WatchPartyPrimaryAction.None
     // A guest who cannot see the title has nothing to ready up for.
     if (selectionUnavailable && !manages) return WatchPartyPrimaryAction.None
     val canStart = watchPartyCanStart(room, features, suggestions)
@@ -145,12 +152,22 @@ fun watchPartyPrimaryAction(
     return WatchPartyPrimaryAction.None
 }
 
-/** The secondary lobby action beside the primary one, if any. */
-enum class WatchPartySecondaryAction { ChangeTitle, Suggest }
+/** The secondary action beside the primary one, if any. */
+enum class WatchPartySecondaryAction {
+    ChangeTitle,
+
+    /** The host replaces what the party is playing. */
+    ChooseSomethingElse,
+    Suggest,
+}
 
 fun watchPartySecondaryAction(room: RoomSnapshot, primary: WatchPartyPrimaryAction): WatchPartySecondaryAction? {
-    if (room.phase != RoomPhase.Lobby) return null
     val manages = room.managedBySelf
+    if (room.phase == RoomPhase.Playing) {
+        // A voting room refuses a direct pick.
+        return WatchPartySecondaryAction.ChooseSomethingElse.takeIf { manages && room.selectionMode == RoomSelectionMode.HostPick }
+    }
+    if (!room.confirmedLobby) return null
     return when {
         manages && room.selectionMode == RoomSelectionMode.HostPick && !room.selectedContentId.isNullOrBlank() &&
             primary is WatchPartyPrimaryAction.Start -> WatchPartySecondaryAction.ChangeTitle
@@ -172,7 +189,7 @@ private fun text(key: SharedString, vararg args: Any): UiText = UiText.Key(key, 
 
 /** The quiet line under the lobby's buttons, or null. */
 fun watchPartyLobbyHint(room: RoomSnapshot, suggestions: List<Suggestion>): UiText? {
-    if (room.phase != RoomPhase.Lobby) return null
+    if (!room.confirmedLobby) return null
     val host = hostName(room)
     if (room.managedBySelf) {
         if (room.selectionMode == RoomSelectionMode.Vote && roomVoteWinner(suggestions) == null) {

@@ -1,5 +1,7 @@
 package org.siloserver.silo.android.ui.screens.browse
 
+import org.siloserver.silo.android.ui.components.SiloMenuItem
+import org.siloserver.silo.android.ui.metadata.LocalManagement
 import org.siloserver.silo.android.ui.components.PosterArtworkAspectRatio
 import org.siloserver.silo.common.i18n.LocaleFormat
 import org.siloserver.silo.common.i18n.currentFormatLocale
@@ -23,12 +25,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +52,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.siloserver.silo.android.ui.components.PosterGridSkeleton
 import org.siloserver.silo.android.ui.components.SiloDropdownMenu
-import org.siloserver.silo.android.ui.components.SiloDropdownMenuItem
 import org.siloserver.silo.android.ui.components.rememberShimmerProgress
 import org.siloserver.silo.android.ui.theme.SiloSurfaceElevated
 import org.siloserver.silo.android.ui.util.formatCardDate
@@ -79,7 +79,7 @@ fun BrowseScreen(
     onBackClick: () -> Unit,
     viewModel: BrowseViewModel,
     modifier: Modifier = Modifier,
-) {
+) = CompositionLocalProvider(LocalManagement provides null) {
     val state by viewModel.uiState.collectAsState()
     val letterJump by viewModel.letterJump.collectAsState()
     val shownRatingSources = org.siloserver.silo.android.ui.components.rememberShownRatingSources()
@@ -127,13 +127,9 @@ fun BrowseScreen(
                             val active = state.filterState.sort == field.wireValue
                             val arrow = if (state.filterState.order == "desc") "↓" else "↑"
                             val shown = if (active) "$label  $arrow" else label
-                            SiloDropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = shown,
-                                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                },
+                            SiloMenuItem(
+                                label = shown,
+                                checked = active,
                                 onClick = {
                                     viewModel.selectSort(field.wireValue, field.defaultOrder)
                                     sortMenuOpen = false
@@ -280,26 +276,39 @@ fun BrowseScreen(
                 else -> {
                     // iOS phone Browse shows the grid directly with no count header.
                     val dateLocale = currentFormatLocale()
-                    CatalogGrid(
-                        items = state.items,
-                        isLoadingMore = state.isLoadingMore,
-                        hasMore = state.hasMore,
-                        onItemClick = onItemClick,
-                        onLoadMore = { viewModel.loadMore() },
-                        // Date sorts surface the sorted-by date under each card.
-                        cardSubtitle = when (state.filterState.sort) {
-                            "added_at" -> { item -> formatCardDate(item.addedAt, dateLocale) }
-                            "release_date" -> { item -> formatCardDate(item.releaseDate, dateLocale) }
-                            "last_air_date" -> { item -> formatCardDate(item.lastAirDate, dateLocale) }
-                            else -> null
-                        },
-                        letterJump = letterJump,
-                        listKey = state.filterState,
-                        onPrepareLetterJump = viewModel::prepareLetterJump,
-                        letterJumpPosition = viewModel::letterJumpPosition,
-                        viewDensity = state.catalogDensity,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    // The letter index can arrive after a page failed; its grid reads by position.
+                    val showRetry = state.loadMoreError != null && letterJump == null
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        CatalogGrid(
+                            items = state.items,
+                            // A reload counts too, so the grid asks for page two again even if page one came back the same.
+                            isLoadingMore = state.isLoadingMore || state.isLoading,
+                            // A failed page waits for Retry instead of re-firing as the grid settles.
+                            hasMore = state.hasMore && state.loadMoreError == null,
+                            onItemClick = onItemClick,
+                            onLoadMore = { viewModel.loadMore() },
+                            // Date sorts surface the sorted-by date under each card.
+                            cardSubtitle = when (state.filterState.sort) {
+                                "added_at" -> { item -> formatCardDate(item.addedAt, dateLocale) }
+                                "release_date" -> { item -> formatCardDate(item.releaseDate, dateLocale) }
+                                "last_air_date" -> { item -> formatCardDate(item.lastAirDate, dateLocale) }
+                                else -> null
+                            },
+                            letterJump = letterJump,
+                            listKey = state.filterState,
+                            onPrepareLetterJump = viewModel::prepareLetterJump,
+                            letterJumpPosition = viewModel::letterJumpPosition,
+                            viewDensity = state.catalogDensity,
+                            bottomContentInset = if (showRetry) LoadMoreRetryBarInset else 0.dp,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        if (showRetry) {
+                            LoadMoreRetryBar(
+                                onRetry = viewModel::loadMore,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

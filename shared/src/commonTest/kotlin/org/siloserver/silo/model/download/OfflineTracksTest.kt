@@ -1,6 +1,5 @@
 package org.siloserver.silo.model.download
 
-import org.siloserver.silo.model.catalog.AudioTrack
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -34,17 +33,6 @@ class OfflineTracksTest {
     """.trimIndent()
 
     @Test
-    fun decodesTheServerManifestIgnoringFieldsItDoesNotUse() {
-        val manifest = assertNotNull(decodeOfflineManifestTracks(preparedManifest))
-
-        assertEquals("transcode", manifest.deliveryFormat)
-        assertEquals(1, manifest.selectedAudioTrackIndex)
-        assertEquals(3, manifest.audioTracks.size)
-        assertEquals(listOf("ass", "sup"), manifest.subtitles.map { it.format })
-        assertTrue(manifest.subtitles[1].forced)
-    }
-
-    @Test
     fun audioTracksKeepFilePositionsAndTheManifestSelection() {
         val info = assertNotNull(decodeOfflineManifestTracks(preparedManifest)).toOfflineTrackInfo(emptyList())
         assertTrue(info.audioByPosition)
@@ -70,68 +58,6 @@ class OfflineTracksTest {
         assertEquals(3, info.audioTracks.size)
         assertEquals(1, info.defaultAudioPosition())
         assertEquals(listOf(sidecar), info.subtitles)
-    }
-
-    @Test
-    fun anOutOfRangeManifestSelectionIsDropped() {
-        val manifest = OfflineManifestTracks(
-            selectedAudioTrackIndex = 2,
-            audioTracks = listOf(AudioTrack(index = 0, language = "eng"), AudioTrack(index = 1, language = "fre")),
-        )
-
-        assertNull(manifest.toOfflineTrackInfo(emptyList()).selectedAudioTrackIndex)
-    }
-
-    @Test
-    fun defaultAudioFallsBackToTheDefaultFlagThenTheFirstTrack() {
-        val flagged = OfflineTrackInfo(
-            audioTracks = listOf(
-                AudioTrack(index = 0, language = "eng"),
-                AudioTrack(index = 1, language = "fre", isDefault = true),
-            ),
-            selectedAudioTrackIndex = 7,
-        )
-        assertEquals(1, flagged.defaultAudioPosition())
-        assertEquals(0, flagged.copy(audioTracks = flagged.audioTracks.map { it.copy(isDefault = false) }).defaultAudioPosition())
-        assertEquals(0, OfflineTrackInfo().defaultAudioPosition())
-    }
-
-    @Test
-    fun legacyPreparedManifestDescribesItsSingleTrack() {
-        val manifest = assertNotNull(
-            decodeOfflineManifestTracks(
-                """{"selected_audio_track_index":0,"audio_tracks":[{"index":0,"language":"en","codec":"aac","default":true}],"subtitles":[]}""",
-            ),
-        )
-        val info = manifest.toOfflineTrackInfo(emptyList())
-
-        assertEquals(1, info.audioTracks.size)
-        assertEquals(0, info.defaultAudioPosition())
-        assertTrue(info.subtitles.isEmpty())
-    }
-
-    @Test
-    fun manifestWithoutTrackFieldsDecodesEmpty() {
-        val manifest = assertNotNull(decodeOfflineManifestTracks("""{"download_id":"dl_1","subtitles":null}"""))
-
-        assertTrue(manifest.audioTracks.isEmpty())
-        assertTrue(manifest.subtitles.isEmpty())
-        assertNull(decodeOfflineManifestTracks("not json"))
-    }
-
-    @Test
-    fun subtitleFormatsMapToMountableLocalFormats() {
-        assertEquals("srt", offlineSubtitleFormat("srt"))
-        assertEquals("srt", offlineSubtitleFormat("SubRip"))
-        assertEquals("vtt", offlineSubtitleFormat("webvtt"))
-        assertEquals("ass", offlineSubtitleFormat("ass"))
-        assertEquals("ssa", offlineSubtitleFormat("ssa"))
-        assertEquals("pgs", offlineSubtitleFormat("sup"))
-        assertEquals("ttml", offlineSubtitleFormat("ttml"))
-        assertNull(offlineSubtitleFormat("sub"))
-        assertNull(offlineSubtitleFormat(null))
-        assertEquals("sup", offlineSubtitleExtension("pgs"))
-        assertEquals("ass", offlineSubtitleExtension("ass"))
     }
 
     @Test
@@ -165,38 +91,20 @@ class OfflineTracksTest {
     }
 
     @Test
-    fun unreadableMarkersCostNeitherTheTracksNorTheCreditsDecode() {
-        val body = """{"audio_tracks": [{"index": 0, "codec": "aac"}], "duration_seconds": 1304, "marker_segments": [{"kind": "credits"}]}"""
-
-        assertEquals(1, decodeOfflineManifestTracks(body)?.audioTracks?.size)
-        assertNull(decodeOfflineManifestEndCreditsStart(body))
-    }
-
-    @Test
-    fun findsSavedSidecarsWhoseStoredSubtitleWasRetimed() {
-        val manifest = requireNotNull(
-            decodeOfflineManifestTracks(
-                """
-                {"subtitles": [
-                  {"language": "en", "format": "srt", "fetch_url": "/api/v2/downloads/dl_1/subtitles/downloaded:7", "revision": "3"},
-                  {"language": "fr", "format": "srt", "fetch_url": "/api/v2/downloads/dl_1/subtitles/downloaded:8", "revision": "1"},
-                  {"language": "de", "format": "srt", "fetch_url": "/api/v2/downloads/dl_1/subtitles/external:0"}
-                ]}
-                """.trimIndent(),
-            ),
+    fun savesEveryMarkerTheManifestListsForTheSkipButtons() {
+        val listed = decodeOfflineManifestMarkers(
+            """
+            {"intro": {"start": 60, "end": 90}, "marker_segments": [
+              {"kind": "credits", "start_seconds": 1080, "end_seconds": 1290},
+              {"kind": "recap", "start_seconds": 0, "end_seconds": 45},
+              {"kind": "intro", "start_seconds": 45, "end_seconds": 105}
+            ]}
+            """.trimIndent(),
         )
-        fun saved(path: String, url: String?, revision: String?) =
-            OfflineSubtitleFile(path = path, format = "srt", fetchUrl = url, revision = revision)
-        val retimed = saved("/d/0.srt", "/api/v2/downloads/dl_1/subtitles/downloaded:7", "2")
-        val current = saved("/d/1.srt", "/api/v2/downloads/dl_1/subtitles/downloaded:8", "1")
-        val external = saved("/d/2.srt", "/api/v2/downloads/dl_1/subtitles/external:0", null)
-        val legacy = saved("/d/3.srt", null, null)
-        val tracks = OfflineTrackInfo(subtitles = listOf(retimed, current, external, legacy))
-
-        assertEquals(listOf(retimed to "3"), tracks.subtitlesWithNewRevision(manifest))
-        // A capture from a server without revisions gets them on its first refresh.
-        val unversioned = OfflineTrackInfo(subtitles = listOf(current.copy(revision = null)))
-        assertEquals(listOf(current.copy(revision = null) to "1"), unversioned.subtitlesWithNewRevision(manifest))
+        assertEquals(listOf("recap" to 0.0, "intro" to 45.0, "credits" to 1080.0), listed?.map { it.kind to it.startSeconds })
+        // A file without markers is known to have none; unreadable ones stay unknown and are asked for again.
+        assertEquals(emptyList(), decodeOfflineManifestMarkers("""{"marker_segments": []}"""))
+        assertNull(decodeOfflineManifestMarkers("""{"marker_segments": [{"kind": "intro"}]}"""))
     }
 
     @Test

@@ -1,7 +1,6 @@
 package org.siloserver.silo.tv.auth
 
 import androidx.annotation.StringRes
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
@@ -11,9 +10,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.common.R as CommonR
+import org.siloserver.silo.common.direct.SiloDirect
 import org.siloserver.silo.network.ServerRegistry
 import org.siloserver.silo.network.TokenManager
 import org.siloserver.silo.repository.AuthRepository
+import org.siloserver.silo.repository.SignOutTarget
 import org.siloserver.silo.tv.profiles.noAccountOpenButAnotherSignedIn
 import org.siloserver.silo.tv.ui.screens.servers.TV_REMOVE_SERVER_FAILED
 import org.siloserver.silo.tv.ui.screens.servers.TvServerResolver
@@ -59,17 +60,27 @@ class TvSignOut(
     private val endBorrowedIdentity: suspend (generationId: String) -> Boolean,
     /** Drops what this device cached for the signed-out profile. */
     private val clearProfileCaches: () -> Unit,
+    /**
+     * Runs the credential discard after withdrawing the account's Silo Direct
+     * enrollment and closing its client
+     * ([SiloDirect.signingOut]).
+     */
+    private val directSignOut: suspend (String, String?, SignOutTarget, suspend () -> Boolean) -> Boolean =
+        SiloDirect::signingOut,
     private val playbackStopTimeoutMs: Long = PLAYBACK_STOP_TIMEOUT_MS,
     private val endBorrowedIdentityTimeoutMs: Long = END_BORROWED_IDENTITY_TIMEOUT_MS,
 ) {
-    private val running = AtomicBoolean(false)
+    private val _running = MutableStateFlow(false)
+
+    /** True while a sign-out runs; [result] then says where to go. */
+    val running: StateFlow<Boolean> = _running.asStateFlow()
 
     private val _result = MutableStateFlow<TvSignOutResult?>(null)
     val result: StateFlow<TvSignOutResult?> = _result.asStateFlow()
 
     /** Starts a sign-out; false when one is already running. */
     fun start(removeServer: Boolean): Boolean {
-        if (!running.compareAndSet(false, true)) return false
+        if (!_running.compareAndSet(expect = false, update = true)) return false
         scope.launch {
             try {
                 _result.value = try {
@@ -82,7 +93,7 @@ class TvSignOut(
                     TvSignOutResult.Refused(LOCAL_SIGN_OUT_FAILED)
                 }
             } finally {
-                running.set(false)
+                _running.value = false
             }
         }
         return true
@@ -96,9 +107,11 @@ class TvSignOut(
     private suspend fun signOut(removeServer: Boolean): TvSignOutResult {
         // Captured before anything it waits on: this is the account that leaves.
         val serverId = serverRegistry.activeServerId.value ?: return TvSignOutResult.Refused(SESSION_CHANGED)
+        val accountId = serverRegistry.activeAccountId.value
         val loginId = tokenManager.loginSessionId(serverId)
         suspend fun stillTheSameLogin() =
-            serverRegistry.activeServerId.value == serverId && tokenManager.loginSessionId(serverId) == loginId
+            tokenManager.loginSessionId(serverId) == loginId &&
+                serverRegistry.activeServerId.value == serverId && serverRegistry.activeAccountId.value == accountId
 
         // A phone's borrowed identity is the current scope while it lasts, so
         // it would be the one signed out. It is not this TV's to clear: end it
@@ -121,11 +134,12 @@ class TvSignOut(
 
         flushPendingSettings()
         val target = authRepository.captureSignOutTarget()
-        if (!target.isSavedLogin(serverId, loginId) || !stillTheSameLogin()) {
+        if (!target.isSavedLogin(serverId, accountId, loginId) || !stillTheSameLogin()) {
             return TvSignOutResult.Refused(SESSION_CHANGED)
         }
         val signedOut = try {
-            authRepository.logout(target)
+            // Silo Direct's order: withdraw, close, then discard the credentials.
+            directSignOut(serverId, accountId, target) { authRepository.logout(target) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

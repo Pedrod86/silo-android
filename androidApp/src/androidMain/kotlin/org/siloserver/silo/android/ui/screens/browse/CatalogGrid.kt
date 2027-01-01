@@ -2,6 +2,7 @@ package org.siloserver.silo.android.ui.screens.browse
 
 import org.siloserver.silo.android.ui.navigation.LocalBottomNavPageMovedItself
 import org.siloserver.silo.android.ui.navigation.ReportBottomNavPageTop
+import org.siloserver.silo.android.ui.components.posterGridMinWidth
 import org.siloserver.silo.android.ui.components.sharedArtworkAspectRatio
 import org.siloserver.silo.viewmodel.DetailSeeds
 import androidx.compose.foundation.interaction.DragInteraction
@@ -43,9 +44,9 @@ import org.siloserver.silo.android.ui.components.MediaCard
 import org.siloserver.silo.android.ui.components.MediaCardPlaceholder
 import org.siloserver.silo.android.ui.components.MediaGridDefaults
 import org.siloserver.silo.android.ui.components.ReportTabHeaderScrim
+import org.siloserver.silo.android.ui.components.cardCaption
 import org.siloserver.silo.android.ui.components.rememberBrowseItemCardActions
 import org.siloserver.silo.android.ui.navigation.LocalHeroSourceHandoff
-import org.siloserver.silo.common.cards.LocalCardPresentation
 import org.siloserver.silo.common.cards.LocalEpisodeSpoilerPrefs
 import org.siloserver.silo.common.diagnostics.DiagnosticsKeyAnomalyLogger
 import org.siloserver.silo.common.diagnostics.DiagnosticsKeyCollection
@@ -76,7 +77,7 @@ fun CatalogGrid(
     isLoadingMore: Boolean,
     hasMore: Boolean,
     onItemClick: (String) -> Unit,
-    /** Per-card caption overriding the year (e.g. date for date sorts). */
+    /** Per-card caption overriding the year (e.g. date for date sorts); an episode keeps its own caption. */
     cardSubtitle: ((BrowseItem) -> String?)? = null,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
@@ -105,9 +106,9 @@ fun CatalogGrid(
     // Titles not read yet take the shape the loaded ones have: square in an
     // audiobook library, so rows keep their height as covers fill in.
     val placeholderAspectRatio = remember(uniqueItems) { sharedArtworkAspectRatio(uniqueItems.map { it.type }) }
-    // The session density picks the base cell; the server-driven poster-size
-    // preference multiplies it, shifting the adaptive column count.
-    val cardWidth = viewDensity.minCardWidth * LocalCardPresentation.current.posterSize.posterScale
+    // The session density picks the base cell; the window and the server-driven
+    // poster-size preference multiply it, shifting the adaptive column count.
+    val cardWidth = posterGridMinWidth(viewDensity.minCardWidth)
     val diagnosticsKeySnapshot = remember(items) {
         DiagnosticsListSnapshot.fromKeys(items.map { it.contentId })
     }
@@ -307,14 +308,15 @@ private fun CatalogGridCard(
     val spoilerPrefs = LocalEpisodeSpoilerPrefs.current
     val hideArtwork = EpisodeSpoilers.hidesBrowseArtwork(item, spoilerPrefs, userState.played, positionSeconds = positionSeconds)
     val hideDetailArtwork = EpisodeSpoilers.hidesBrowseArtwork(item, spoilerPrefs, userState.played, selectBackdrop = true, positionSeconds = positionSeconds)
+    val caption = item.cardCaption()
     MediaCard(
         hideArtwork = hideArtwork,
         hideDetailArtwork = hideDetailArtwork,
-        title = item.title,
+        title = caption.title,
         posterUrl = item.posterUrl,
         posterThumbhash = item.posterThumbhash,
-        year = item.year,
-        subtitle = cardSubtitle?.invoke(item),
+        subtitle = caption.episode ?: cardSubtitle?.invoke(item) ?: caption.years,
+        subtitleMaxLines = if (caption.episode != null) 1 else Int.MAX_VALUE,
         type = item.type,
         userState = userState,
         onClick = {

@@ -14,12 +14,18 @@ import org.siloserver.silo.model.playback.AutoSubtitleContext
 import org.siloserver.silo.model.playback.ClientCodecCapabilities
 import org.siloserver.silo.model.playback.catalogAutoSubtitleCandidates
 import org.siloserver.silo.model.playback.combinedSubtitleSelectionIndexes
+import org.siloserver.silo.model.playback.isHearingImpaired
 import org.siloserver.silo.model.playback.isUnplayableSubtitle
 import org.siloserver.silo.model.playback.resolveAutoSubtitle
 import org.siloserver.silo.model.playback.selectedCandidate
-import org.siloserver.silo.player.DolbyVisionDetection
+import org.siloserver.silo.player.isDolbyVision
+import org.siloserver.silo.player.isHdr
+import org.siloserver.silo.player.meaningfulAudioTitle
+import org.siloserver.silo.player.orderTraits
+import org.siloserver.silo.player.subtitleDisplayOrder
 import org.siloserver.silo.tv.ui.navigation.TvSubtitleLaunchSelection
 import org.siloserver.silo.playback.subtitleLabelIndicatesHearingImpaired
+import org.siloserver.silo.player.isSubtitleReleaseName
 import java.util.Locale
 import android.content.res.Resources
 import androidx.compose.runtime.Composable
@@ -196,8 +202,8 @@ object TvPlaybackFormatting {
             resolvedResolution(version)?.let { add(it) }
             resolvedVideoCodec(version)?.let { add(it) }
             when {
-                isDolbyVision(version) -> add("DV")
-                isHdr(version) -> add("HDR")
+                version.isDolbyVision() -> add("DV")
+                version.isHdr() -> add("HDR")
             }
             resolvedAudioCodec(version)?.let { add(it) }
         }
@@ -217,8 +223,8 @@ object TvPlaybackFormatting {
             displayResolution(version.resolution)?.let { add(it) }
             resolvedVideoCodec(version)?.let { add(it) }
             when {
-                isDolbyVision(version) -> add("DV")
-                isHdr(version) -> add("HDR")
+                version.isDolbyVision() -> add("DV")
+                version.isHdr() -> add("HDR")
             }
             resolvedAudioCodec(version)?.let { add(it) }
         }
@@ -231,8 +237,8 @@ object TvPlaybackFormatting {
         val tokens = buildList {
             resolvedResolution(version)?.let(::displayResolution)?.let { add(it) }
             when {
-                isDolbyVision(version) -> add("DV")
-                isHdr(version) -> add("HDR")
+                version.isDolbyVision() -> add("DV")
+                version.isHdr() -> add("HDR")
             }
         }
         return if (tokens.isEmpty()) text.auto else tokens.joinToString(" · ")
@@ -297,22 +303,6 @@ object TvPlaybackFormatting {
         { v -> formatFileSize(v.fileSize, text) },
         { v -> v.container?.takeIf { it.isNotBlank() }?.uppercase(Locale.ROOT) },
     )
-
-    fun isDolbyVision(version: FileVersion): Boolean =
-        DolbyVisionDetection.isDolbyVision(videoCodec = version.codecVideo) ||
-            version.videoTracks.orEmpty().any { track ->
-                !track.dolbyVision.isNullOrBlank() ||
-                    DolbyVisionDetection.isDolbyVision(
-                        dolbyVisionProfile = track.dolbyVisionProfile,
-                        hdrFormat = track.hdrFormat,
-                        videoCodec = track.codec,
-                    )
-            }
-
-    fun isHdr(version: FileVersion): Boolean =
-        version.hdr || version.videoTracks.orEmpty().any { track ->
-            track.hdr || !track.hdrFormat.isNullOrBlank()
-        }
 
     private fun resolvedResolution(version: FileVersion): String? {
         val raw = nonEmpty(version.resolution)
@@ -434,7 +424,7 @@ object TvPlaybackFormatting {
      *  title → "Track N". */
     private fun audioTitle(track: AudioTrack, ordinal: Int, text: TvPlaybackText): String =
         languageDisplayName(track.language)
-            ?: usefulAudioTitle(track.title)
+            ?: usefulAudioTitle(track)
             ?: text.track(LocaleFormat.integer(ordinal + 1))
 
     /** Pill-value summary. Mirrors tvOS `audioSummary`:
@@ -481,7 +471,7 @@ object TvPlaybackFormatting {
         // track falls back to its title for audioTitle, which then rejected the
         // qualifier and dropped the only thing naming it ("Director Commentary"
         // with no language rendered as bare "AAC · Stereo").
-        val qualifier = usefulAudioTitle(track.title)?.takeIf { !summary.contains(it) && !namesLanguage(it, track.language) }
+        val qualifier = usefulAudioTitle(track)?.takeIf { !summary.contains(it) }
         return buildString {
             append(summary)
             if (qualifier != null) append(" · ").append(qualifier)
@@ -515,8 +505,8 @@ object TvPlaybackFormatting {
      *  isn't already the row title), codec, layout, Default, Preferred. */
     private fun audioDetail(track: AudioTrack, ordinal: Int, version: FileVersion?, text: TvPlaybackText): String {
         val tokens = buildList {
-            usefulAudioTitle(track.title)
-                ?.takeIf { it != audioTitle(track, ordinal, text) && !namesLanguage(it, track.language) }
+            usefulAudioTitle(track)
+                ?.takeIf { it != audioTitle(track, ordinal, text) && it != compactAudioLayout(track, text) }
                 ?.let { add(it) }
             normalizedAudioCodec(track.codec)?.let { add(it) }
             compactAudioLayout(track, text)?.let { add(it) }
@@ -541,7 +531,12 @@ object TvPlaybackFormatting {
         // `index` values are different spaces; sending either selects the
         // wrong track on files with external subtitles.
         val combined = combinedSubtitleSelectionIndexes(tracks)
-        return orderedSubtitleCatalogOrdinals(tracks, preferredLanguage).map { ordinal ->
+        val order = subtitleDisplayOrder(
+            tracks.map(SubtitleTrack::orderTraits),
+            preferredLanguage,
+            LocaleFormat.interfaceLocale(),
+        )
+        return order.map { ordinal ->
             val track = tracks[ordinal]
             TvSubtitleOption(
                 selectionIndex = combined[ordinal],
@@ -555,78 +550,6 @@ object TvPlaybackFormatting {
     }
 
     /**
-     * Display-only ordering shared with tvOS: preferred language first, then
-     * language groups alphabetically; within a language prefer text formats,
-     * then full-dialogue, forced, and SDH variants. Original catalog ordinals
-     * travel with every row so combined-space selection identity is unchanged.
-     */
-    internal fun orderedSubtitleCatalogOrdinals(
-        tracks: List<SubtitleTrack>,
-        preferredLanguage: String?,
-    ): List<Int> {
-        if (tracks.size < 2) return tracks.indices.toList()
-        val preferredKey = canonicalSubtitleLanguageKey(preferredLanguage)
-        val namedKeys = tracks
-            .mapNotNull { canonicalSubtitleLanguageKey(it.language) }
-            .distinct()
-            .sortedWith(Comparator<String> { a, b ->
-                when {
-                    a == preferredKey && b != preferredKey -> -1
-                    b == preferredKey && a != preferredKey -> 1
-                    else -> {
-                        val byName = languageDisplayName(a).orEmpty().compareTo(
-                            languageDisplayName(b).orEmpty(),
-                            ignoreCase = true,
-                        )
-                        if (byName != 0) byName else a.compareTo(b)
-                    }
-                }
-            })
-        val groupRanks = namedKeys.withIndex().associate { it.value to it.index }
-        val unknownGroupRank = namedKeys.size
-        return tracks.indices.sortedWith(
-            compareBy<Int> {
-                canonicalSubtitleLanguageKey(tracks[it].language)
-                    ?.let(groupRanks::get) ?: unknownGroupRank
-            }.thenBy { subtitleFormatRank(tracks[it].codec) }
-                .thenBy {
-                    when {
-                        isHearingImpairedSubtitle(tracks[it]) -> 2
-                        tracks[it].forced -> 1
-                        else -> 0
-                    }
-                }
-                .thenBy { if (tracks[it].isDefault) 0 else 1 }
-                .thenBy { it },
-        )
-    }
-
-    private fun subtitleFormatRank(codec: String?): Int {
-        val value = codec?.lowercase(Locale.US)?.takeIf { it.isNotBlank() } ?: return 7
-        return when {
-            value == "srt" || value.contains("subrip") -> 0
-            value.contains("ass") -> 1
-            value.contains("ssa") -> 2
-            value == "vtt" || value.contains("webvtt") -> 3
-            value.contains("mov_text") || value.contains("movtext") || value.contains("tx3g") -> 4
-            value.contains("pgs") || value.contains("hdmv") -> 5
-            value.contains("dvd") || value.contains("vobsub") || value.contains("dvb") -> 6
-            else -> 7
-        }
-    }
-
-    private fun canonicalSubtitleLanguageKey(value: String?): String? {
-        val primary = value
-            ?.trim()
-            ?.lowercase(Locale.US)
-            ?.replace('_', '-')
-            ?.substringBefore('-')
-            ?.takeIf { it.isNotBlank() && it != "und" }
-            ?: return null
-        return languageCodeAliases[primary] ?: primary
-    }
-
-    /**
      * Inputs needed to preview what the player's subtitle auto-resolver would
      * land on, so the row can annotate "Auto" with the concrete track (or
      * "None"). Mirrors the subset of `resolveTvAutoSubtitleIdentity`'s
@@ -634,7 +557,7 @@ object TvPlaybackFormatting {
      * `DetailPlaybackFormatting.SubtitleAutoContext`.
      */
     data class SubtitleAutoContext(
-        /** Cascaded `subtitle_language`. `null` = no preference; empty = "no subs". */
+        /** Cascaded `subtitle_language`. `null` (never set) and empty (set to none) mean the same. */
         val preferredLanguage: String?,
         /** Cascaded `subtitle_mode`. `null`/blank → "auto". */
         val mode: String?,
@@ -645,6 +568,8 @@ object TvPlaybackFormatting {
         val audioLanguage: String? = null,
         /** The series' remembered subtitle track; its exact match wins. */
         val trackSignature: org.siloserver.silo.model.playback.SubtitleTrackSignature? = null,
+        /** Cascaded `subtitle_fallback_language`, tried when [preferredLanguage] has no track. */
+        val fallbackLanguage: String? = null,
     )
 
     /**
@@ -732,6 +657,7 @@ object TvPlaybackFormatting {
                 showForced = context.showForced,
                 audioLanguage = context.audioLanguage,
                 trackSignature = context.trackSignature,
+                fallbackLanguage = context.fallbackLanguage,
             ),
         ).selectedCandidate() ?: return null
         return combinedSubtitleSelectionIndexes(tracks)
@@ -773,11 +699,6 @@ object TvPlaybackFormatting {
         )
     }
 
-    /** Title-based CC/SDH detection shared with player identity and auto-selection. */
-    private fun isHearingImpairedSubtitle(track: SubtitleTrack): Boolean {
-        return subtitleLabelIndicatesHearingImpaired(track.title)
-    }
-
     /** Menu-row title. Mirrors tvOS `subtitleTitle`: language → meaningful
      *  custom title → "Track N". */
     private fun subtitleTitle(track: SubtitleTrack, ordinal: Int, text: TvPlaybackText): String =
@@ -791,7 +712,7 @@ object TvPlaybackFormatting {
      */
     private fun subtitlePillSummary(track: SubtitleTrack, ordinal: Int, text: TvPlaybackText): String {
         var name = subtitleTitle(track, ordinal, text)
-        if (isHearingImpairedSubtitle(track) && !containsAccessibilityMarker(name)) {
+        if (track.isHearingImpaired() && !containsAccessibilityMarker(name)) {
             name = text.trackWithFlag(name, text.sdh)
         }
         if (isForcedSubtitle(track) && !name.contains("forced", ignoreCase = true)) {
@@ -808,7 +729,7 @@ object TvPlaybackFormatting {
             meaningfulSubtitleTitle(track)?.let { add(it) }
             normalizedSubtitleCodec(track.codec)?.let { add(it) }
             if (isForcedSubtitle(track)) add(text.forced)
-            if (isHearingImpairedSubtitle(track)) add(text.sdh)
+            if (track.isHearingImpaired()) add(text.sdh)
             if (track.isDefault) add(text.default)
             if (track.external) add(text.external)
         }
@@ -824,18 +745,12 @@ object TvPlaybackFormatting {
         // Catalog titles for external tracks are often the complete media/show
         // release filename. Keep that identity internally; never render it in
         // either subtitle selector.
-        if (title.length > 28 || '[' in title || SUBTITLE_FILENAME_SUFFIXES.any(lowered::endsWith)) {
-            return null
-        }
+        if (isSubtitleReleaseName(title)) return null
         if (lowered == "forced" || lowered in listOf("sdh", "cc", "hearing impaired")) {
             return null
         }
         return displayTitle(title)
     }
-
-    private val SUBTITLE_FILENAME_SUFFIXES = listOf(
-        ".srt", ".ass", ".ssa", ".vtt", ".sub", ".sup", ".idx",
-    )
 
     /** Mirrors tvOS `isForced`: flag OR a "forced" mention in the title. */
     private fun isForcedSubtitle(track: SubtitleTrack): Boolean =
@@ -932,7 +847,7 @@ object TvPlaybackFormatting {
         return text.sizeMb(String.format(LocaleFormat.locale(), "%.1f", mb))
     }
 
-    private fun compactAudioLayout(track: AudioTrack, text: TvPlaybackText): String? {
+    internal fun compactAudioLayout(track: AudioTrack, text: TvPlaybackText): String? {
         nonEmpty(track.channelLayout)?.let { layout ->
             val lowered = layout.lowercase(Locale.US)
             return when {
@@ -953,15 +868,8 @@ object TvPlaybackFormatting {
         }
     }
 
-    private fun usefulAudioTitle(title: String?): String? {
-        val trimmed = nonEmpty(title) ?: return null
-        val lowered = trimmed.lowercase(Locale.US)
-        val technicalTerms = listOf(
-            "atsc", "a/52", "ac-3", "e-ac-3", "eac3", "truehd", "dts", "aac", "flac",
-        )
-        if (technicalTerms.any { lowered.contains(it) }) return null
-        return displayTitle(trimmed)
-    }
+    private fun usefulAudioTitle(track: AudioTrack): String? =
+        meaningfulAudioTitle(track.title, track.language, LocaleFormat.interfaceLocale())
 
     /**
      * [title] is [language]'s name, in the interface language or in English:

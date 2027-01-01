@@ -81,6 +81,8 @@ class TrickplayPreviews<T : Any>(
     /** Encoded sheets held, by index, least recently used first. */
     private val held = LinkedHashMap<Int, ByteArray>()
     private var heldBytes = 0L
+    /** What [thumbnailAt] cut last: a row of cards asks for the same few each time it comes on screen. */
+    private val stills = LinkedHashMap<TrickplayTile, T>()
     /** Downloads in flight, by sheet index; a scrub and a prefetch share one. */
     private val fetches = mutableMapOf<Int, Deferred<ByteArray?>>()
     /** When each failing sheet last failed; it is not requested again for [RETRY_BACKOFF_MS]. */
@@ -171,6 +173,31 @@ class TrickplayPreviews<T : Any>(
             // A sheet that failed shows no picture rather than the last one.
             if (key == wanted) setThumbnail(image)
         }
+    }
+
+    /**
+     * A still for [seconds], such as a chapter card's, without showing it as
+     * the scrub's [thumbnail]. It waits for a manifest still being read, and
+     * shares the held sheets and downloads in flight. Null without previews
+     * for the file, or when the sheet fails or the thumbnails are laid out
+     * again while it loads. A refusal it runs into withdraws the previews,
+     * the scrub's included, as a scrub's own would.
+     */
+    suspend fun thumbnailAt(seconds: Double): T? {
+        if (manifest == null) manifestJob?.join()
+        val manifest = manifest ?: return null
+        val tile = manifest.tileAt(seconds) ?: return null
+        stills[tile]?.let { return it }
+        val layout = layout
+        val bytes = sheet(tile.sheet).await() ?: return null
+        if (layout != this.layout) return null
+        val image = decoder.decode(bytes, tile, manifest)
+        if (layout != this.layout) return null
+        if (image != null) {
+            stills[tile] = image
+            if (stills.size > STILLS_HELD) stills.remove(stills.keys.first())
+        }
+        return image
     }
 
     private fun readManifest(target: TrickplayTarget) {
@@ -302,6 +329,7 @@ class TrickplayPreviews<T : Any>(
         fetches.clear()
         held.clear()
         heldBytes = 0
+        stills.clear()
         sheetFailedAt.clear()
     }
 
@@ -319,6 +347,9 @@ class TrickplayPreviews<T : Any>(
     private companion object {
         /** About 16 sheets of 3000 x 1344, over three hours of a film at the server's default interval. */
         const val DEFAULT_SHEET_CACHE_BYTES = 12L * 1024 * 1024
+
+        /** Three screens of chapter cards, about 5 MB. */
+        const val STILLS_HELD = 20
 
         /** How long a previous thumbnail stands in while the next one's sheet downloads. */
         const val STALE_PREVIEW_MS = 1_000L

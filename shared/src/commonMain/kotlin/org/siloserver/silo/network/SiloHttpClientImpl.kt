@@ -9,6 +9,7 @@ import io.ktor.client.plugins.websocket.*
 import io.ktor.client.request.*
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 
 /**
@@ -42,8 +43,9 @@ fun createSiloClient(
     cleartextOriginConsent: CleartextOriginConsent? = null,
     retryOnConnectionFailure: Boolean = true,
     accessChangeSignals: AccessChangeSignals? = null,
+    http1Only: Boolean = false,
 ): HttpClient {
-    val platformClient = createPlatformHttpClient(retryOnConnectionFailure)
+    val platformClient = createPlatformHttpClient(retryOnConnectionFailure, http1Only)
 
     return platformClient.config {
         install(ContentNegotiation) {
@@ -70,6 +72,19 @@ fun createSiloClient(
                             durationMs = (response.responseTime.timestamp - response.requestTime.timestamp)
                                 .coerceAtLeast(0),
                         )
+                    }
+                }
+            }
+            HttpResponseValidator {
+                handleResponseExceptionWithRequest { cause, request ->
+                    if (cause !is CancellationException) {
+                        runCatching {
+                            observer.failed(
+                                method = request.method.value,
+                                rawPath = request.url.encodedPath,
+                                errorCode = if (ApiResult.NetworkError(cause).isTimeout) "timeout" else cause::class.simpleName ?: "unknown",
+                            )
+                        }
                     }
                 }
             }
@@ -103,6 +118,9 @@ fun createSiloClient(
 
 fun interface NetworkDiagnosticsObserver {
     fun completed(method: String, rawPath: String, status: Int, durationMs: Long)
+
+    /** A request that failed before or while reading its response, including one the app refused to send. [errorCode] names the kind of failure, never its message, which can hold the server's address. */
+    fun failed(method: String, rawPath: String, errorCode: String) = Unit
 
     fun authRefresh(state: String) = Unit
 }

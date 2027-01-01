@@ -1,5 +1,6 @@
 package org.siloserver.silo.common.player.watchparty
 
+import org.siloserver.silo.model.watchtogether.WsPartyAction
 import android.os.SystemClock
 import org.siloserver.silo.model.watchtogether.RoomSnapshot
 import org.siloserver.silo.model.watchtogether.SourceFallbackReason
@@ -8,6 +9,7 @@ import org.siloserver.silo.repository.WatchPartyEnded
 import org.siloserver.silo.repository.WatchTogetherRepository
 import org.siloserver.silo.watchtogether.RoomPlaybackBinding
 import org.siloserver.silo.watchtogether.RoomPlaybackNotice
+import org.siloserver.silo.watchtogether.RoomPlayerObservation
 import org.siloserver.silo.watchtogether.RoomPlayerPort
 import org.siloserver.silo.watchtogether.RoomSession
 import org.siloserver.silo.watchtogether.RoomTransportIntent
@@ -19,9 +21,12 @@ import org.siloserver.silo.watchtogether.roomTransportAuthorized
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlin.math.abs
 
 /**
@@ -49,6 +54,19 @@ class WatchPartyPlayback(
     )
 
     val room: StateFlow<RoomSnapshot?> get() = repository.roomSnapshot
+    val clock get() = repository.clock
+    val activity get() = repository.activity
+
+    internal suspend fun advance(snapshot: RoomSnapshot, transitionId: String, choice: CountdownChoice): Boolean =
+        repository.partyAction(
+            snapshot,
+            WsPartyAction(
+                "advance_action",
+                transitionId = transitionId,
+                action = if (choice == CountdownChoice.PlayNow) "play_now" else "cancel",
+            ),
+            changeTitle = choice == CountdownChoice.ChangeTitle,
+        )
 
     /** Why the engagement ended, once it has; the screen leaves the player. */
     val ended: StateFlow<WatchPartyEnded?> get() = repository.ended
@@ -62,6 +80,10 @@ class WatchPartyPlayback(
 
     /** Where a relative skip starts: the pending seek target, else [liveSeconds]. */
     fun relativeSeekOrigin(liveSeconds: Double): Double = binding.relativeSeekOrigin(liveSeconds)
+
+    /** This device's player sits at the end of the title the room is playing. */
+    val titleFinished: StateFlow<Boolean> = combine(player.observations, repository.roomSnapshot, RoomPlayerObservation::finished)
+        .stateIn(scope, SharingStarted.Eagerly, false)
 
     /**
      * The playback the player must be prepared for. It changes only when the
@@ -89,15 +111,16 @@ class WatchPartyPlayback(
 
     fun requestPlayPause(pause: Boolean): RoomTransportResult = binding.requestPlayPause(pause)
 
-    fun requestSeek(sourceSeconds: Double): RoomTransportResult = binding.requestSeek(sourceSeconds)
+    fun requestSeek(sourceSeconds: Double, intent: RoomTransportIntent = RoomTransportIntent.Seek): RoomTransportResult =
+        binding.requestSeek(sourceSeconds, intent)
 
     /** Whether the local member may use [intent] right now. */
     fun allows(intent: RoomTransportIntent): Boolean = roomTransportAuthorized(room.value, intent)
 
     /**
      * A seek this screen did not issue (notification, headset, Bluetooth,
-     * Assistant, any other MediaSession controller). The host's becomes a room
-     * request; anyone else's is denied and explained. Restore the local
+     * Assistant, any other MediaSession controller). The binding checks this
+     * member's current permission before requesting a seek. Restore the local
      * position before dispatching: only the accepted room command may apply
      * the target, and a host report must never re-anchor the room early.
      */

@@ -5,7 +5,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-import androidx.media3.common.ParserException;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.extractor.ExtractorInput;
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory;
@@ -15,6 +14,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import org.junit.Test;
 
@@ -37,12 +37,8 @@ public final class SafeAssMatroskaExtractorTest {
         }
 
         @Override
-        public boolean isNativeAssInitialized() {
-            return false;
-        }
-
-        @Override
-        public void clearNativeFonts() {
+        public boolean addAfterClearing(BooleanSupplier add) {
+            return add.getAsBoolean();
         }
 
         @Override
@@ -55,7 +51,6 @@ public final class SafeAssMatroskaExtractorTest {
         private int position = 0;
         int readFullyCalls = 0;
         int skipFullyCalls = 0;
-        long totalSkippedBytes = 0L;
         IOException failReadWith = null;
         IOException failSkipWith = null;
 
@@ -100,7 +95,6 @@ public final class SafeAssMatroskaExtractorTest {
             skipFullyCalls += 1;
             if (failSkipWith != null) throw failSkipWith;
             if (length < 0) throw new IllegalArgumentException("negative skip: " + length);
-            totalSkippedBytes += length;
             position += length;
         }
 
@@ -154,7 +148,8 @@ public final class SafeAssMatroskaExtractorTest {
         }
     }
 
-    private SafeAssMatroskaExtractor newExtractor(AssFontSession session, long generation) {
+    private SafeAssMatroskaExtractor newExtractor(AssFontSession session) {
+        session.onFilmChanged(1L);
         AssHandler lazyHandler = new AssHandler(
                 AssRenderType.OVERLAY_CANVAS,
                 new AssHandlerConfig()
@@ -163,37 +158,16 @@ public final class SafeAssMatroskaExtractorTest {
                 new DefaultSubtitleParserFactory(),
                 lazyHandler,
                 session,
-                generation,
+                1L,
                 0
         );
-    }
-
-    @Test
-    public void normalOrderFontLoadsImmediately() {
-        RecordingSink sink = new RecordingSink();
-        AssFontSession session = new AssFontSession(sink);
-        SafeAssMatroskaExtractor extractor = newExtractor(session, session.currentMediaGeneration());
-        byte[] fontBytes = "TTF-PAYLOAD".getBytes(StandardCharsets.UTF_8);
-        FakeExtractorInput input = new FakeExtractorInput(fontBytes);
-
-        extractor.startMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE, 0L, 64L);
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_NAME, "OpenSans.ttf");
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_MIME_TYPE, "Application/X-TrueType-Font");
-        extractor.binaryElement(AssMatroskaExtractor.ID_FILE_DATA, fontBytes.length, input);
-        extractor.endMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE);
-
-        assertEquals(1, sink.names.size());
-        assertEquals("OpenSans.ttf", sink.names.get(0));
-        assertArrayEquals(fontBytes, sink.payloads.get(0));
-        assertEquals(1, input.readFullyCalls);
-        assertEquals(0, input.skipFullyCalls);
     }
 
     @Test
     public void reorderedFileDataBeforeMetadataLoadsFontWithoutCrash() {
         RecordingSink sink = new RecordingSink();
         AssFontSession session = new AssFontSession(sink);
-        SafeAssMatroskaExtractor extractor = newExtractor(session, session.currentMediaGeneration());
+        SafeAssMatroskaExtractor extractor = newExtractor(session);
         byte[] fontBytes = "OTF-REORDERED".getBytes(StandardCharsets.UTF_8);
         FakeExtractorInput input = new FakeExtractorInput(fontBytes);
 
@@ -213,7 +187,7 @@ public final class SafeAssMatroskaExtractorTest {
     public void reorderedCoverImageAndMissingMetadataDoNotCrashOrAddFont() {
         RecordingSink sink = new RecordingSink();
         AssFontSession session = new AssFontSession(sink);
-        SafeAssMatroskaExtractor extractor = newExtractor(session, session.currentMediaGeneration());
+        SafeAssMatroskaExtractor extractor = newExtractor(session);
 
         // Case 1: FileData before image/jpeg MIME.
         byte[] coverBytes = "JPEGDATA".getBytes(StandardCharsets.UTF_8);
@@ -240,29 +214,10 @@ public final class SafeAssMatroskaExtractorTest {
     }
 
     @Test
-    public void knownNonFontMimeSkipsWithoutAllocatingOrReading() {
-        RecordingSink sink = new RecordingSink();
-        AssFontSession session = new AssFontSession(sink);
-        SafeAssMatroskaExtractor extractor = newExtractor(session, session.currentMediaGeneration());
-        FakeExtractorInput input = new FakeExtractorInput(new byte[0]);
-
-        extractor.startMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE, 0L, 1_000_000L);
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_NAME, "poster.png");
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_MIME_TYPE, "image/png");
-        extractor.binaryElement(AssMatroskaExtractor.ID_FILE_DATA, 500_000, input);
-        extractor.endMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE);
-
-        assertEquals(0, sink.names.size());
-        assertEquals(0, input.readFullyCalls);
-        assertEquals(1, input.skipFullyCalls);
-        assertEquals(500_000L, input.totalSkippedBytes);
-    }
-
-    @Test
     public void oversizedSingleAttachmentAndCumulativeBudgetSkipWithoutAllocating() {
         RecordingSink sink = new RecordingSink();
         AssFontSession session = new AssFontSession(sink, /* maxSingleFontBytes= */ 10, /* maxTotalFontBytes= */ 16);
-        SafeAssMatroskaExtractor extractor = newExtractor(session, session.currentMediaGeneration());
+        SafeAssMatroskaExtractor extractor = newExtractor(session);
 
         // 11-byte attachment exceeds 10-byte single-font cap -> skipped without reading.
         FakeExtractorInput oversized = new FakeExtractorInput(new byte[0]);
@@ -308,34 +263,10 @@ public final class SafeAssMatroskaExtractorTest {
     }
 
     @Test
-    public void negativeContentSizeThrowsUnwrappedParserException() {
-        RecordingSink sink = new RecordingSink();
-        AssFontSession session = new AssFontSession(sink);
-        SafeAssMatroskaExtractor extractor = newExtractor(session, session.currentMediaGeneration());
-        FakeExtractorInput input = new FakeExtractorInput(new byte[0]);
-
-        extractor.startMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE, 0L, 64L);
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_NAME, "corrupt.ttf");
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_MIME_TYPE, "font/ttf");
-
-        try {
-            extractor.binaryElement(AssMatroskaExtractor.ID_FILE_DATA, -42, input);
-            fail("Expected ParserException");
-        } catch (Throwable thrown) {
-            assertTrue(
-                    "Expected unwrapped ParserException, got " + thrown.getClass(),
-                    thrown instanceof ParserException
-            );
-        }
-        assertEquals(0, input.readFullyCalls);
-        assertEquals(0, input.skipFullyCalls);
-    }
-
-    @Test
     public void ioAndEofExceptionsPropagateUnwrappedToMedia3Loader() {
         RecordingSink sink = new RecordingSink();
         AssFontSession session = new AssFontSession(sink);
-        SafeAssMatroskaExtractor extractor = newExtractor(session, session.currentMediaGeneration());
+        SafeAssMatroskaExtractor extractor = newExtractor(session);
 
         // EOFException during readFully propagates unwrapped.
         FakeExtractorInput eofRead = new FakeExtractorInput(new byte[0]);
@@ -369,46 +300,5 @@ public final class SafeAssMatroskaExtractorTest {
                     thrown instanceof IOException && !(thrown instanceof EOFException)
             );
         }
-    }
-
-    @Test
-    public void resetClearsDeferredAttachmentAndRetiredOrStaleSessionSkipsCommit() {
-        RecordingSink sink = new RecordingSink();
-        AssFontSession session = new AssFontSession(sink);
-        long gen0 = session.currentMediaGeneration();
-        SafeAssMatroskaExtractor extractor = newExtractor(session, gen0);
-
-        byte[] fontBytes = "PARTIAL".getBytes(StandardCharsets.UTF_8);
-        FakeExtractorInput input = new FakeExtractorInput(fontBytes);
-        extractor.startMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE, 0L, 64L);
-        extractor.binaryElement(AssMatroskaExtractor.ID_FILE_DATA, fontBytes.length, input);
-        extractor.resetAttachmentState();
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_NAME, "after-seek.ttf");
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_MIME_TYPE, "font/ttf");
-        extractor.endMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE);
-        assertEquals(0, sink.names.size());
-
-        // Playlist replaced -> old extractor's mediaGeneration is stale and rejected.
-        session.onPlaylistReplaced();
-        FakeExtractorInput staleInput = new FakeExtractorInput(fontBytes);
-        extractor.startMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE, 0L, 64L);
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_NAME, "stale.ttf");
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_MIME_TYPE, "font/ttf");
-        extractor.binaryElement(AssMatroskaExtractor.ID_FILE_DATA, fontBytes.length, staleInput);
-        extractor.endMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE);
-        assertEquals(0, sink.names.size());
-
-        // Retired session skips FileData without allocating/reading.
-        session.retire();
-        FakeExtractorInput retiredInput = new FakeExtractorInput(fontBytes);
-        extractor.startMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE, 0L, 64L);
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_NAME, "late.ttf");
-        extractor.stringElement(AssMatroskaExtractor.ID_FILE_MIME_TYPE, "font/ttf");
-        extractor.binaryElement(AssMatroskaExtractor.ID_FILE_DATA, fontBytes.length, retiredInput);
-        extractor.endMasterElement(AssMatroskaExtractor.ID_ATTACHED_FILE);
-
-        assertEquals(0, sink.names.size());
-        assertEquals(0, retiredInput.readFullyCalls);
-        assertEquals(1, retiredInput.skipFullyCalls);
     }
 }

@@ -2,151 +2,480 @@ package org.siloserver.silo.android.ui.screens.settings
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.siloserver.silo.common.downloads.DownloadStorage
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import org.koin.compose.koinInject
+import org.koin.compose.viewmodel.koinViewModel
+import org.siloserver.silo.android.BuildConfig
+import org.siloserver.silo.android.ui.navigation.rememberDetailListState
 import org.siloserver.silo.android.ui.components.SiloConfirmDialog
 import org.siloserver.silo.android.ui.components.SiloTopBar
 import org.siloserver.silo.android.ui.screens.downloads.DownloadsViewModel
 import org.siloserver.silo.android.ui.screens.home.HomeSectionsEditor
+import org.siloserver.silo.android.ui.screens.settings.diagnostics.DiagnosticsConfirmAlwaysDialog
+import org.siloserver.silo.android.ui.screens.settings.diagnostics.DiagnosticsViewModel
+import org.siloserver.silo.android.ui.screens.settings.diagnostics.diagnosticsSettingsSections
 import org.siloserver.silo.android.ui.theme.SettingsDimens
-import org.siloserver.silo.android.ui.theme.SiloSettingsBackground
 import org.siloserver.silo.android.ui.util.formatBytes
 import org.siloserver.silo.common.R as CommonR
+import org.siloserver.silo.common.diagnostics.DiagnosticsConsentMode
 import org.siloserver.silo.common.i18n.AppLanguageStore
 import org.siloserver.silo.common.i18n.currentFormatLocale
+import org.siloserver.silo.common.i18n.text
+import org.siloserver.silo.common.network.clientVersionLabel
 import org.siloserver.silo.common.profiles.ProfileLaunchBehavior
 import org.siloserver.silo.common.profiles.ProfileLaunchPreferences
-import org.siloserver.silo.common.settings.profileLaunchDescription
-import org.siloserver.silo.common.settings.profileLaunchTitle
-import org.siloserver.silo.common.settings.PlayerSettingsStore
+import org.siloserver.silo.common.remote.RemoteDevices
 import org.siloserver.silo.common.settings.TitleArtStore
 import org.siloserver.silo.common.settings.UseProfileSettingsCopy
+import org.siloserver.silo.model.settings.PlaybackSettingsKeys
+import org.siloserver.silo.common.settings.effectiveSubtitleBrightness
+import org.siloserver.silo.common.settings.profileLaunchDescription
+import org.siloserver.silo.common.settings.SettingsPage
+import org.siloserver.silo.common.settings.profileLaunchTitle
 import org.siloserver.silo.common.settings.shownIn
-import org.siloserver.silo.model.feature.MetadataAiFeatureStore
-import org.siloserver.silo.model.metadata.MetadataAiOnView
-import org.siloserver.silo.model.settings.SeekMedia
 import org.siloserver.silo.common.settings.text
+import org.siloserver.silo.common.ui.settings.SettingsAcknowledgements
+import org.siloserver.silo.common.ui.settings.theatreGlassCanvas
+import org.siloserver.silo.common.watchparty.WatchPartyExperiment
+import org.siloserver.silo.domain.settings.ProfileSettingsController
+import org.siloserver.silo.model.settings.LanguageOptions
+import org.siloserver.silo.model.settings.SeekMedia
+import org.siloserver.silo.model.settings.SettingKeys
+import org.siloserver.silo.model.settings.SubtitleDynamicRange
+import org.siloserver.silo.watchtogether.RoomSession
 
-// The sub-pages the Settings overview pushes, one per Apple Settings page.
-// Each shares the overview's SettingsViewModel (AppNavigation hands it the
-// overview's back-stack entry), so a change made here is the value the
-// overview row shows on the way back.
-
-/** A Settings sub-page: a centred inline title and a grouped list. */
+/**
+ * Shared Theatre Glass Settings page scaffold for pushed Phone sub-pages.
+ * Uses the same Silo blue background as the Settings overview.
+ */
 @Composable
 internal fun SettingsPageScaffold(
     title: String,
     onBackClick: () -> Unit,
+    stickyHeader: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
-    Scaffold(
-        topBar = {
-            SiloTopBar(
-                title = title,
-                onBackClick = onBackClick,
-                containerColor = SiloSettingsBackground,
-                centerTitle = true,
-            )
-        },
-        containerColor = SiloSettingsBackground,
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(
-                start = SettingsDimens.pageGutter,
-                end = SettingsDimens.pageGutter,
-                top = SettingsDimens.pageTopPadding,
-                bottom = SettingsDimens.pageBottomSpacer,
-            ),
-            verticalArrangement = Arrangement.spacedBy(SettingsDimens.sectionGap),
-            content = content,
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .theatreGlassCanvas(),
+    ) {
+        Scaffold(
+            topBar = {
+                SiloTopBar(
+                    title = title,
+                    onBackClick = onBackClick,
+                    containerColor = Color.Transparent,
+                    centerTitle = true,
+                )
+            },
+            containerColor = Color.Transparent,
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                if (stickyHeader != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = SettingsDimens.pageGutter,
+                                end = SettingsDimens.pageGutter,
+                                top = 4.dp,
+                                bottom = 10.dp,
+                            ),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Box(Modifier.widthIn(max = SettingsDimens.pageMaxWidth)) { stickyHeader() }
+                    }
+                }
+                SettingsPageColumn(
+                    state = rememberDetailListState(),
+                    modifier = Modifier.weight(1f),
+                    topPadding = if (stickyHeader != null) 4.dp else SettingsDimens.pageTopPadding,
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+// =============================================================================
+// 1. General
+// =============================================================================
+
+@Composable
+fun SettingsGeneralRoute(viewModel: SettingsViewModel, onBackClick: () -> Unit) {
+    SettingsGeneralHost(
+        viewModel = viewModel,
+        inPane = false,
+        title = stringResource(CommonR.string.settings_category_general),
+        onBackClick = onBackClick,
+    )
+}
+
+@Composable
+internal fun SettingsGeneralPane(viewModel: SettingsViewModel) {
+    SettingsGeneralHost(
+        viewModel = viewModel,
+        inPane = true,
+        title = stringResource(CommonR.string.settings_category_general),
+        onBackClick = {},
+    )
+}
+
+@Composable
+private fun SettingsGeneralHost(
+    viewModel: SettingsViewModel,
+    inPane: Boolean,
+    title: String,
+    onBackClick: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsState()
+    val appLanguageStore: AppLanguageStore = koinInject()
+    val profileLaunchPreferences: ProfileLaunchPreferences = koinInject()
+    val launchState by profileLaunchPreferences.state.collectAsState()
+    val watchPartyExperiment: WatchPartyExperiment = koinInject()
+    val watchPartyEnabled by watchPartyExperiment.enabled.collectAsState()
+    val roomSession: RoomSession = koinInject()
+    val settingsScope = rememberCoroutineScope()
+    var confirmDisableWatchParty by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(appLanguageStore) { appLanguageStore.refresh() }
+
+    val metadataLanguageAvailable =
+        state.settingsAvailability != ProfileSettingsController.Availability.UNAVAILABLE
+    val metadataLanguageOptions = remember(state.metadataLanguage, state.metadataLanguageSuggestions) {
+        LanguageOptions.options(
+            key = SettingKeys.CATALOG_METADATA_LANGUAGE,
+            currentValue = state.metadataLanguage,
+            runtimeValues = state.metadataLanguageSuggestions,
+        )
+    }
+
+    val body: LazyListScope.() -> Unit = {
+        // Startup
+        item(key = "startup") {
+            UnsavedSettingsCard(SettingsPage.General, state, viewModel)
+            val behaviors = ProfileLaunchBehavior.entries
+            SettingsSection(
+                title = stringResource(CommonR.string.settings_section_startup),
+                footer = stringResource(
+                    profileLaunchDescription(
+                        launchState.behavior,
+                        CommonR.string.settings_profileLaunch_automatic_detailPhone,
+                    ),
+                ),
+            ) {
+                SettingsIndexedDropdownRow(
+                    label = stringResource(CommonR.string.settings_control_profileSelection),
+                    value = stringResource(profileLaunchTitle(launchState.behavior)),
+                    options = behaviors.map { stringResource(profileLaunchTitle(it)) },
+                    selectedIndex = behaviors.indexOf(launchState.behavior),
+                    onIndexSelected = { profileLaunchPreferences.setBehavior(behaviors[it]) },
+                    showDivider = false,
+                )
+            }
+        }
+
+        // Languages (App language + localization-gated Metadata language, NOT AI-only per gpt-10)
+        item(key = "languages") {
+            val appLangState by appLanguageStore.state.collectAsState()
+            if (appLangState.supported || metadataLanguageAvailable) {
+                SettingsSection(title = stringResource(CommonR.string.settings_section_languages)) {
+                    val showedAppLang = AppLanguageSettingsRow(
+                        store = appLanguageStore,
+                        showDivider = false,
+                    )
+                    if (metadataLanguageAvailable) {
+                        val metadataValue = LanguageOptions.label(
+                            state.metadataLanguage,
+                            SettingKeys.CATALOG_METADATA_LANGUAGE,
+                        )
+                        val metadataLabels = metadataLanguageOptions.map { it.second }
+                        SettingsIndexedDropdownRow(
+                            label = stringResource(CommonR.string.settings_control_metadataLanguage),
+                            description = stringResource(CommonR.string.settings_general_metadataLanguageFooter),
+                            value = metadataValue.text(),
+                            options = metadataLabels.map { it.text() },
+                            selectedIndex = metadataLabels.indexOf(metadataValue),
+                            onIndexSelected = { viewModel.setMetadataLanguage(metadataLanguageOptions[it].first) },
+                            showDivider = showedAppLang,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Features (Audiobooks default On + Watch Party default On, graduated from Experimental)
+        item(key = "features") {
+            SettingsSection(title = stringResource(CommonR.string.settings_section_features)) {
+                SettingsSwitchRow(
+                    label = stringResource(CommonR.string.settings_general_audiobooksTitle),
+                    description = stringResource(CommonR.string.settings_general_audiobooksSubtitle),
+                    checked = state.showAudiobooks,
+                    onCheckedChange = viewModel::setShowAudiobooks,
+                    showDivider = false,
+                )
+                SettingsSwitchRow(
+                    label = stringResource(CommonR.string.settings_general_watchPartyTitle),
+                    description = stringResource(CommonR.string.settings_general_watchPartySubtitle),
+                    checked = watchPartyEnabled,
+                    onCheckedChange = { enable ->
+                        settingsScope.launch {
+                            if (!enable && (roomSession.room.value != null || roomSession.isActive())) {
+                                confirmDisableWatchParty = true
+                            } else {
+                                watchPartyExperiment.setEnabled(enable)
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
+        // Notifications (server-gated)
+        if (state.notificationsAvailable) {
+            item(key = "notifications") {
+                SettingsSection(title = stringResource(CommonR.string.settings_notifications_title)) {
+                    SettingsSwitchRow(
+                        label = stringResource(CommonR.string.settings_notifications_inApp),
+                        checked = state.notificationsEnabled,
+                        onCheckedChange = viewModel::setNotificationsEnabled,
+                        showDivider = false,
+                    )
+                    if (state.notificationsEnabled) {
+                        SettingsSwitchRow(
+                            label = stringResource(CommonR.string.home_section_nextUp),
+                            description = stringResource(CommonR.string.settings_notifications_nextUpFooter),
+                            checked = state.notifyNextUp,
+                            onCheckedChange = viewModel::setNotifyNextUp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (inPane) {
+        SettingsSplitDetailLazyColumn(content = body)
+    } else {
+        SettingsPageScaffold(
+            title = title,
+            onBackClick = onBackClick,
+            content = body,
+        )
+    }
+
+    if (confirmDisableWatchParty) {
+        SiloConfirmDialog(
+            title = stringResource(CommonR.string.watchParty_leave_title),
+            body = stringResource(CommonR.string.settings_experimental_watchPartyFooter),
+            confirmLabel = stringResource(CommonR.string.watchParty_leave_confirm),
+            onConfirm = {
+                confirmDisableWatchParty = false
+                watchPartyExperiment.setEnabled(false)
+            },
+            onDismiss = { confirmDisableWatchParty = false },
         )
     }
 }
 
-/**
- * Interface (Apple `InterfaceCustomizationView`): Cards & Posters, Home,
- * Title Pages, then Theme Music.
- */
+// =============================================================================
+// 2. Appearance (formerly Interface)
+// =============================================================================
+
 @Composable
 fun SettingsInterfaceScreen(viewModel: SettingsViewModel, onBackClick: () -> Unit) {
+    SettingsAppearanceHost(
+        viewModel = viewModel,
+        inPane = false,
+        onBackClick = onBackClick,
+    )
+}
+
+@Composable
+internal fun SettingsAppearancePane(viewModel: SettingsViewModel) {
+    SettingsAppearanceHost(
+        viewModel = viewModel,
+        inPane = true,
+        onBackClick = {},
+    )
+}
+
+@Composable
+private fun SettingsAppearanceHost(
+    viewModel: SettingsViewModel,
+    inPane: Boolean,
+    onBackClick: () -> Unit,
+) {
     val state by viewModel.uiState.collectAsState()
     var showHomeSectionsEditor by rememberSaveable { mutableStateOf(false) }
     val titleArtStore: TitleArtStore = koinInject()
-    val playerSettingsStore: PlayerSettingsStore = koinInject()
-    // Opening Interface is a refresh edge, so a title art choice made on
-    // another device shows here without waiting for the next foreground. Kept
-    // out of the LazyColumn item, which re-enters composition on scroll.
+    val titleArtState by titleArtStore.state.collectAsState()
     LaunchedEffect(titleArtStore) { titleArtStore.refresh() }
-    val appLanguageStore: AppLanguageStore = koinInject()
-    LaunchedEffect(appLanguageStore) { appLanguageStore.refresh() }
 
-    SettingsPageScaffold(title = stringResource(CommonR.string.settings_interface_title), onBackClick = onBackClick) {
-        item(key = "app-language") {
-            AppLanguageSettingsSection(store = appLanguageStore)
-        }
-        item(key = "cards") {
-            MediaCardsSettings(
-                state = state.cardPresentation,
-                onPosterSizeSelected = viewModel::setCardPosterSize,
-                onDeviceOnlyChanged = viewModel::setCardDeviceOnly,
-                onUseProfileDefault = viewModel::useCardProfileDefault,
-            )
-        }
+    val body: LazyListScope.() -> Unit = {
+        // Home
         item(key = "home") {
-            SettingsSection(
-                title = stringResource(CommonR.string.settings_interface_home),
-                footer = stringResource(CommonR.string.settings_interface_homeFooter),
-            ) {
+            UnsavedSettingsCard(SettingsPage.Appearance, state, viewModel)
+            SettingsSection(title = stringResource(CommonR.string.settings_section_home)) {
                 SettingsNavigationRow(
                     label = stringResource(CommonR.string.settings_homeSections_title),
+                    value = stringResource(CommonR.string.settings_appearance_customizeRows),
                     onClick = { showHomeSectionsEditor = true },
                 )
             }
         }
-        item(key = "title-art") {
-            TitleArtSettingsSection(store = titleArtStore)
+
+        // Cards (inline segmented Poster size, clearing stale profile_device override)
+        item(key = "cards") {
+            MediaCardsSettings(
+                state = state.cardPresentation,
+                saveFailed = state.cardSaveFailed,
+                onPosterSizeSelected = viewModel::setCardPosterSize,
+            )
         }
-        item(key = "theme-music") {
-            ThemeMusicSettingsSection(store = playerSettingsStore)
+
+        // Title pages (Show title art, Theme music inline pills, Advisory age, Episode spoilers)
+        item(key = "title-pages") {
+            SettingsSection(title = stringResource(CommonR.string.settings_section_titlePages)) {
+                val hasTitleArt = titleArtState.isSupported
+                if (hasTitleArt) {
+                    TitleArtSettingsRow(store = titleArtStore, showDivider = false)
+                }
+                ThemeMusicSettingsRow(
+                    mode = state.themeMusicMode,
+                    onModeSelected = viewModel::setThemeMusicMode,
+                    showDivider = hasTitleArt,
+                )
+                if (PlaybackSettingsKeys.hasDeviceOverride(state.deviceOverrides, PlaybackSettingsKeys.ThemeMusicEnabled)) {
+                    SettingsButtonRow(
+                        label = UseProfileSettingsCopy.rowDescription(stringResource(CommonR.string.settings_themeMusic_title)),
+                        labelColor = org.siloserver.silo.common.ui.settings.TheatreGlassColors.PrimaryText,
+                        onClick = { viewModel.useProfileSetting(PlaybackSettingsKeys.ThemeMusicEnabled) },
+                    )
+                }
+                if (state.advisoryAge.isSupported) {
+                    SettingsSwitchRow(
+                        label = stringResource(CommonR.string.settings_general_showAdvisoryAge),
+                        description = stringResource(CommonR.string.settings_general_showAdvisoryAgeFooter),
+                        checked = state.advisoryAge.showAdvisoryAge,
+                        onCheckedChange = viewModel::setShowAdvisoryAge,
+                    )
+                    state.advisoryAgeSaveError?.let { SettingsProse(body = it.text()) }
+                }
+                if (state.episodeSpoilers.isSupported) {
+                    EpisodeSpoilerRows(
+                        hideImages = state.episodeSpoilers.hideImages,
+                        hideOverviews = state.episodeSpoilers.hideOverviews,
+                        onHideImagesChanged = viewModel::setHideUnwatchedEpisodeImages,
+                        onHideOverviewsChanged = viewModel::setHideUnwatchedEpisodeOverviews,
+                        saveError = state.episodeSpoilerSaveError,
+                        showLeadingDivider = true,
+                    )
+                }
+            }
         }
+    }
+
+    if (inPane) {
+        SettingsSplitDetailLazyColumn(content = body)
+    } else {
+        SettingsPageScaffold(
+            title = stringResource(CommonR.string.settings_category_appearance),
+            onBackClick = onBackClick,
+            content = body,
+        )
     }
 
     if (showHomeSectionsEditor) {
-        HomeSectionsEditor(onDismiss = { showHomeSectionsEditor = false })
+        HomeSectionsEditor(onDismiss = { showHomeSectionsEditor = false }, activeProfile = state.activeProfile)
     }
 }
 
-/**
- * Playback (Apple `PlaybackSettingsView`): Streaming, Episodes, the Video and
- * Audiobooks skip intervals, and the reset.
- */
+// =============================================================================
+// 3. Playback (+ Playback › Advanced)
+// =============================================================================
+
 @Composable
-fun SettingsPlaybackScreen(viewModel: SettingsViewModel, onBackClick: () -> Unit) {
+fun SettingsPlaybackScreen(
+    viewModel: SettingsViewModel,
+    onBackClick: () -> Unit,
+    onOpenAdvanced: () -> Unit = {},
+) {
+    SettingsPlaybackHost(
+        viewModel = viewModel,
+        inPane = false,
+        onBackClick = onBackClick,
+        onOpenAdvanced = onOpenAdvanced,
+    )
+}
+
+@Composable
+internal fun SettingsPlaybackPane(
+    viewModel: SettingsViewModel,
+    onOpenAdvanced: () -> Unit,
+) {
+    SettingsPlaybackHost(
+        viewModel = viewModel,
+        inPane = true,
+        onBackClick = {},
+        onOpenAdvanced = onOpenAdvanced,
+    )
+}
+
+@Composable
+private fun SettingsPlaybackHost(
+    viewModel: SettingsViewModel,
+    inPane: Boolean,
+    onBackClick: () -> Unit,
+    onOpenAdvanced: () -> Unit,
+) {
     val state by viewModel.uiState.collectAsState()
     val seekIntervals by viewModel.seekIntervals.state.collectAsState()
     val connectionSpeed = viewModel.connectionSpeed?.state?.collectAsState()?.value
+    val directDeviceLimitReached by viewModel.directDeviceLimitReached.collectAsState()
+    val remoteDevices: RemoteDevices = koinInject()
+    val remotePermissions by remoteDevices.permissions.collectAsState()
     val context = LocalContext.current
-    // Re-reads the learned limit and connection speed while the page shows, and
-    // after a network change: a playback since the last visit can change them,
-    // and the page can stay in the back stack under the player.
+
     LaunchedEffect(viewModel) { viewModel.connectionSpeed?.follow() }
     LaunchedEffect(state.playbackOverridesReset) {
         val landed = state.playbackOverridesReset ?: return@LaunchedEffect
@@ -154,83 +483,71 @@ fun SettingsPlaybackScreen(viewModel: SettingsViewModel, onBackClick: () -> Unit
         viewModel.onPlaybackOverridesResetShown()
     }
 
-    SettingsPageScaffold(title = stringResource(CommonR.string.settings_playback), onBackClick = onBackClick) {
-        item(key = "streaming") {
-            PlaybackStreamingSection(
+    val body: LazyListScope.() -> Unit = {
+        item(key = "video-quality") {
+            UnsavedSettingsCard(SettingsPage.Playback, state, viewModel)
+            PlaybackVideoQualitySection(
                 qualityResolution = state.qualityResolution,
                 maxBitrateKbps = state.maxBitrateKbps,
-                audioLanguage = state.audioLanguage,
-                audioLanguageSuggestions = state.audioLanguageSuggestions,
-                dolbyVisionEnabled = state.dolbyVisionEnabled,
-                dvProfile7HDR10Fallback = state.dvProfile7HDR10Fallback,
-                pictureInPictureEnabled = state.pictureInPictureEnabled,
+                cellularResolution = state.cellularQualityResolution,
+                cellularMaxBitrateKbps = state.cellularMaxBitrateKbps,
                 bufferingQualityMode = state.bufferingQualityMode,
                 bufferingQualityModeSupported = state.bufferingQualityModeSupported,
+                liveBuffer = state.liveBuffer,
                 learnedLimit = state.learnedLimit.shownIn(state.bufferingQualityMode),
                 learnedLimitResetFailed = state.learnedLimitResetFailed,
+                connectionSpeed = connectionSpeed?.shownIn(state.bufferingQualityMode, state.learnedLimit),
+                directDeviceLimitReached = directDeviceLimitReached,
                 deviceOverrides = state.deviceOverrides,
                 onResolutionSelected = viewModel::setPreferredQuality,
                 onMaxBitrateSelected = viewModel::setMaxBitrateKbps,
-                onAudioLanguageChanged = viewModel::setAudioLanguage,
-                onDolbyVisionEnabledChanged = viewModel::setDolbyVisionEnabled,
-                onDvProfile7HDR10FallbackChanged = viewModel::setDvProfile7HDR10Fallback,
-                onPictureInPictureEnabledChanged = viewModel::setPictureInPictureEnabled,
+                onCellularPresetSelected = viewModel::setCellularQualityPreset,
                 onBufferingQualityModeChanged = viewModel::setBufferingQualityMode,
+                onLiveBufferSelected = viewModel::setLiveBuffer,
                 onResetLearnedLimit = viewModel::resetLearnedLimit,
+                onTestSpeed = { viewModel.connectionSpeed?.testSpeed() },
                 onUseProfileSetting = viewModel::useProfileSetting,
             )
         }
-        // Under Streaming, whose buffering and learned-limit rows it explains.
-        if (connectionSpeed?.visible == true) {
-            item(key = "connection") {
-                PlaybackConnectionSection(
-                    state = connectionSpeed.shownIn(state.bufferingQualityMode, state.learnedLimit),
-                    onTestSpeed = { viewModel.connectionSpeed?.testSpeed() },
-                )
-            }
-        }
-        item(key = "cellular") {
-            PlaybackCellularSection(
-                resolution = state.cellularQualityResolution,
-                maxBitrateKbps = state.cellularMaxBitrateKbps,
-                deviceOverrides = state.deviceOverrides,
-                onPresetSelected = viewModel::setCellularQualityPreset,
-                onUseProfileSetting = viewModel::useProfileSetting,
-            )
-        }
-        item(key = "episodes") {
-            PlaybackEpisodesSection(
-                autoPlayNext = state.autoPlayNext,
-                nextUpPromptSeconds = state.nextUpPromptSeconds,
+
+        item(key = "audio-episodes") {
+            PlaybackAudioEpisodesSection(
+                audioLanguage = state.audioLanguage,
+                audioLanguageSuggestions = state.audioLanguageSuggestions,
+                nextEpisodeMode = state.nextEpisodeMode,
+                nextUpEnabledSupported = state.nextUpEnabledSupported,
                 introSkipMode = state.introSkipMode,
+                autoSkipRecap = state.autoSkipRecap,
                 autoSkipCredits = state.autoSkipCredits,
-                resumeRewindSeconds = state.resumeRewindSeconds,
                 passOutThreshold = state.passOutThreshold,
+                pictureInPictureEnabled = state.pictureInPictureEnabled,
                 deviceOverrides = state.deviceOverrides,
-                onAutoPlayNextChanged = viewModel::setAutoPlayNext,
-                onNextUpPromptSecondsChanged = viewModel::setNextUpPromptSeconds,
-                onIntroSkipModeChanged = viewModel::setIntroSkipMode,
-                onAutoSkipCreditsChanged = viewModel::setAutoSkipCredits,
-                onResumeRewindSecondsChanged = viewModel::setResumeRewindSeconds,
-                onPassOutThresholdChanged = viewModel::setPassOutThreshold,
+                onAudioLanguageChanged = viewModel::setAudioLanguage,
                 onUseProfileSetting = viewModel::useProfileSetting,
+                onNextEpisodeModeChanged = viewModel::setNextEpisodeMode,
+                onIntroSkipModeChanged = viewModel::setIntroSkipMode,
+                onAutoSkipRecapChanged = viewModel::setAutoSkipRecap,
+                onAutoSkipCreditsChanged = viewModel::setAutoSkipCredits,
+                onPassOutThresholdChanged = viewModel::setPassOutThreshold,
+                onPictureInPictureEnabledChanged = viewModel::setPictureInPictureEnabled,
             )
         }
-        if (state.episodeSpoilers.isSupported) {
-            item(key = "spoilers") {
-                EpisodeSpoilerSettings(
-                    hideImages = state.episodeSpoilers.hideImages,
-                    hideOverviews = state.episodeSpoilers.hideOverviews,
-                    onHideImagesChanged = viewModel::setHideUnwatchedEpisodeImages,
-                    onHideOverviewsChanged = viewModel::setHideUnwatchedEpisodeOverviews,
-                    saveError = state.episodeSpoilerSaveError,
-                )
-            }
+
+        item(key = "seek-video") {
+            SeekIntervalSettings(
+                media = SeekMedia.Video,
+                state = seekIntervals,
+                onIntervalSelected = viewModel.seekIntervals::select,
+                onImportLegacyAudiobook = viewModel.seekIntervals::importLegacyAudiobook,
+                onRetry = viewModel.seekIntervals::refresh,
+            )
         }
-        SeekMedia.entries.forEach { media ->
-            item(key = "seek-$media") {
+
+        // Conditional audiobook skip intervals when Audiobooks is On
+        if (state.showAudiobooks) {
+            item(key = "seek-audiobook") {
                 SeekIntervalSettings(
-                    media = media,
+                    media = SeekMedia.Audiobook,
                     state = seekIntervals,
                     onIntervalSelected = viewModel.seekIntervals::select,
                     onImportLegacyAudiobook = viewModel.seekIntervals::importLegacyAudiobook,
@@ -238,92 +555,238 @@ fun SettingsPlaybackScreen(viewModel: SettingsViewModel, onBackClick: () -> Unit
                 )
             }
         }
-        item(key = "reset") {
-            PlaybackResetSection(onResetPlaybackOverrides = viewModel::resetPlaybackOverrides)
-        }
-    }
-}
 
-/**
- * Subtitles (Apple `SubtitleSettingsView`): Profile, Metadata, Appearance, then
- * the Text, Background, and Layout groups, which dim while the device caption
- * style is in use.
- */
-@Composable
-fun SettingsSubtitlesScreen(viewModel: SettingsViewModel, onBackClick: () -> Unit) {
-    val state by viewModel.uiState.collectAsState()
-    val metadataAiStore: MetadataAiFeatureStore = koinInject()
-    val metadataAiStatus by metadataAiStore.status.collectAsState()
-    val metadataLanguageEnabled = metadataAiStatus.enabled && metadataAiStatus.onView != MetadataAiOnView.Off
-    val customAppearance = !state.subtitleMatchesDevice
-
-    SettingsPageScaffold(title = stringResource(CommonR.string.settings_subtitles), onBackClick = onBackClick) {
-        item(key = "profile") {
-            SubtitleProfileSection(
-                subtitleLanguage = state.subtitleLanguage,
-                subtitleLanguageSuggestions = state.subtitleLanguageSuggestions,
-                subtitleMode = state.subtitleMode,
-                showForcedSubtitles = state.showForcedSubtitles,
-                onLanguageChanged = viewModel::setSubtitleLanguage,
-                onModeChanged = viewModel::setSubtitleMode,
-                onForcedSubtitlesChanged = viewModel::setShowForcedSubtitles,
-            )
+        if (remotePermissions.isNotEmpty()) {
+            item(key = "remote-permissions") { RemotePermissionsSection(remotePermissions, remoteDevices::askAgain) }
         }
-        if (metadataLanguageEnabled) {
-            item(key = "metadata") {
-                SubtitleMetadataSection(
-                    metadataLanguage = state.metadataLanguage,
-                    metadataLanguageSuggestions = state.metadataLanguageSuggestions,
-                    onMetadataLanguageChanged = viewModel::setMetadataLanguage,
+
+        item(key = "advanced-link") {
+            SettingsSection(title = null) {
+                SettingsNavigationRow(
+                    label = stringResource(CommonR.string.settings_playback_advanced),
+                    onClick = onOpenAdvanced,
                 )
             }
         }
-        item(key = "appearance") {
-            SubtitleAppearanceSection(
-                previewAppearance = state.effectiveSubtitleAppearance,
-                subtitleMatchesDevice = state.subtitleMatchesDevice,
-                onSubtitleMatchesDeviceChanged = viewModel::setSubtitleMatchesDevice,
-                subtitleUsesDeviceOverride = state.subtitleUsesDeviceOverride,
-                onSubtitleDeviceOverrideChanged = viewModel::setSubtitleDeviceOverrideEnabled,
-            )
+
+        if (state.hasPlaybackOverrides) {
+            item(key = "reset") {
+                PlaybackResetSection(onResetPlaybackOverrides = viewModel::resetPlaybackOverrides)
+            }
         }
-        item(key = "text") {
-            SubtitleTextSection(
-                appearance = state.subtitleAppearance,
-                enabled = customAppearance,
-                showTextOpacity = state.subtitleTextOpacitySupported,
-                onEdit = viewModel::editSubtitleAppearance,
-            )
-        }
-        item(key = "background") {
-            SubtitleBackgroundSection(
-                appearance = state.subtitleAppearance,
-                enabled = customAppearance,
-                onEdit = viewModel::editSubtitleAppearance,
-            )
-        }
-        item(key = "layout") {
-            SubtitleLayoutSection(
-                appearance = state.subtitleAppearance,
-                enabled = customAppearance,
-                onEdit = viewModel::editSubtitleAppearance,
+    }
+
+    if (inPane) {
+        SettingsSplitDetailLazyColumn(content = body)
+    } else {
+        SettingsPageScaffold(
+            title = stringResource(CommonR.string.settings_category_playback),
+            onBackClick = onBackClick,
+            content = body,
+        )
+    }
+}
+
+@Composable
+fun SettingsPlaybackAdvancedScreen(viewModel: SettingsViewModel, onBackClick: () -> Unit) {
+    val state by viewModel.uiState.collectAsState()
+    SettingsPageScaffold(
+        title = stringResource(CommonR.string.settings_playback_advanced),
+        onBackClick = onBackClick,
+    ) {
+        item(key = "advanced") {
+            UnsavedSettingsCard(SettingsPage.Playback, state, viewModel)
+            PlaybackAdvancedSection(
+                hdrEnabled = state.hdrEnabled,
+                dolbyVisionEnabled = state.dolbyVisionEnabled,
+                dvProfile7HDR10Fallback = state.dvProfile7HDR10Fallback,
+                onHdrEnabledChanged = viewModel::setHdrEnabled,
+                onDolbyVisionEnabledChanged = viewModel::setDolbyVisionEnabled,
+                onDvProfile7HDR10FallbackChanged = viewModel::setDvProfile7HDR10Fallback,
             )
         }
     }
 }
 
-/** Downloads (Apple `DownloadsSettingsView`): Downloads, Cleanup, Storage. */
+@Composable
+internal fun SettingsPlaybackAdvancedPane(viewModel: SettingsViewModel) {
+    val state by viewModel.uiState.collectAsState()
+    SettingsSplitDetailLazyColumn {
+        item(key = "advanced") {
+            UnsavedSettingsCard(SettingsPage.Playback, state, viewModel)
+            PlaybackAdvancedSection(
+                hdrEnabled = state.hdrEnabled,
+                dolbyVisionEnabled = state.dolbyVisionEnabled,
+                dvProfile7HDR10Fallback = state.dvProfile7HDR10Fallback,
+                onHdrEnabledChanged = viewModel::setHdrEnabled,
+                onDolbyVisionEnabledChanged = viewModel::setDolbyVisionEnabled,
+                onDvProfile7HDR10FallbackChanged = viewModel::setDvProfile7HDR10Fallback,
+            )
+        }
+    }
+}
+
+// =============================================================================
+// 4. Subtitles (Sticky Pinned Preview + Tracks + Appearance)
+// =============================================================================
+
+@Composable
+fun SettingsSubtitlesScreen(viewModel: SettingsViewModel, onBackClick: () -> Unit) {
+    SettingsSubtitlesHost(
+        viewModel = viewModel,
+        inPane = false,
+        onBackClick = onBackClick,
+    )
+}
+
+@Composable
+internal fun SettingsSubtitlesPane(viewModel: SettingsViewModel) {
+    SettingsSubtitlesHost(
+        viewModel = viewModel,
+        inPane = true,
+        onBackClick = {},
+    )
+}
+
+@Composable
+private fun SettingsSubtitlesHost(
+    viewModel: SettingsViewModel,
+    inPane: Boolean,
+    onBackClick: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsState()
+    var previewRange by rememberSaveable { mutableStateOf(SubtitleDynamicRange.Sdr) }
+    val previewBrightness = effectiveSubtitleBrightness(
+        brightness = state.subtitleBrightness,
+        matchesDevice = state.subtitleMatchesDevice,
+        range = previewRange,
+        supported = state.subtitleBrightnessSupported,
+    )
+
+    val pinPreview = androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.2f &&
+        androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp >= 600
+    val stickyPreview: @Composable () -> Unit = {
+        PinnedSubtitlePreview(
+            appearance = state.effectiveSubtitleAppearance,
+            brightness = previewBrightness,
+            previewRange = previewRange,
+            onPreviewRangeChanged = { previewRange = it },
+            showRangeChips = state.subtitleBrightnessSupported && !state.subtitleMatchesDevice,
+        )
+    }
+
+    val body: LazyListScope.() -> Unit = {
+        if (!pinPreview) item(key = "preview") { stickyPreview() }
+        item(key = "tracks") {
+            UnsavedSettingsCard(SettingsPage.Subtitles, state, viewModel)
+            SubtitleTracksSection(
+                subtitleLanguage = state.subtitleLanguage,
+                subtitleLanguageKnown = state.subtitleLanguageKnown,
+                subtitleLanguageSuggestions = state.subtitleLanguageSuggestions,
+                subtitleFallbackLanguage = state.subtitleFallbackLanguage.takeIf { state.subtitleFallbackSupported },
+                subtitleMode = state.subtitleMode,
+                showForcedSubtitles = state.showForcedSubtitles,
+                onLanguageChanged = viewModel::setSubtitleLanguage,
+                onFallbackLanguageChanged = viewModel::setSubtitleFallbackLanguage,
+                onModeChanged = viewModel::setSubtitleMode,
+                onAlwaysOnWithLanguage = viewModel::setAlwaysOnWithLanguage,
+                onForcedSubtitlesChanged = viewModel::setShowForcedSubtitles,
+            )
+        }
+        item(key = "appearance") {
+            SubtitleAppearanceControlsSection(
+                appearance = state.subtitleAppearance,
+                brightness = state.subtitleBrightness,
+                subtitleMatchesDevice = state.subtitleMatchesDevice,
+                subtitleUsesDeviceOverride = state.subtitleUsesDeviceOverride,
+                showTextOpacity = state.subtitleTextOpacitySupported,
+                showBrightness = state.subtitleBrightnessSupported,
+                onSubtitleMatchesDeviceChanged = viewModel::setSubtitleMatchesDevice,
+                onSubtitleDeviceOverrideChanged = viewModel::setSubtitleDeviceOverrideEnabled,
+                onEditAppearance = viewModel::editSubtitleAppearance,
+                onBrightnessChanged = viewModel::setSubtitleBrightness,
+                onPreviewRangeChanged = { previewRange = it },
+                onResetStyle = viewModel::resetSubtitleStyle,
+            )
+        }
+    }
+
+    if (inPane) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (pinPreview) Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = SettingsDimens.pageGutter, vertical = 8.dp),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Box(Modifier.widthIn(max = SettingsDimens.pageMaxWidth)) { stickyPreview() }
+            }
+            SettingsSplitDetailLazyColumn(
+                modifier = Modifier.weight(1f),
+                content = body,
+            )
+        }
+    } else {
+        SettingsPageScaffold(
+            title = stringResource(CommonR.string.settings_category_subtitles),
+            onBackClick = onBackClick,
+            stickyHeader = if (pinPreview) stickyPreview else null,
+            content = body,
+        )
+    }
+}
+
+// =============================================================================
+// 5. Downloads (Capability-gated, inverted Suggest removing watched per gpt-6)
+// =============================================================================
+
 @Composable
 fun SettingsDownloadsScreen(
     viewModel: SettingsViewModel,
     downloadsViewModel: DownloadsViewModel,
     onBackClick: () -> Unit,
 ) {
+    SettingsDownloadsHost(
+        viewModel = viewModel,
+        downloadsViewModel = downloadsViewModel,
+        inPane = false,
+        onBackClick = onBackClick,
+    )
+}
+
+@Composable
+internal fun SettingsDownloadsPane(
+    viewModel: SettingsViewModel,
+    downloadsViewModel: DownloadsViewModel,
+) {
+    SettingsDownloadsHost(
+        viewModel = viewModel,
+        downloadsViewModel = downloadsViewModel,
+        inPane = true,
+        onBackClick = {},
+    )
+}
+
+@Composable
+private fun SettingsDownloadsHost(
+    viewModel: SettingsViewModel,
+    downloadsViewModel: DownloadsViewModel,
+    inPane: Boolean,
+    onBackClick: () -> Unit,
+) {
     val state by viewModel.uiState.collectAsState()
     val downloadsState by downloadsViewModel.uiState.collectAsState()
+    val canMonitorSeries by koinInject<org.siloserver.silo.common.downloads.SeriesMonitors>().canMonitor.collectAsState(initial = false)
     var showRemoveAllDownloadsConfirm by rememberSaveable { mutableStateOf(false) }
+    val storage: DownloadStorage = koinInject()
+    // The space shown beside the limit includes other profiles. Deletion stays scoped.
+    val deviceUsage by produceState(downloadsState.totalBytesUsed, downloadsState.totalBytesUsed) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { storage.totalBytesUsed() }.getOrDefault(downloadsState.totalBytesUsed)
+        }
+    }
 
-    SettingsPageScaffold(title = stringResource(CommonR.string.settings_downloads_title), onBackClick = onBackClick) {
+    val body: LazyListScope.() -> Unit = {
         item(key = "downloads") {
             SettingsSection(
                 title = stringResource(CommonR.string.settings_downloads_title),
@@ -333,6 +796,7 @@ fun SettingsDownloadsScreen(
                     label = stringResource(CommonR.string.settings_downloads_wifiOnly),
                     checked = state.downloadsWifiOnly,
                     onCheckedChange = viewModel::setDownloadsWifiOnly,
+                    showDivider = false,
                 )
                 SettingsDropdownRow(
                     label = stringResource(CommonR.string.settings_downloads_quality),
@@ -340,25 +804,32 @@ fun SettingsDownloadsScreen(
                     options = state.downloadQualityOptions,
                     onOptionSelected = viewModel::setDefaultDownloadQuality,
                 )
-            }
-        }
-        item(key = "cleanup") {
-            SettingsSection(
-                title = stringResource(CommonR.string.settings_downloads_cleanup),
-                footer = stringResource(CommonR.string.settings_downloads_cleanupFooter),
-            ) {
+                // Inverted boolean mapping to keepWatchedDownloads (`gpt-6`)
                 SettingsSwitchRow(
-                    label = stringResource(CommonR.string.settings_downloads_keepWatched),
-                    checked = state.keepWatchedDownloads,
-                    onCheckedChange = viewModel::setKeepWatchedDownloads,
+                    label = stringResource(CommonR.string.settings_downloads_suggestRemovingWatched),
+                    description = stringResource(CommonR.string.settings_downloads_suggestRemovingWatchedCaption),
+                    checked = !state.keepWatchedDownloads,
+                    onCheckedChange = { suggestRemoving -> viewModel.setKeepWatchedDownloads(!suggestRemoving) },
                 )
+                if (canMonitorSeries) {
+                    SettingsSwitchRow(
+                        label = stringResource(CommonR.string.downloads_settings_deleteWatched),
+                        description = stringResource(CommonR.string.settings_downloads_autoDeleteNewSubscriptionsCaption),
+                        checked = state.deleteWatchedForNewMonitors,
+                        onCheckedChange = viewModel::setDeleteWatchedForNewMonitors,
+                    )
+                }
             }
         }
         item(key = "storage") {
-            SettingsSection(title = stringResource(CommonR.string.settings_downloads_storage)) {
+            SettingsSection(
+                title = stringResource(CommonR.string.settings_downloads_storage),
+                footer = stringResource(CommonR.string.downloads_device_storageHelp),
+            ) {
+                DownloadLimitRow()
                 SettingsNavigationRow(
                     label = stringResource(CommonR.string.settings_downloads_used),
-                    value = formatBytes(downloadsState.totalBytesUsed, currentFormatLocale()),
+                    value = formatBytes(deviceUsage, currentFormatLocale()),
                 )
                 if (!downloadsState.isEmpty || downloadsState.totalBytesUsed > 0L) {
                     SettingsDestructiveRow(
@@ -375,6 +846,16 @@ fun SettingsDownloadsScreen(
                 }
             }
         }
+    }
+
+    if (inPane) {
+        SettingsSplitDetailLazyColumn(content = body)
+    } else {
+        SettingsPageScaffold(
+            title = stringResource(CommonR.string.settings_category_downloads),
+            onBackClick = onBackClick,
+            content = body,
+        )
     }
 
     if (showRemoveAllDownloadsConfirm) {
@@ -401,15 +882,320 @@ fun SettingsDownloadsScreen(
     }
 }
 
-/**
- * Notifications. The Apple apps have no in-app notification preferences;
- * Android keeps them on their own page under Preferences.
- */
+// =============================================================================
+// 6. Account & Server (+ External sign-in disclosure screen)
+// =============================================================================
+
+@Composable
+fun SettingsAccountServerScreen(
+    viewModel: SettingsViewModel,
+    signInViewModel: SignInSettingsViewModel,
+    onBackClick: () -> Unit,
+    onSwitchProfile: () -> Unit,
+    onNavigateToServers: () -> Unit,
+    onPairDevice: () -> Unit,
+    onOpenExternalSignIn: () -> Unit,
+) {
+    SettingsAccountServerHost(
+        viewModel = viewModel,
+        signInViewModel = signInViewModel,
+        inPane = false,
+        onBackClick = onBackClick,
+        onSwitchProfile = onSwitchProfile,
+        onNavigateToServers = onNavigateToServers,
+        onPairDevice = onPairDevice,
+        onOpenExternalSignIn = onOpenExternalSignIn,
+    )
+}
+
+@Composable
+internal fun SettingsAccountServerPane(
+    viewModel: SettingsViewModel,
+    signInViewModel: SignInSettingsViewModel,
+    onSwitchProfile: () -> Unit,
+    onNavigateToServers: () -> Unit,
+    onPairDevice: () -> Unit,
+    onOpenExternalSignIn: () -> Unit,
+) {
+    SettingsAccountServerHost(
+        viewModel = viewModel,
+        signInViewModel = signInViewModel,
+        inPane = true,
+        onBackClick = {},
+        onSwitchProfile = onSwitchProfile,
+        onNavigateToServers = onNavigateToServers,
+        onPairDevice = onPairDevice,
+        onOpenExternalSignIn = onOpenExternalSignIn,
+    )
+}
+
+@Composable
+private fun SettingsAccountServerHost(
+    viewModel: SettingsViewModel,
+    signInViewModel: SignInSettingsViewModel,
+    inPane: Boolean,
+    onBackClick: () -> Unit,
+    onSwitchProfile: () -> Unit,
+    onNavigateToServers: () -> Unit,
+    onPairDevice: () -> Unit,
+    onOpenExternalSignIn: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsState()
+    val signInState by signInViewModel.uiState.collectAsState()
+
+    val body: LazyListScope.() -> Unit = {
+        item(key = "active-server") {
+            SettingsAccountCard(
+                profile = state.activeProfile,
+                user = state.user,
+                serverLabel = state.serverLabel,
+                onClick = onSwitchProfile,
+            )
+        }
+        item(key = "server-actions") {
+            SettingsSection(title = stringResource(CommonR.string.settings_category_accountServer)) {
+                SettingsNavigationRow(
+                    label = stringResource(CommonR.string.accounts_title),
+                    value = state.serverLabel ?: stringResource(CommonR.string.settings_overview_notConnected),
+                    onClick = onNavigateToServers,
+                )
+                SettingsNavigationRow(
+                    label = stringResource(CommonR.string.signInTv_settingsLabel),
+                    onClick = onPairDevice,
+                )
+                if (signInState.visible) {
+                    SettingsNavigationRow(
+                        label = stringResource(CommonR.string.settings_signIn_title),
+                        onClick = onOpenExternalSignIn,
+                    )
+                }
+            }
+        }
+    }
+
+    if (inPane) {
+        SettingsSplitDetailLazyColumn(content = body)
+    } else {
+        SettingsPageScaffold(
+            title = stringResource(CommonR.string.settings_category_accountServer),
+            onBackClick = onBackClick,
+            content = body,
+        )
+    }
+}
+
+@Composable
+fun SettingsExternalSignInScreen(
+    signInViewModel: SignInSettingsViewModel = koinViewModel(),
+    onBackClick: () -> Unit,
+) {
+    SettingsPageScaffold(
+        title = stringResource(CommonR.string.settings_signIn_title),
+        onBackClick = onBackClick,
+    ) {
+        item(key = "external-sign-in") {
+            SignInSection(viewModel = signInViewModel)
+        }
+    }
+}
+
+@Composable
+internal fun SettingsExternalSignInPane(
+    signInViewModel: SignInSettingsViewModel = koinViewModel(),
+) {
+    SettingsSplitDetailLazyColumn {
+        item(key = "external-sign-in") {
+            SignInSection(viewModel = signInViewModel)
+        }
+    }
+}
+
+// =============================================================================
+// 7. Support & About (+ Acknowledgements)
+// =============================================================================
+
+@Composable
+fun SettingsSupportAboutScreen(
+    diagnosticsViewModel: DiagnosticsViewModel,
+    onBackClick: () -> Unit,
+    onReportSelected: (String) -> Unit,
+    onOpenAcknowledgements: () -> Unit,
+) {
+    SettingsSupportAboutHost(
+        diagnosticsViewModel = diagnosticsViewModel,
+        inPane = false,
+        onBackClick = onBackClick,
+        onReportSelected = onReportSelected,
+        onOpenAcknowledgements = onOpenAcknowledgements,
+    )
+}
+
+@Composable
+internal fun SettingsSupportAboutPane(
+    diagnosticsViewModel: DiagnosticsViewModel,
+    onReportSelected: (String) -> Unit,
+    onOpenAcknowledgements: () -> Unit,
+) {
+    SettingsSupportAboutHost(
+        diagnosticsViewModel = diagnosticsViewModel,
+        inPane = true,
+        onBackClick = {},
+        onReportSelected = onReportSelected,
+        onOpenAcknowledgements = onOpenAcknowledgements,
+    )
+}
+
+@Composable
+private fun SettingsSupportAboutHost(
+    diagnosticsViewModel: DiagnosticsViewModel,
+    inPane: Boolean,
+    onBackClick: () -> Unit,
+    onReportSelected: (String) -> Unit,
+    onOpenAcknowledgements: () -> Unit,
+) {
+    val diagnosticsState by diagnosticsViewModel.state.collectAsState()
+    val uriHandler = LocalUriHandler.current
+    val versionLabel = clientVersionLabel(BuildConfig.VERSION_NAME, BuildConfig.BUILD_NUMBER)
+    var confirmAlways by rememberSaveable { mutableStateOf(false) }
+
+    val body: LazyListScope.() -> Unit = {
+        diagnosticsSettingsSections(
+            state = diagnosticsState,
+            onConsentChanged = diagnosticsViewModel::setConsent,
+            onRequestConfirmAlways = { confirmAlways = true },
+            onDestinationChanged = diagnosticsViewModel::setDestination,
+            onDebugLoggingChanged = diagnosticsViewModel::setDebugLogging,
+            onSendNow = { diagnosticsViewModel.captureNow(onReportSelected) },
+            onStartCapture = diagnosticsViewModel::startTimedCapture,
+            onStopCapture = { diagnosticsViewModel.stopTimedCapture(onReportSelected) },
+            onCancelCapture = diagnosticsViewModel::cancelTimedCapture,
+            onReportSelected = onReportSelected,
+        )
+
+        item(key = "about") {
+            SettingsSection(title = stringResource(CommonR.string.settings_about_title)) {
+                SettingsNavigationRow(
+                    label = stringResource(CommonR.string.settings_about_version),
+                    value = versionLabel,
+                )
+                SettingsNavigationRow(
+                    label = stringResource(CommonR.string.settings_about_privacyPolicy),
+                    onClick = { uriHandler.openUri(SettingsAcknowledgements.PRIVACY_POLICY_URL) },
+                )
+                SettingsNavigationRow(
+                    label = stringResource(CommonR.string.settings_about_acknowledgements),
+                    onClick = onOpenAcknowledgements,
+                )
+                SettingsNavigationRow(
+                    label = stringResource(CommonR.string.settings_about_sourceCode),
+                    onClick = { uriHandler.openUri(SettingsAcknowledgements.SOURCE_CODE_URL) },
+                )
+            }
+        }
+    }
+
+    if (inPane) {
+        SettingsSplitDetailLazyColumn(content = body)
+    } else {
+        SettingsPageScaffold(
+            title = stringResource(CommonR.string.settings_category_supportAbout),
+            onBackClick = onBackClick,
+            content = body,
+        )
+    }
+
+    if (confirmAlways && !diagnosticsState.isChild && diagnosticsState.allowsAutomaticUpload) {
+        DiagnosticsConfirmAlwaysDialog(
+            onConfirm = {
+                confirmAlways = false
+                diagnosticsViewModel.setConsent(DiagnosticsConsentMode.ALWAYS)
+            },
+            onDismiss = { confirmAlways = false },
+        )
+    }
+}
+
+@Composable
+fun SettingsAcknowledgementsScreen(
+    onBackClick: () -> Unit,
+) {
+    SettingsAcknowledgementsHost(
+        inPane = false,
+        onBackClick = onBackClick,
+    )
+}
+
+@Composable
+internal fun SettingsAcknowledgementsPane() {
+    SettingsAcknowledgementsHost(
+        inPane = true,
+        onBackClick = {},
+    )
+}
+
+@Composable
+private fun SettingsAcknowledgementsHost(
+    inPane: Boolean,
+    onBackClick: () -> Unit,
+) {
+    val uriHandler = LocalUriHandler.current
+    val body: LazyListScope.() -> Unit = {
+        item(key = "services") {
+            SettingsSection(
+                title = stringResource(CommonR.string.settings_about_servicesHeader),
+                footer = stringResource(CommonR.string.settings_about_trademarkNotice),
+            ) {
+                SettingsAcknowledgements.serviceCredits.forEachIndexed { index, credit ->
+                    val desc = buildString {
+                        append(stringResource(credit.descriptionRes))
+                        if (!credit.extraNotice.isNullOrBlank()) {
+                            append(" ")
+                            append(credit.extraNotice)
+                        }
+                    }
+                    SettingsRow(
+                        label = credit.name,
+                        description = desc,
+                        showDivider = index > 0,
+                    )
+                }
+            }
+        }
+        item(key = "open-source") {
+            SettingsSection(
+                title = stringResource(CommonR.string.settings_about_openSourceHeader),
+                footer = stringResource(CommonR.string.settings_about_openSourceFooter),
+            ) {
+                SettingsNavigationRow(
+                    label = stringResource(CommonR.string.settings_about_sourceCode),
+                    onClick = { uriHandler.openUri(SettingsAcknowledgements.SOURCE_CODE_URL) },
+                )
+            }
+        }
+    }
+
+    if (inPane) {
+        SettingsSplitDetailLazyColumn(content = body)
+    } else {
+        SettingsPageScaffold(
+            title = stringResource(CommonR.string.settings_about_acknowledgements),
+            onBackClick = onBackClick,
+            content = body,
+        )
+    }
+}
+
+// =============================================================================
+// Legacy direct routes kept working if reached via back-stack or deep link
+// =============================================================================
+
 @Composable
 fun SettingsNotificationsScreen(viewModel: SettingsViewModel, onBackClick: () -> Unit) {
     val state by viewModel.uiState.collectAsState()
-
-    SettingsPageScaffold(title = stringResource(CommonR.string.settings_notifications_title), onBackClick = onBackClick) {
+    SettingsPageScaffold(
+        title = stringResource(CommonR.string.settings_notifications_title),
+        onBackClick = onBackClick,
+    ) {
         item(key = "in-app") {
             SettingsSection(
                 title = null,
@@ -419,6 +1205,7 @@ fun SettingsNotificationsScreen(viewModel: SettingsViewModel, onBackClick: () ->
                     label = stringResource(CommonR.string.settings_notifications_inApp),
                     checked = state.notificationsEnabled,
                     onCheckedChange = viewModel::setNotificationsEnabled,
+                    showDivider = false,
                 )
             }
         }
@@ -426,27 +1213,13 @@ fun SettingsNotificationsScreen(viewModel: SettingsViewModel, onBackClick: () ->
             item(key = "topics") {
                 SettingsSection(
                     title = stringResource(CommonR.string.settings_notifications_topics),
-                    footer = stringResource(CommonR.string.settings_notifications_topicsFooter),
+                    footer = stringResource(CommonR.string.settings_notifications_nextUpFooter),
                 ) {
-                    SettingsSwitchRow(
-                        label = stringResource(CommonR.string.menu_favorites),
-                        checked = state.notifyFavorites,
-                        onCheckedChange = viewModel::setNotifyFavorites,
-                    )
-                    SettingsSwitchRow(
-                        label = stringResource(CommonR.string.menu_watchlist),
-                        checked = state.notifyWatchlist,
-                        onCheckedChange = viewModel::setNotifyWatchlist,
-                    )
-                    SettingsSwitchRow(
-                        label = stringResource(CommonR.string.home_section_continueWatching),
-                        checked = state.notifyContinueWatching,
-                        onCheckedChange = viewModel::setNotifyContinueWatching,
-                    )
                     SettingsSwitchRow(
                         label = stringResource(CommonR.string.home_section_nextUp),
                         checked = state.notifyNextUp,
                         onCheckedChange = viewModel::setNotifyNextUp,
+                        showDivider = false,
                     )
                 }
             }
@@ -454,17 +1227,15 @@ fun SettingsNotificationsScreen(viewModel: SettingsViewModel, onBackClick: () ->
     }
 }
 
-/**
- * Profile Selection (Apple Settings → General → Profile Selection): whether
- * Silo reopens the last profile or asks who's watching. The choice is kept on
- * this phone or tablet only and never sent to the server.
- */
 @Composable
 fun SettingsProfileSelectionScreen(onBackClick: () -> Unit) {
     val preferences: ProfileLaunchPreferences = koinInject()
     val launchState by preferences.state.collectAsState()
 
-    SettingsPageScaffold(title = stringResource(CommonR.string.settings_control_profileSelection), onBackClick = onBackClick) {
+    SettingsPageScaffold(
+        title = stringResource(CommonR.string.settings_control_profileSelection),
+        onBackClick = onBackClick,
+    ) {
         item(key = "profile-selection") {
             SettingsSection(
                 title = null,
@@ -483,4 +1254,56 @@ fun SettingsProfileSelectionScreen(onBackClick: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+internal fun SettingsSplitDetailLazyColumn(
+    modifier: Modifier = Modifier,
+    content: LazyListScope.() -> Unit,
+) {
+    SettingsPageColumn(
+        modifier = modifier.fillMaxSize(),
+        topPadding = SettingsDimens.pageTopPadding,
+        content = content,
+    )
+}
+
+/**
+ * The scrolling column of a settings page. Its content stops at
+ * [SettingsDimens.pageMaxWidth] and stays centred, while the whole width scrolls.
+ */
+@Composable
+internal fun SettingsPageColumn(
+    topPadding: Dp,
+    modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
+    content: LazyListScope.() -> Unit,
+) {
+    BoxWithConstraints(modifier) {
+        val sidePadding = maxOf(SettingsDimens.pageGutter, (maxWidth - SettingsDimens.pageMaxWidth) / 2)
+        LazyColumn(
+            state = state,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = sidePadding,
+                end = sidePadding,
+                top = topPadding,
+                bottom = SettingsDimens.pageBottomSpacer,
+            ),
+            verticalArrangement = Arrangement.spacedBy(SettingsDimens.sectionGap),
+            content = content,
+        )
+    }
+}
+
+/** The active server's display name, or the host of its address when no saved server is active. */
+internal val SettingsUiState.serverLabel: String?
+    get() = serverName.ifBlank { serverHostForSettings(serverUrl) }
+
+private fun serverHostForSettings(serverUrl: String): String? {
+    if (serverUrl.isBlank()) return null
+    return serverUrl
+        .substringAfter("://", serverUrl)
+        .substringBefore('/')
+        .ifBlank { serverUrl }
 }

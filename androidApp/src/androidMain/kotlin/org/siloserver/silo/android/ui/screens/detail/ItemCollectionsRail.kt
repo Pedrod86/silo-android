@@ -16,13 +16,15 @@ import org.siloserver.silo.android.ui.components.CardStyle
 import org.siloserver.silo.android.ui.components.CollectionPosterRow
 import org.siloserver.silo.android.ui.components.ExploreAllCard
 import org.siloserver.silo.android.ui.components.MediaCard
+import org.siloserver.silo.android.ui.components.posterRowCardWidth
 import org.siloserver.silo.android.ui.components.rememberCollectionOwnerName
 import org.siloserver.silo.android.ui.components.sharedArtworkAspectRatio
 import org.siloserver.silo.common.R as CommonR
-import org.siloserver.silo.common.cards.LocalCardPresentation
 import org.siloserver.silo.common.i18n.stringResourceWithNames
+import org.siloserver.silo.common.i18n.text
 import org.siloserver.silo.common.ui.components.DeferImagePresentationWhileScrolling
 import org.siloserver.silo.model.catalog.BrowseItem
+import org.siloserver.silo.model.catalog.cardYears
 import org.siloserver.silo.model.section.SectionCollectionCard
 import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.viewmodel.DetailSeeds
@@ -41,7 +43,7 @@ internal fun ItemCollectionsRail(
     onItemClick: (BrowseItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cardWidth = 120.dp * LocalCardPresentation.current.posterSize.posterScale
+    val cardWidth = posterRowCardWidth()
     Column(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier,
@@ -60,7 +62,8 @@ internal fun ItemCollectionsRail(
                             posterThumbhash = item.posterThumbhash,
                             detailBackdropUrl = item.backdropUrl,
                             detailBackdropThumbhash = item.backdropThumbhash,
-                            year = item.year?.takeIf { it > 0 },
+                            subtitle = item.cardYears()?.text(),
+                            subtitleMaxLines = 1,
                             type = item.type,
                             userState = item.userState,
                             progress = null,

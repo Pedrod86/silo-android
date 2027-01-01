@@ -87,9 +87,12 @@ class AndroidServerRegistry(
 
     override suspend fun addOrUpdate(url: String, fetchedName: String?): String {
         val normalized = normalizeUrl(url)
-        val id = idFor(normalized)
-        mutex.withLock {
-            val existing = _entries.value.firstOrNull { it.id == id }
+        return mutex.withLock {
+            // A verified Sync deployment keeps its original local ID when its working URL changes.
+            val existing = _entries.value.firstOrNull { it.url == normalized }
+            val derived = idFor(normalized)
+            val id = existing?.id ?: derived.takeUnless { candidate -> _entries.value.any { it.id == candidate } }
+                ?: java.util.UUID.randomUUID().toString()
             val entry = if (existing != null) {
                 existing.copy(
                     url = normalized,
@@ -106,8 +109,8 @@ class AndroidServerRegistry(
             }
             val newEntries = _entries.value.filter { it.id != id } + entry
             persistAndApplyLocked(newEntries, _activeServerId.value)
+            id
         }
-        return id
     }
 
     override suspend fun rename(serverId: String, userOverrideName: String?) {
@@ -162,7 +165,15 @@ class AndroidServerRegistry(
     }
 
     override suspend fun setCachedProfiles(accountId: String, profiles: List<CachedProfile>) {
-        mutex.withLock { updateAccountLocked(accountId) { it.copy(cachedProfiles = profiles) } }
+        mutex.withLock {
+            updateAccountLocked(accountId) { account ->
+                // Older servers can omit sync_id. Keep it only for the same account and profile.
+                val previous = account.cachedProfiles.associateBy { it.id }
+                account.copy(cachedProfiles = profiles.map { profile ->
+                    if (profile.syncId != null) profile else profile.copy(syncId = previous[profile.id]?.syncId)
+                })
+            }
+        }
     }
 
     override suspend fun setMaxProfiles(accountId: String, maxProfiles: Int?) {
@@ -187,10 +198,33 @@ class AndroidServerRegistry(
         persistAndApplyLocked(state.copy(accounts = state.accounts.map { if (it.localAccountId == accountId) updated else it }))
     }
 
-    override suspend fun remove(serverId: String) {
+    override suspend fun remove(serverId: String) = removeOnce(serverId, confirmed = {})
+
+    override suspend fun removeIfUnused(serverId: String): Boolean = try {
+        removeOnce(serverId, confirmed = { if (!isUnused(serverId)) throw ServerInUseException() })
+        true
+    } catch (_: ServerInUseException) {
+        false
+    }
+
+    private suspend fun isUnused(serverId: String): Boolean = mutex.withLock {
+        state.entries.any { it.id == serverId && !it.legacyDataUnclaimed } &&
+            state.accounts.none { it.serverId == serverId }
+    }
+
+    private class ServerInUseException : IllegalStateException("the server is in use")
+
+    /**
+     * [confirmed] runs inside the transition, before anyone is told of the
+     * removal, and stops it by throwing. A sign-in saves its account in a
+     * transition of its own ([commitAccountReplacement]), so what [confirmed]
+     * saw still holds when the server goes.
+     */
+    private suspend fun removeOnce(serverId: String, confirmed: suspend () -> Unit) {
         identityTransitions.changing(
             kind = IdentityTransitionKind.SERVER_REMOVE,
             target = {
+                confirmed()
                 IdentityTransitionTarget(
                     serverId = serverId,
                     affectsCurrentIdentity = _activeServerId.value == serverId,
@@ -226,7 +260,7 @@ class AndroidServerRegistry(
                     } else {
                         mostRecentAccount(remainingAccounts, resolvedActive)
                     },
-                )
+                ).closingLastProfile(editor)
                 editor.putString(KEY_REGISTRY_STATE, json.encodeToString(next))
                 check(commitEditor(editor)) { "unable to durably remove server" }
                 applyStateLocked(next)
@@ -242,7 +276,9 @@ class AndroidServerRegistry(
         }
     }
 
-    override suspend fun switchTo(serverId: String) {
+    override suspend fun switchTo(serverId: String) = switchTo(serverId, keepsProfile = false)
+
+    override suspend fun switchTo(serverId: String, keepsProfile: Boolean) {
         identityTransitions.changing(IdentityTransitionKind.SERVER_SWITCH) {
             mutex.withLock {
                 if (state.entries.none { it.id == serverId }) return@withLock
@@ -251,12 +287,12 @@ class AndroidServerRegistry(
                         entry.copy(lastUsedAtEpochMs = System.currentTimeMillis())
                     } else entry
                 }
-                persistAndApplyLocked(updated, serverId)
+                persistAndApplyLocked(updated, serverId, keepsProfile)
             }
         }
     }
 
-    override suspend fun switchToAccount(serverId: String, accountId: String?) {
+    override suspend fun switchToAccount(serverId: String, accountId: String?, keepsProfile: Boolean) {
         identityTransitions.changing(IdentityTransitionKind.SERVER_SWITCH) {
             mutex.withLock {
                 if (state.entries.none { it.id == serverId }) return@withLock
@@ -273,6 +309,7 @@ class AndroidServerRegistry(
                         activeServerId = serverId,
                         activeAccountId = accountId,
                     ),
+                    keepsProfile,
                 )
             }
         }
@@ -362,6 +399,32 @@ class AndroidServerRegistry(
 
     /** Where [commitAccountReplacement] put the session: the account and its (possibly kept) profile. */
     internal data class AccountReplacement(val accountId: String, val profileId: String?)
+
+    /**
+     * Closes [profileId] on [accountId], active or not: the account stops
+     * remembering it and its PIN proof goes, in one commit, so a process that
+     * ends right after can't bring it back. Nothing changes when the account
+     * has another profile open. If the disk refuses the write, the profile is
+     * still closed for this process, and the next write tries again.
+     */
+    internal suspend fun commitProfileClose(serverId: String, accountId: String, profileId: String) {
+        mutex.withLock {
+            val account = state.accounts.firstOrNull { it.localAccountId == accountId && it.serverId == serverId } ?: return
+            val idKey = accountScopedKey(serverId, accountId, EncryptedTokenManagerImpl.KEY_PROFILE_ID)
+            if ((prefs.getString(idKey, null) ?: account.profileId) != profileId) return
+            val next = state.copy(
+                accounts = state.accounts.map { if (it.localAccountId == accountId) it.copy(profileId = null) else it },
+            )
+            val editor = prefs.edit()
+                .putString(KEY_REGISTRY_STATE, json.encodeToString(next))
+                .remove(idKey)
+                .remove(accountScopedKey(serverId, accountId, EncryptedTokenManagerImpl.KEY_PROFILE_TOKEN))
+            if (!commitEditor(editor)) {
+                android.util.Log.w("AndroidServerRegistry", "closing a profile was not saved yet")
+            }
+            applyStateLocked(next)
+        }
+    }
 
     /**
      * Ends [accountId]'s session. A sign-out ([expired] false) deletes the
@@ -476,18 +539,36 @@ class AndroidServerRegistry(
         _activeEntry.value = derived.firstOrNull { it.id == resolvedActive }
     }
 
-    private fun persistAndApplyLocked(entries: List<ServerEntry>, activeServerId: String?) {
+    private fun persistAndApplyLocked(entries: List<ServerEntry>, activeServerId: String?, keepsProfile: Boolean = false) {
         val accountId = if (activeServerId == state.activeServerId) {
             state.activeAccountId
         } else {
             mostRecentAccount(state.accounts, activeServerId)
         }
-        persistAndApplyLocked(state.copy(entries = entries, activeServerId = activeServerId, activeAccountId = accountId))
+        persistAndApplyLocked(
+            state.copy(entries = entries, activeServerId = activeServerId, activeAccountId = accountId),
+            keepsProfile,
+        )
     }
 
-    private fun persistAndApplyLocked(next: RegistryState) {
-        prefs.edit().putString(KEY_REGISTRY_STATE, json.encodeToString(next)).apply()
-        applyStateLocked(next)
+    private fun persistAndApplyLocked(next: RegistryState, keepsProfile: Boolean = false) {
+        val editor = prefs.edit()
+        val saved = if (keepsProfile) next else next.closingLastProfile(editor)
+        editor.putString(KEY_REGISTRY_STATE, json.encodeToString(saved)).apply()
+        applyStateLocked(saved)
+    }
+
+    /**
+     * This state, saved through [editor], with the profile last open on its
+     * active account closed (its id and PIN proof) when that account isn't
+     * the open one yet: nobody has chosen a profile there.
+     */
+    private fun RegistryState.closingLastProfile(editor: SharedPreferences.Editor): RegistryState {
+        val serverId = activeServerId ?: return this
+        val accountId = activeAccountId?.takeIf { it != state.activeAccountId } ?: return this
+        editor.remove(accountScopedKey(serverId, accountId, EncryptedTokenManagerImpl.KEY_PROFILE_ID))
+        editor.remove(accountScopedKey(serverId, accountId, EncryptedTokenManagerImpl.KEY_PROFILE_TOKEN))
+        return copy(accounts = accounts.map { if (it.localAccountId == accountId) it.copy(profileId = null) else it })
     }
 
     private fun mostRecentAccount(accounts: List<AccountEntry>, serverId: String?): String? =

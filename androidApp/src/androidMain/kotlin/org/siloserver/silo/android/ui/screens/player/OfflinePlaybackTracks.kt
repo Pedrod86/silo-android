@@ -21,6 +21,8 @@ internal data class OfflineSubtitlePreferences(
     val preferredLanguage: String?,
     val mode: String?,
     val showForced: Boolean,
+    /** Tried when the download has no subtitle in [preferredLanguage]. */
+    val fallbackLanguage: String? = null,
 )
 
 /**
@@ -41,6 +43,7 @@ internal fun offlineSidecarSubtitleRows(
             label = file.title ?: if (file.hearingImpaired) "SDH" else null,
             source = "external",
             forced = file.forced,
+            hearingImpaired = file.hearingImpaired,
             url = "file://" + java.io.File(file.path).toURI().rawPath,
             // The id the mount gives this sidecar; also keeps two otherwise
             // identical sidecars distinct when the menu resolves a selection.
@@ -75,6 +78,7 @@ internal fun localEmbeddedSubtitleRows(tracks: List<MountedSubtitleTrack>): List
                 label = track.label,
                 source = "embedded",
                 forced = track.forced,
+                hearingImpaired = track.hearingImpaired,
                 url = "",
                 mediaTrackId = track.trackId,
             )

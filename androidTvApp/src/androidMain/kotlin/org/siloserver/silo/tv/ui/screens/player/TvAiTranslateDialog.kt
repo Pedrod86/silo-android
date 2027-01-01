@@ -41,6 +41,7 @@ import androidx.tv.material3.Text
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.i18n.LocaleFormat
 import org.siloserver.silo.common.i18n.displayUppercase
+import org.siloserver.silo.common.ui.LanguageNames
 import org.siloserver.silo.model.playback.PlayerSubtitleInfo
 import org.siloserver.silo.tv.ui.components.rememberTvDialogInitialFocus
 import org.siloserver.silo.tv.ui.theme.DarkBackground
@@ -56,8 +57,10 @@ private enum class TvAiTranslateMode(@StringRes val label: Int) {
  * pickers — no text input. Mode row appears only when both modes are
  * available; otherwise the single available mode is fixed. Submitting flips
  * the dialog body to an in-dialog progress view (percent + progress_message
- * + Cancel). Completion: the VM refreshes the track list, auto-selects
- * `result_subtitle_id`, and bumps `completedNonce` — observed here to dismiss.
+ * + Cancel), and once the job runs the dialog closes so its first lines can be
+ * seen. Opened again, it shows the job's progress. Completion: the VM refreshes
+ * the track list, auto-selects `result_subtitle_id`, and bumps
+ * `completedNonce` — observed here to dismiss.
  */
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -67,7 +70,7 @@ fun TvAiTranslateDialog(
     subtitleSources: List<PlayerSubtitleInfo>,
     /** ExoPlayer audio track entries (ordinal index = server audio track index). */
     audioSources: List<PlayerTrackEntry>,
-    defaultTargetLanguage: String,
+    preferredLanguage: String?,
     onSubmit: (kind: String, sourceIndex: Int, sourceLanguage: String?, targetLanguage: String) -> Unit,
     onCancelJob: () -> Unit,
     onClearError: () -> Unit,
@@ -86,8 +89,12 @@ fun TvAiTranslateDialog(
     var audioSourcePos by remember {
         mutableIntStateOf(audioSources.indexOfFirst { it.isSelected }.coerceAtLeast(0))
     }
-    var targetPos by remember {
-        mutableIntStateOf(tvSubtitleLanguageIndex(defaultTargetLanguage))
+    var targetLanguage by remember { mutableStateOf(LanguageNames.translationCode(preferredLanguage)) }
+    // The language of the audio that plays, as opposed to the one picked as the source.
+    val spokenLanguage = audioSources.firstOrNull { it.isSelected }?.language
+    val interfaceLocale = LocaleFormat.interfaceLocale()
+    val targetLanguages = remember(preferredLanguage, spokenLanguage, interfaceLocale) {
+        LanguageNames.translationChoices(preferredLanguage, spokenLanguage)
     }
     val firstRowFocus = remember { FocusRequester() }
     val initialNonce = remember { aiState.completedNonce }
@@ -137,6 +144,11 @@ fun TvAiTranslateDialog(
     LaunchedEffect(aiState.completedNonce) {
         if (aiState.completedNonce != initialNonce) onDismiss()
     }
+    var submitted by remember { mutableStateOf(false) }
+    val jobRunning = aiState.phase is AiJobPhase.Running
+    LaunchedEffect(jobRunning) {
+        if (jobRunning && submitted) onDismiss()
+    }
 
     Popup(
         alignment = Alignment.Center,
@@ -145,7 +157,9 @@ fun TvAiTranslateDialog(
             focusable = true,
             dismissOnBackPress = true,
             dismissOnClickOutside = true,
-            clippingEnabled = false,
+            // The language list opens over this window and measures itself
+            // against it: with this off the window has no edges.
+            clippingEnabled = true,
         ),
     ) {
         Box(
@@ -157,7 +171,7 @@ fun TvAiTranslateDialog(
             val panelShape = RoundedCornerShape(14.dp)
             Column(
                 modifier = Modifier
-                    .width(340.dp)
+                    .width(TvLanguageDialogWidth)
                     .background(color = DarkBackground.copy(alpha = 0.68f), shape = panelShape)
                     .border(0.6.dp, Color.White.copy(alpha = 0.20f), panelShape)
                     .padding(horizontal = 14.dp, vertical = 14.dp)
@@ -283,19 +297,13 @@ fun TvAiTranslateDialog(
                             }
 
                             if (mode == TvAiTranslateMode.Subtitles || canTranslateTranscript) {
-                                val targetLanguageLabel =
-                                    tvLanguageDisplayName(TvSubtitleLanguageOptions[targetPos])
+                                val targetLanguageLabel = targetLanguages.first { it.code == targetLanguage }.name
                                 val targetTitle = stringResource(CommonR.string.player_aiTranslate_targetLanguage)
-                                TvDialogCyclerRow(
+                                TvLanguageCyclerRow(
                                     title = targetTitle,
-                                    value = targetLanguageLabel,
-                                    onPrevious = {
-                                        targetPos = (targetPos - 1 + TvSubtitleLanguageOptions.size) %
-                                            TvSubtitleLanguageOptions.size
-                                    },
-                                    onNext = {
-                                        targetPos = (targetPos + 1) % TvSubtitleLanguageOptions.size
-                                    },
+                                    choices = targetLanguages,
+                                    selectedCode = targetLanguage,
+                                    onSelect = { targetLanguage = it },
                                     modifier = Modifier.semantics {
                                         contentDescription = "$targetTitle, $targetLanguageLabel"
                                     },
@@ -367,7 +375,7 @@ fun TvAiTranslateDialog(
                                 enabled = !quotaExhausted,
                                 onClick = {
                                     if (phase is AiJobPhase.Failed) onClearError()
-                                    val targetLanguage = TvSubtitleLanguageOptions[targetPos]
+                                    submitted = true
                                     if (mode == TvAiTranslateMode.Subtitles) {
                                         val src = subtitleSources[
                                             subtitleSourcePos.coerceIn(0, subtitleSources.lastIndex),

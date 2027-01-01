@@ -4,15 +4,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.i18n.UiText
+import org.siloserver.silo.common.ui.components.FarmAvatar
+import org.siloserver.silo.model.profile.AdvisoryAgeSupport
 import org.siloserver.silo.model.profile.AssignableLibraries
 import org.siloserver.silo.model.profile.Profile
 import org.siloserver.silo.model.profile.ProfileAccessLimits
 import org.siloserver.silo.model.profile.UpdateProfileRequest
 import org.siloserver.silo.model.profile.canonicalProfileQualityPreference
+import org.siloserver.silo.model.profile.canHaveAllowances
 import org.siloserver.silo.model.profile.hasProfileNamed
+import org.siloserver.silo.model.profile.needsProfileReload
 import org.siloserver.silo.model.profile.withAccessLimits
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.ProfileRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,24 +29,34 @@ import org.siloserver.silo.model.profile.CHOOSE_A_LIBRARY_TEXT
 
 /**
  * Mirrors the phone app's `EditProfileViewModel`. Loads an existing profile by
- * id (via [ProfileRepository.listProfiles], since the repo exposes no
+ * id (via [ProfileRepository.householdProfiles], since the repo exposes no
  * getProfile(id)) and saves through [ProfileRepository.updateProfile].
  */
 data class TvEditProfileUiState(
     val profileId: String = "",
     val name: String = "",
+    val farmAvatarsSupported: Boolean = false,
+    val originalAvatar: String? = null,
     val selectedAvatar: String? = null,
     /** Server-supplied URL for the loaded [selectedAvatar]; see TvProfileFormState. */
     val selectedAvatarUrl: String? = null,
-    val avatarStyleId: String = TvProfileAvatarPresets.DefaultStyleId,
-    val selectedAvatarSeed: String? = null,
-    val avatarBatch: Int = 0,
     val access: ProfileAccessLimits = ProfileAccessLimits(),
     val libraries: AssignableLibraries = AssignableLibraries.Loading,
+    /** The stored profile has a limit that titles can be allowed above. */
+    val canHaveAllowances: Boolean = false,
+    /**
+     * The stored profile has a PIN. Turning it off then puts an empty string in the
+     * request, which ProfileApi sends as the null that removes it. A null pin here is
+     * left out of the request, and the server keeps the PIN.
+     */
+    val hasPin: Boolean = false,
     val pinEnabled: Boolean = false,
     val pin: String = "",
     val qualityPreference: String? = null,
     val subtitleMode: String? = null,
+    /** Null until we have both the profile and its server capabilities. */
+    val requestsAllowedSupported: Boolean? = null,
+    val advisoryAgeSupport: AdvisoryAgeSupport = AdvisoryAgeSupport.None,
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val error: UiText? = null,
@@ -55,49 +71,48 @@ class TvEditProfileViewModel(
     private val _uiState = MutableStateFlow(TvEditProfileUiState(profileId = profileId))
     val uiState: StateFlow<TvEditProfileUiState> = _uiState.asStateFlow()
 
+    /** The management session this form was opened in; it saves in no other. */
+    private val managementSession = profileRepository.householdManagement.generation
+
     /** All profiles from [loadProfile], kept for the rename duplicate check. */
     private var existingProfiles: List<Profile> = emptyList()
 
-    /**
-     * Whether the loaded profile already had a PIN. Needed to distinguish
-     * "remove the existing PIN" (send an explicit empty string) from "there was
-     * never a PIN" (omit the field). The shared Json uses explicitNulls=false,
-     * so a null pin is dropped from the PUT and the server keeps the old value.
-     */
-    private var loadedHasPin: Boolean = false
-
     /** The loaded profile's limits; the save sends only the ones that changed. */
     private var loadedAccess = ProfileAccessLimits()
+    private var libraryLoad: Job? = null
 
     init {
         loadProfile()
-        loadLibraries()
     }
 
     fun loadProfile() {
+        loadLibraries()
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+            _uiState.update { it.copy(isLoading = true, requestsAllowedSupported = null, error = null) }
 
-            when (val result = profileRepository.listProfiles()) {
+            when (val result = profileRepository.householdProfiles()) {
                 is ApiResult.Success -> {
-                    existingProfiles = result.data
-                    val profile = result.data.find { it.id == profileId }
+                    existingProfiles = result.data.profiles
+                    val profile = result.data.profiles.find { it.id == profileId }
                     if (profile != null) {
-                        loadedHasPin = profile.hasPin
                         loadedAccess = ProfileAccessLimits.of(profile)
-                        val preset = TvProfileAvatarPresets.parseRef(profile.avatar)
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
                                 name = profile.name,
+                                farmAvatarsSupported = result.data.farmAvatarsSupported,
+                                originalAvatar = profile.avatar,
                                 selectedAvatar = profile.avatar,
                                 selectedAvatarUrl = profile.avatarUrl,
-                                avatarStyleId = preset?.styleId ?: TvProfileAvatarPresets.DefaultStyleId,
-                                selectedAvatarSeed = preset?.seed,
                                 access = loadedAccess,
+                                canHaveAllowances = profile.canHaveAllowances,
+                                hasPin = profile.hasPin,
                                 pinEnabled = profile.hasPin,
+                                pin = "",
                                 qualityPreference = profile.qualityPreference,
                                 subtitleMode = profile.subtitleMode,
+                                requestsAllowedSupported = result.data.requestsAllowedSupported,
+                                advisoryAgeSupport = result.data.advisoryAgeSupport,
                             )
                         }
                     } else {
@@ -126,75 +141,64 @@ class TvEditProfileViewModel(
         _uiState.update { it.copy(name = value, error = null) }
     }
 
-    fun onAvatarSelected(emoji: String) {
-        _uiState.update { it.copy(selectedAvatar = emoji, selectedAvatarUrl = null) }
-    }
-
-    fun onAvatarStyleSelected(styleId: String) {
-        _uiState.update {
-            it.copy(
-                avatarStyleId = styleId,
-                selectedAvatar = null,
-                selectedAvatarUrl = null,
-                selectedAvatarSeed = null,
-                avatarBatch = 0,
-            )
-        }
-    }
-
-    fun onAvatarPresetSelected(preset: TvProfileAvatarPresets.Preset) {
-        _uiState.update {
-            it.copy(
-                avatarStyleId = preset.styleId,
-                selectedAvatar = preset.ref,
-                selectedAvatarUrl = null,
-                selectedAvatarSeed = preset.seed,
-            )
-        }
-    }
-
-    fun onAvatarShuffle() {
-        _uiState.update {
-            it.copy(
-                avatarBatch = it.avatarBatch + 1,
-                selectedAvatar = null,
-                selectedAvatarUrl = null,
-                selectedAvatarSeed = null,
-            )
-        }
+    fun onAvatarSelected(preset: FarmAvatar?) {
+        _uiState.update { it.copy(selectedAvatar = preset?.ref.orEmpty(), selectedAvatarUrl = preset?.url) }
     }
 
     fun loadLibraries() {
+        // Retrying the profile also reloads libraries, even if their first read is still pending.
+        libraryLoad?.cancel()
         _uiState.update { it.copy(libraries = it.libraries.loading()) }
-        viewModelScope.launch {
+        libraryLoad = viewModelScope.launch {
             val libraries = AssignableLibraries.from(profileRepository.listAssignableLibraries())
+            ensureActive()
             _uiState.update { it.copy(libraries = libraries) }
         }
     }
 
     fun onChildToggled(checked: Boolean) {
-        _uiState.update { it.copy(access = it.access.withChild(checked), error = null) }
+        _uiState.update { if (it.isSaving) it else it.copy(access = it.access.withChild(checked), error = null) }
     }
 
     fun onContentRatingSelected(rating: String?) {
-        _uiState.update { it.copy(access = it.access.withContentRating(rating)) }
+        _uiState.update { if (it.isSaving) it else it.copy(access = it.access.withContentRating(rating)) }
+    }
+
+    fun onMaxAdvisoryAgeSelected(age: Int?) {
+        _uiState.update { if (it.isSaving) it else it.copy(access = it.access.withMaxAdvisoryAge(age)) }
+    }
+
+    fun onRequireAdvisoryAgeToggled(required: Boolean) {
+        _uiState.update { if (it.isSaving) it else it.copy(access = it.access.withRequireAdvisoryAge(required)) }
+    }
+
+    fun onMaxPlaybackQualitySelected(quality: String?) {
+        _uiState.update { if (it.isSaving) it else it.copy(access = it.access.withMaxPlaybackQuality(quality)) }
+    }
+
+    fun onRequestsAllowedToggled(allowed: Boolean) {
+        _uiState.update { if (it.isSaving) it else it.copy(access = it.access.withRequestsAllowed(allowed)) }
     }
 
     fun onLibraryRestrictionsToggled(enabled: Boolean) {
-        _uiState.update { it.copy(access = it.access.withLibraryRestrictions(enabled), error = null) }
+        _uiState.update { if (it.isSaving) it else it.copy(access = it.access.withLibraryRestrictions(enabled), error = null) }
     }
 
     fun onLibraryToggled(libraryId: Int, allowed: Boolean) {
-        _uiState.update { it.copy(access = it.access.withLibrary(libraryId, allowed), error = null) }
+        _uiState.update { if (it.isSaving) it else it.copy(access = it.access.withLibrary(libraryId, allowed), error = null) }
     }
 
     fun onPinToggled(enabled: Boolean) {
-        _uiState.update { it.copy(pinEnabled = enabled, pin = if (!enabled) "" else it.pin) }
+        _uiState.update { it.copy(pinEnabled = enabled, pin = if (!enabled) "" else it.pin, error = null) }
     }
 
     fun onPinChanged(value: String) {
         val filtered = value.filter { it.isDigit() }.take(4)
-        _uiState.update { it.copy(pin = filtered, error = null) }
+        _uiState.update {
+            // This form has no switch: typing a PIN turns it on, so clearing it turns it
+            // off again, unless there is a stored PIN for the empty field to keep.
+            it.copy(pin = filtered, pinEnabled = it.pinEnabled && (filtered.isNotEmpty() || it.hasPin), error = null)
+        }
     }
 
     fun onQualitySelected(quality: String) {
@@ -214,6 +218,8 @@ class TvEditProfileViewModel(
 
     fun onSaveClick() {
         val current = _uiState.value
+        if (current.isSaving) return
+        val requestsAllowedSupported = current.requestsAllowedSupported ?: return
 
         if (current.name.isBlank()) {
             _uiState.update { it.copy(error = UiText.Res(CommonR.string.profiles_error_nameRequired)) }
@@ -223,7 +229,9 @@ class TvEditProfileViewModel(
             _uiState.update { it.copy(error = UiText.Res(CommonR.string.profiles_error_nameTaken)) }
             return
         }
-        if (current.pinEnabled && current.pin.isNotEmpty() && current.pin.length != 4) {
+        // An empty field keeps the current PIN, so it needs one to keep.
+        val keepsPin = current.hasPin && current.pin.isEmpty()
+        if (current.pinEnabled && !keepsPin && current.pin.length != 4) {
             _uiState.update { it.copy(error = UiText.Res(CommonR.string.profiles_error_pinLength)) }
             return
         }
@@ -239,7 +247,7 @@ class TvEditProfileViewModel(
         //  - otherwise omit the field (null) to leave the PIN unchanged.
         val pinValue = when {
             current.pinEnabled && current.pin.isNotEmpty() -> current.pin
-            !current.pinEnabled && loadedHasPin -> ""
+            !current.pinEnabled && current.hasPin -> ""
             else -> null
         }
 
@@ -248,31 +256,30 @@ class TvEditProfileViewModel(
 
             val request = UpdateProfileRequest(
                 name = current.name,
-                avatar = current.effectiveAvatarRef(),
+                avatar = current.selectedAvatar.takeUnless { it == current.originalAvatar },
                 pin = pinValue,
                 qualityPreference = current.qualityPreference,
                 subtitleMode = current.subtitleMode,
-            ).withAccessLimits(current.access, loadedAccess, current.libraries.ids)
+            ).withAccessLimits(
+                current.access,
+                loadedAccess,
+                current.libraries.ids,
+                requestsAllowedSupported = requestsAllowedSupported,
+                advisoryAgeSupport = current.advisoryAgeSupport,
+            )
 
-            when (val result = profileRepository.updateProfile(current.profileId, request)) {
+            when (val result = profileRepository.updateProfile(current.profileId, request, managementSession)) {
                 is ApiResult.Success -> {
                     _uiState.update { it.copy(isSaving = false, saveSuccess = true) }
                 }
 
-                is ApiResult.Error -> {
-                    // Surface the server's explanation (e.g. a name conflict)
-                    // instead of a generic failure.
+                is ApiResult.Error, is ApiResult.NetworkError -> {
                     _uiState.update {
                         it.copy(
                             isSaving = false,
+                            requestsAllowedSupported = requestsAllowedSupported.takeUnless { result.needsProfileReload() },
                             error = result.errorText(CommonR.string.profiles_error_updateFailed),
                         )
-                    }
-                }
-
-                is ApiResult.NetworkError -> {
-                    _uiState.update {
-                        it.copy(isSaving = false, error = UiText.Res(CommonR.string.profiles_error_network))
                     }
                 }
             }
@@ -283,12 +290,3 @@ class TvEditProfileViewModel(
         _uiState.update { it.copy(saveSuccess = false) }
     }
 }
-
-private fun TvEditProfileUiState.effectiveAvatarRef(): String? =
-    TvProfileAvatarPresets.effectiveAvatarRef(
-        styleId = avatarStyleId,
-        selectedSeed = selectedAvatarSeed,
-        batch = avatarBatch,
-        name = name,
-        fallbackAvatar = selectedAvatar,
-    )

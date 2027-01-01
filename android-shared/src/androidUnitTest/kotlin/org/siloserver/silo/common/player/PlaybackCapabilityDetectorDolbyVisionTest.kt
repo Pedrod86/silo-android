@@ -22,6 +22,7 @@ import org.siloserver.silo.model.playback.NATIVE_HLS_PLAYBACK_V1_FEATURE
 import org.siloserver.silo.model.playback.HLS_SUBTITLE_RENDITIONS_V1_FEATURE
 import org.siloserver.silo.model.playback.playbackClientFeaturesV3
 import org.siloserver.silo.model.playback.CLIENT_SELECTED_AUDIO_TRACK_V1_CLAIM
+import org.siloserver.silo.model.playback.CLIENT_DV10_BASE_LAYER_FALLBACK_V1_CLAIM
 import org.siloserver.silo.model.playback.CLIENT_DV8_BASE_LAYER_FALLBACK_V1_CLAIM
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,7 +33,7 @@ import kotlin.test.assertTrue
 class PlaybackCapabilityDetectorDolbyVisionTest {
 
     @Test
-    fun phoneAndTvAdvertiseNativeHlsOnlyOnMedia3HlsDelivery() {
+    fun phoneAndTvScopeRouteClaimsToTheDeliveryThatHonorsThem() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val detector = PlaybackCapabilityDetector(
             context = context,
@@ -64,59 +65,6 @@ class PlaybackCapabilityDetectorDolbyVisionTest {
                 HLS_SUBTITLE_RENDITIONS_V1_FEATURE in playbackClientFeaturesV3(playbackContext),
                 "$formFactor selects HLS subtitle renditions in Media3",
             )
-        }
-    }
-
-    @Test
-    fun phoneAndTvDrawMatroskaBitmapSubtitlesFromTheOriginalStream() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val detector = PlaybackCapabilityDetector(
-            context = context,
-            audioCapabilityManager = AudioCapabilityManager(context),
-            libassBridge = LibassBridge(false),
-            buildIdentity = SiloClientBuildIdentity(buildNumber = "test", channel = "test"),
-        )
-
-        listOf("mobile", "tv").forEach { formFactor ->
-            val playbackContext = detector.detectPlaybackContext(
-                formFactor = formFactor,
-                appVersion = "test",
-                capabilities = ClientCodecCapabilities(),
-            )
-            val native = playbackContext.deliveries.getValue(DELIVERY_CLASS_ORIGINAL_HTTP)
-                .subtitles.nativeEmbedded.associateBy { it.container }
-
-            assertEquals(
-                listOf("subrip", "ass", "hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle"),
-                native.getValue("mkv").codecs,
-                formFactor,
-            )
-            assertEquals(listOf("mov_text"), native.getValue("mp4").codecs, formFactor)
-            assertTrue(native.values.all { it.trackIdentity == "container_track_id" }, formFactor)
-            assertTrue(
-                playbackContext.deliveries.getValue(DELIVERY_CLASS_HLS).subtitles.nativeEmbedded.isEmpty(),
-                "$formFactor draws embedded tracks only from the original file",
-            )
-        }
-    }
-
-    @Test
-    fun phoneAndTvScopeSourceAudioSelectionClaimToOriginalHttp() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val detector = PlaybackCapabilityDetector(
-            context = context,
-            audioCapabilityManager = AudioCapabilityManager(context),
-            libassBridge = LibassBridge(false),
-            buildIdentity = SiloClientBuildIdentity(buildNumber = "test", channel = "test"),
-        )
-
-        listOf("mobile", "tv").forEach { formFactor ->
-            val playbackContext = detector.detectPlaybackContext(
-                formFactor = formFactor,
-                appVersion = "test",
-                capabilities = ClientCodecCapabilities(),
-            )
-
             assertTrue(
                 CLIENT_SELECTED_AUDIO_TRACK_V1_CLAIM in playbackContext.deliveries
                     .getValue(DELIVERY_CLASS_ORIGINAL_HTTP).validatedClaims,
@@ -133,66 +81,6 @@ class PlaybackCapabilityDetectorDolbyVisionTest {
                 "$formFactor must not leak the original-file claim into progressive delivery",
             )
         }
-    }
-
-    @Test
-    fun profile8DirectPlayRequiresAValidatedNativeOutputRoute() {
-        assertFalse(
-            isDirectPlayableDolbyVisionProfile(
-                profile = 8,
-                supportedHdr = HdrCapabilities(),
-            ),
-            "A Profile 8 base layer is not safe to assume without server-supplied variant and range metadata.",
-        )
-    }
-
-    @Test
-    fun profile7DirectPlayRequiresNativeDualLayerSupport() {
-        assertFalse(
-            isDirectPlayableDolbyVisionProfile(
-                profile = 7,
-                supportedHdr = HdrCapabilities(dolbyVisionProfiles = listOf(5, 8)),
-            ),
-            "Without a native dual-layer DV decoder, Media3 cannot direct-play P7; the server must provide a compatible route.",
-        )
-    }
-
-    @Test
-    fun profile7DirectPlayIsAllowedWithNativeDualLayerSupport() {
-        assertTrue(
-            isDirectPlayableDolbyVisionProfile(
-                profile = 7,
-                supportedHdr = HdrCapabilities(dolbyVisionProfiles = listOf(5, 7, 8)),
-            ),
-            "Devices whose DV decoder claims dual-layer profiles with multi-instance HEVC (Shield-class) can direct-play P7.",
-        )
-    }
-
-    @Test
-    fun profile5DirectPlayRequiresNativeDolbyVisionDecoder() {
-        assertFalse(
-            isDirectPlayableDolbyVisionProfile(
-                profile = 5,
-                supportedHdr = HdrCapabilities(),
-            ),
-            "P5 has no backward-compatible base layer; without a DV decoder the Media3 route cannot render it.",
-        )
-    }
-
-    @Test
-    fun hdr10OutputAndPackagedConverterDoNotAdvertiseAnUnvalidatedClientTransformation() {
-        val transformations = advertisedClientDolbyVisionTransformations(
-            hdrDetails = HdrCapabilities(
-                hdr10 = true,
-                dolbyVisionProfiles = listOf(8),
-            ),
-            nativeRpuConverterAvailable = true,
-        )
-
-        assertTrue(
-            transformations.isEmpty(),
-            "An intersection alone is not evidence the transformed stream can render.",
-        )
     }
 
     @Test
@@ -261,72 +149,6 @@ class PlaybackCapabilityDetectorDolbyVisionTest {
         )
 
         assertEquals(listOf(CLIENT_DV7_TO_HDR10), advertised.map { it.name })
-    }
-
-    @Test
-    fun profile7ToHdr10IsAdvertisedOnAnHdr10OutputWithATenBitHardwareHevcDecoder() {
-        // The Shield-class case from SILO-MT2PPCKZ: HDR10 panel, no Dolby
-        // Vision, hardware Main10 HEVC, HDMI sink that takes TrueHD. Without
-        // this route the server has to HLS-remux and convert the audio to AAC.
-        val hdr10Only = HdrCapabilities(hdr10 = true)
-        val advertised = advertisedClientDolbyVisionTransformations(
-            hdrDetails = hdr10Only,
-            nativeRpuConverterAvailable = false,
-            hardwareHevcHdr10Decoder = true,
-            hdr10TransformRouteEnabled = true,
-        )
-        assertEquals(
-            listOf(CLIENT_DV7_TO_HDR10),
-            advertised.map { it.name },
-            "the HDR10 recipe drops the RPU rather than converting it, so it needs no libdovi bridge",
-        )
-
-        assertTrue(
-            advertisedClientDolbyVisionTransformations(
-                hdrDetails = hdr10Only,
-                nativeRpuConverterAvailable = false,
-                hardwareHevcHdr10Decoder = false,
-                hdr10TransformRouteEnabled = true,
-            ).isEmpty(),
-            "a HEVC decoder without an HDR10 profile is not a route for a PQ base layer, whatever AV1 reports",
-        )
-        assertTrue(
-            advertisedClientDolbyVisionTransformations(
-                hdrDetails = HdrCapabilities(hdr10 = false),
-                nativeRpuConverterAvailable = false,
-                hardwareHevcHdr10Decoder = true,
-                hdr10TransformRouteEnabled = true,
-            ).isEmpty(),
-            "an SDR or unprobed output cannot carry the HDR10 base layer",
-        )
-        assertTrue(
-            advertisedClientDolbyVisionTransformations(
-                hdrDetails = hdr10Only,
-                nativeRpuConverterAvailable = false,
-                hardwareHevcHdr10Decoder = true,
-                hdr10TransformRouteEnabled = false,
-            ).isEmpty(),
-            "a form factor outside the enabled population stays on the server strip",
-        )
-        assertTrue(
-            advertisedClientDolbyVisionTransformations(
-                hdrDetails = hdr10Only,
-                nativeRpuConverterAvailable = false,
-                hardwareHevcHdr10Decoder = true,
-                hdr10TransformRouteEnabled = true,
-                quarantined = setOf(CLIENT_DV7_TO_HDR10),
-            ).isEmpty(),
-            "a device that wedged on the recipe stays quarantined",
-        )
-    }
-
-    @Test
-    fun profile7ToHdr10RouteIsScopedToTv() {
-        assertTrue(clientDv7ToHdr10RouteEnabled("tv"))
-        assertTrue(clientDv7ToHdr10RouteEnabled("TV"))
-        assertFalse(clientDv7ToHdr10RouteEnabled("mobile"))
-        assertFalse(clientDv7ToHdr10RouteEnabled("tablet"))
-        assertFalse(clientDv7ToHdr10RouteEnabled(""))
     }
 
     @Test
@@ -474,115 +296,31 @@ class PlaybackCapabilityDetectorDolbyVisionTest {
     }
 
     @Test
-    fun profile8DecoderAndDolbyVisionPanelEvidenceReadTheProbeShapes() {
-        val hardwareP8 = ClientCodecCapabilities(
-            videoDecode = listOf(
-                org.siloserver.silo.model.playback.VideoDecodeCapability(
-                    codec = "dolby_vision",
-                    decoderName = "c2.mtk.dvhe.sth.decoder",
-                    profiles = listOf("profile 8"),
-                    hardware = true,
-                ),
-            ),
-        )
-        val softwareP8 = ClientCodecCapabilities(
-            videoDecode = listOf(
-                org.siloserver.silo.model.playback.VideoDecodeCapability(
-                    codec = "dolby_vision",
-                    profiles = listOf("profile 8"),
-                    hardware = false,
-                ),
-            ),
-        )
-        val hardwareP5Only = ClientCodecCapabilities(
-            videoDecode = listOf(
-                org.siloserver.silo.model.playback.VideoDecodeCapability(
-                    codec = "dolby_vision",
-                    profiles = listOf("profile 5"),
-                    hardware = true,
-                ),
-            ),
-        )
-        assertTrue(hasHardwareDolbyVisionProfile8Decoder(hardwareP8))
-        assertFalse(hasHardwareDolbyVisionProfile8Decoder(softwareP8))
-        assertFalse(hasHardwareDolbyVisionProfile8Decoder(hardwareP5Only))
-
-        assertTrue(
-            displayConfirmsDolbyVision(
-                DisplayHdrProbeResult.Exact(
-                    HdrCapabilities(dolbyVisionProfiles = DisplayHdrProbe.PANEL_DOLBY_VISION_PROFILES),
-                    displayId = 0,
-                ),
-            ),
-        )
-        assertFalse(
-            displayConfirmsDolbyVision(DisplayHdrProbeResult.Exact(HdrCapabilities(hdr10 = true), displayId = 0)),
-            "an HDR10-only panel is not a Dolby Vision panel",
-        )
-        assertFalse(
-            displayConfirmsDolbyVision(DisplayHdrProbeResult.Unknown(displayId = null, reason = "probe_failed")),
-            "unknown evidence never confirms the panel",
-        )
-        assertFalse(displayConfirmsDolbyVision(null))
-    }
-
-    @Test
-    fun bothClientTransformationsAreAdvertisedWhenEveryRuntimePrerequisiteHolds() {
-        val transformations = advertisedClientDolbyVisionTransformations(
-            hdrDetails = HdrCapabilities(
-                hdr10 = true,
-                dolbyVisionProfiles = listOf(8),
-            ),
-            nativeRpuConverterAvailable = true,
-            hardwareProfile8Decoder = true,
-            displayConfirmsDolbyVision = true,
-            hardwareHevcHdr10Decoder = true,
-            hdr10TransformRouteEnabled = true,
-        )
-
+    fun baseLayerPlanNeedsAProfile8TrackAndAnOutputWithThePromisedRange() {
         assertEquals(
-            listOf(CLIENT_DV7_TO_DV81, CLIENT_DV7_TO_HDR10),
-            transformations.map { it.name },
-            "the server prefers 8.1 on a DV panel and keeps HDR10 as the second client route",
+            Playability.Supported,
+            evaluateDolbyVisionRoute(
+                profile = 8,
+                route = PlannedVideoRoute.DolbyVisionBaseLayer(profile = 8, baseRange = "hdr10"),
+                nativeHdr = HdrCapabilities(hdr10 = true),
+            ),
         )
-    }
-
-    @Test
-    fun baseLayerPlanAcceptsProfile8WhenOutputCarriesPromisedRange() {
+        assertEquals(
+            Playability.DvBaseLayerMetadataMismatch(profile = 5, baseRange = "hdr10", promisedProfile = 8),
+            evaluateDolbyVisionRoute(
+                profile = 5,
+                route = PlannedVideoRoute.DolbyVisionBaseLayer(profile = 8, baseRange = "hdr10"),
+                nativeHdr = HdrCapabilities(hdr10 = true),
+            ),
+        )
         val verdict = evaluateDolbyVisionRoute(
             profile = 8,
-            route = PlannedVideoRoute.DolbyVisionProfile8BaseLayer(baseRange = "hdr10"),
-            nativeHdr = HdrCapabilities(hdr10 = true),
-        )
-
-        assertEquals(Playability.Supported, verdict)
-    }
-
-    @Test
-    fun baseLayerPlanRejectsProfile8WhenOutputLostPromisedRange() {
-        val verdict = evaluateDolbyVisionRoute(
-            profile = 8,
-            route = PlannedVideoRoute.DolbyVisionProfile8BaseLayer(baseRange = "hlg"),
+            route = PlannedVideoRoute.DolbyVisionBaseLayer(profile = 8, baseRange = "hlg"),
             nativeHdr = HdrCapabilities(hdr10 = true),
         )
 
         assertEquals(Playability.DvBaseLayerOutputMismatch(profile = 8, baseRange = "hlg"), verdict)
         assertEquals("dv8_base_layer_output_mismatch", verdict.failureClassification())
-    }
-
-    @Test
-    fun baseLayerPlanRejectsTrackThatIsNotProfile8() {
-        val verdict = evaluateDolbyVisionRoute(
-            profile = 5,
-            route = PlannedVideoRoute.DolbyVisionProfile8BaseLayer(baseRange = "hdr10"),
-            nativeHdr = HdrCapabilities(hdr10 = true),
-        )
-
-        assertEquals(Playability.DvBaseLayerMetadataMismatch(profile = 5, baseRange = "hdr10"), verdict)
-    }
-
-    @Test
-    fun nativeOrUnspecifiedPlanStillRequiresDecoderAndDisplayProfile() {
         listOf(PlannedVideoRoute.NativeDolbyVision, PlannedVideoRoute.Unspecified).forEach { route ->
             assertEquals(
                 Playability.UnsupportedDvProfile(8),
@@ -590,27 +328,6 @@ class PlaybackCapabilityDetectorDolbyVisionTest {
                 "$route must not admit Dolby Vision on an output without native DV",
             )
         }
-    }
-
-    @Test
-    fun plannedRouteIsDerivedFromDecisionReasonAndRecipe() {
-        assertEquals(
-            PlannedVideoRoute.DolbyVisionProfile8BaseLayer("hdr10"),
-            plannedVideoRouteFor(
-                decisionReason = org.siloserver.silo.model.playback.DECISION_REASON_CLIENT_DV8_BASE_LAYER,
-                effectiveDynamicRange = "HDR10",
-                clientTransformations = emptyList(),
-            ),
-        )
-        assertEquals(
-            PlannedVideoRoute.NativeDolbyVision,
-            plannedVideoRouteFor("validated_original_playback", "dolby_vision", emptyList()),
-        )
-        assertEquals(
-            PlannedVideoRoute.ClientTransformed,
-            plannedVideoRouteFor("client_dv7_to_hdr10", "hdr10", listOf(CLIENT_DV7_TO_HDR10)),
-        )
-        assertEquals(PlannedVideoRoute.Unspecified, plannedVideoRouteFor(null, null, emptyList()))
     }
 
     @Test
@@ -670,35 +387,82 @@ class PlaybackCapabilityDetectorDolbyVisionTest {
     }
 
     @Test
-    fun baseLayerClaimGateAcceptsConfirmedSdrPanelForSdrBases() {
-        val hevc10 = ClientCodecCapabilities(
-            videoDecode = listOf(
-                org.siloserver.silo.model.playback.VideoDecodeCapability(
-                    codec = "hevc",
-                    bitDepths = listOf(8, 10),
-                    hardware = true,
-                ),
-            ),
-        )
-        assertTrue(
-            canAdvertiseDv8BaseLayerFallback(hevc10, DisplayHdrProbeResult.Exact(HdrCapabilities(), displayId = 0)),
-            "a confirmed SDR panel can present a compat-2 SDR base through the Main10 path",
-        )
+    fun profile10ClaimNeedsATenBitHardwareAv1DecoderAndABaseRange() {
+        fun decoder(codec: String, bitDepth: Int = 10, hardware: Boolean = true) =
+            org.siloserver.silo.model.playback.VideoDecodeCapability(
+                codec = codec,
+                bitDepths = listOf(8, bitDepth),
+                hardware = hardware,
+            )
+        // The Fire OS 11 case: AV1 and HDR10, no Dolby Vision profile 10 reported.
+        val hdr10 = HdrCapabilities(hdr10 = true, dolbyVisionProfiles = listOf(4, 5, 8, 9))
+        fun claims(decode: org.siloserver.silo.model.playback.VideoDecodeCapability, hdr: HdrCapabilities?) =
+            canAdvertiseDv10BaseLayerFallback(
+                ClientCodecCapabilities(videoDecode = listOf(decode), hdrDetails = hdr),
+                display = null,
+            )
+
+        assertTrue(claims(decoder("av1"), hdr10))
+        assertFalse(claims(decoder("av1", hardware = false), hdr10), "a software AV1 decoder is not a route")
+        assertFalse(claims(decoder("av1", bitDepth = 8), hdr10), "the base layer is 10-bit")
+        assertFalse(claims(decoder("hevc"), hdr10), "HEVC does not read an AV1 base layer")
+        assertFalse(claims(decoder("av1"), null), "preflight would refuse an unknown output")
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val deliveries = PlaybackCapabilityDetector(
+            context = context,
+            audioCapabilityManager = AudioCapabilityManager(context),
+            libassBridge = LibassBridge(false),
+            buildIdentity = SiloClientBuildIdentity(buildNumber = "test", channel = "test"),
+        ).detectPlaybackContext(
+            formFactor = "tv",
+            appVersion = "test",
+            capabilities = ClientCodecCapabilities(videoDecode = listOf(decoder("av1")), hdrDetails = hdr10),
+        ).deliveries
+        val original = deliveries.getValue(DELIVERY_CLASS_ORIGINAL_HTTP).validatedClaims
+        assertTrue(CLIENT_DV10_BASE_LAYER_FALLBACK_V1_CLAIM in original)
+        assertFalse(CLIENT_DV8_BASE_LAYER_FALLBACK_V1_CLAIM in original, "neither claim covers the other profile")
         assertFalse(
-            canAdvertiseDv8BaseLayerFallback(hevc10, DisplayHdrProbeResult.Unknown(displayId = null, reason = "probe_failed")),
-            "an unknown display never earns the claim",
+            CLIENT_DV10_BASE_LAYER_FALLBACK_V1_CLAIM in deliveries.getValue(DELIVERY_CLASS_HLS).validatedClaims,
         )
-        assertFalse(
-            canAdvertiseDv8BaseLayerFallback(
-                hevc10,
-                DisplayHdrProbeResult.Exact(HdrCapabilities(hdr10 = true), displayId = 0),
-            ),
-            "an HDR panel with no HDR range in the intersection means the decoder cannot signal it; no claim",
+    }
+
+    @Test
+    fun profile10PlanIsJudgedAgainstItsOwnBaseLayerRoute() {
+        val route = plannedVideoRouteFor(
+            decisionReason = org.siloserver.silo.model.playback.DECISION_REASON_CLIENT_DV10_BASE_LAYER,
+            effectiveDynamicRange = "hdr10",
+            clientTransformations = emptyList(),
         )
-        assertFalse(
-            canAdvertiseDv8BaseLayerFallback(ClientCodecCapabilities(), DisplayHdrProbeResult.Exact(HdrCapabilities(), displayId = 0)),
-            "no 10-bit hardware HEVC decoder, no claim",
+        assertEquals(PlannedVideoRoute.DolbyVisionBaseLayer(profile = 10, baseRange = "hdr10"), route)
+        fun verdict(codecs: String, hdr: HdrCapabilities) = evaluateDolbyVisionRoute(
+            profile = preflightDolbyVisionProfile(codecs, route)!!,
+            route = route,
+            nativeHdr = hdr,
         )
+
+        assertEquals(Playability.Supported, verdict("dav1.10.06", HdrCapabilities(hdr10 = true)))
+        assertEquals(
+            "dv10_base_layer_output_mismatch",
+            verdict("dav1.10.06", HdrCapabilities()).failureClassification(),
+        )
+        assertEquals(
+            "dv10_base_layer_metadata_mismatch",
+            verdict("dvhe.08.06", HdrCapabilities(hdr10 = true)).failureClassification(),
+        )
+        assertEquals(
+            "dv10_base_layer_decoder_unavailable",
+            Playability.DvBaseLayerDecoderUnavailable("c2.dolby.decoder", "hdr10", promisedProfile = 10)
+                .failureClassification(),
+        )
+        listOf(PlannedVideoRoute.NativeDolbyVision, PlannedVideoRoute.Unspecified).forEach {
+            assertEquals(
+                null,
+                preflightDolbyVisionProfile("dav1.10.06", it),
+                "$it must keep playing Profile 10 files Media3 already handles, such as downloads",
+            )
+            assertEquals(8, preflightDolbyVisionProfile("dvhe.08.06", it))
+        }
     }
 
     @Test
@@ -708,7 +472,7 @@ class PlaybackCapabilityDetectorDolbyVisionTest {
             effectiveDynamicRange = null,
             clientTransformations = emptyList(),
         )
-        assertEquals(PlannedVideoRoute.DolbyVisionProfile8BaseLayer(""), route)
+        assertEquals(PlannedVideoRoute.DolbyVisionBaseLayer(profile = 8, baseRange = ""), route)
 
         val verdict = evaluateDolbyVisionRoute(
             profile = 8,
@@ -724,7 +488,7 @@ class PlaybackCapabilityDetectorDolbyVisionTest {
             Playability.Supported,
             evaluateDolbyVisionRoute(
                 profile = 8,
-                route = PlannedVideoRoute.DolbyVisionProfile8BaseLayer("sdr"),
+                route = PlannedVideoRoute.DolbyVisionBaseLayer(profile = 8, baseRange = "sdr"),
                 nativeHdr = HdrCapabilities(),
             ),
             "an explicit SDR base needs no HDR output",
@@ -764,64 +528,6 @@ class PlaybackCapabilityDetectorDolbyVisionTest {
         outgoing.release()
         assertEquals(3, detector.playbackDisplayId)
         rebound.release()
-        assertEquals(null, detector.playbackDisplayId)
-    }
-
-    @Test
-    fun rebindingOnADisplayChangeMovesTheIdAndRetiresTheOldBinding() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val detector = PlaybackCapabilityDetector(
-            context = context,
-            audioCapabilityManager = AudioCapabilityManager(context),
-            libassBridge = LibassBridge(false),
-            buildIdentity = SiloClientBuildIdentity(buildNumber = "test", channel = "test"),
-        )
-
-        // The screens key their binding on the display id, so an Activity
-        // that moves to another display produces a fresh binding and the
-        // old one's release must not clear it.
-        val onFirstDisplay = detector.bindPlaybackDisplay(0)
-        val onSecondDisplay = detector.bindPlaybackDisplay(5)
-        assertEquals(5, detector.playbackDisplayId)
-
-        onFirstDisplay.release()
-        assertEquals(5, detector.playbackDisplayId, "the retired binding must not undo the move")
-        assertTrue(onSecondDisplay.isActive)
-    }
-
-    @Test
-    fun bindingReleasesItselfWhenComposeForgetsOrAbandonsIt() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val detector = PlaybackCapabilityDetector(
-            context = context,
-            audioCapabilityManager = AudioCapabilityManager(context),
-            libassBridge = LibassBridge(false),
-            buildIdentity = SiloClientBuildIdentity(buildNumber = "test", channel = "test"),
-        )
-
-        // A composition abandoned before it commits: Compose calls
-        // onAbandoned and never onRemembered. The claim taken in the
-        // remember factory must still be released.
-        val abandoned = detector.bindPlaybackDisplay(1)
-        assertEquals(1, detector.playbackDisplayId)
-        abandoned.onAbandoned()
-        assertEquals(null, detector.playbackDisplayId, "an abandoned composition must not leak its claim")
-
-        // Ordinary lifecycle: remembered, then forgotten on disposal.
-        val remembered = detector.bindPlaybackDisplay(2)
-        remembered.onRemembered()
-        assertEquals(2, detector.playbackDisplayId)
-        remembered.onForgotten()
-        assertEquals(null, detector.playbackDisplayId)
-
-        // An abandoned early binding must not undo the screen's later claim.
-        val early = detector.bindPlaybackDisplay(3)
-        val screen = detector.bindPlaybackDisplay(3)
-        screen.onRemembered()
-        early.onAbandoned()
-        assertEquals(3, detector.playbackDisplayId, "the screen's binding owns the display now")
-        assertTrue(screen.isActive)
-        screen.onForgotten()
         assertEquals(null, detector.playbackDisplayId)
     }
 

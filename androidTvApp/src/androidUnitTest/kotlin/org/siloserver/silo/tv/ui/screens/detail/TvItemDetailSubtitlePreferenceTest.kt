@@ -92,8 +92,7 @@ class TvItemDetailSubtitlePreferenceTest {
     @Test
     fun `a resolved empty language reads as no preference, not as no subtitles`() =
         runDetailTest {
-            // The canonical snapshot spells "no preference" as ""; the Auto
-            // preview spells it as null and reads "" as "turn subtitles off".
+            // The canonical snapshot spells "no preference" as "", the state as null.
             val viewModel = createViewModel(
                 settingsApi = FakeSettingsApi(
                     effective = effectiveOf(
@@ -108,23 +107,15 @@ class TvItemDetailSubtitlePreferenceTest {
         }
 
     @Test
-    fun `the profile columns stay the fallback when the contract cannot be resolved`() =
-        runDetailTest {
-            val viewModel = createViewModel(
-                settingsApi = FakeSettingsApi(
-                    capabilities = ApiResult.Error(404, "not_found", "404 page not found"),
-                ),
-                profileSubtitleLanguage = "de",
-                profileSubtitleMode = "always",
-                profileShowForced = false,
-            )
-            awaitState(viewModel) { it.preferredSubtitleLanguage != null }
+    fun `an item set to no language is not given the profile's`() {
+        val state = TvItemDetailUiState(preferredSubtitleLanguage = "en")
+        val item = org.siloserver.silo.model.catalog.ItemDetail(contentId = CONTENT_ID, type = "movie", title = "Movie")
+        fun language(effective: String?) =
+            state.subtitleAutoContext(item.copy(effectiveSubtitleLanguage = effective), audioLanguage = "ja").preferredLanguage
 
-            val state = viewModel.uiState.value
-            assertEquals("de", state.preferredSubtitleLanguage)
-            assertEquals("always", state.subtitleMode)
-            assertEquals(false, state.showForcedSubtitles)
-        }
+        assertEquals("", language(effective = ""))
+        assertEquals("en", language(effective = null))
+    }
 
     // ------------------------------------------------------------------
 
@@ -193,11 +184,10 @@ class TvItemDetailSubtitlePreferenceTest {
         )
 
     private class FakeSettingsApi(
-        private val capabilities: ApiResult<SettingsContractCapabilities> =
-            ApiResult.Success(SettingsContractCapabilities(manifestRevision = 1)),
-        private val effective: EffectiveSettingValuesResponse = EffectiveSettingValuesResponse(),
+        private val effective: EffectiveSettingValuesResponse,
     ) : SettingsApi(org.siloserver.silo.network.apiv2.SettingsV2Api(HttpClient(), org.siloserver.silo.network.TokenManagerImpl(), org.siloserver.silo.network.apiv2.ApiV2Gate.Unrestricted)) {
-        override suspend fun getContractCapabilities(): ApiResult<SettingsContractCapabilities> = capabilities
+        override suspend fun getContractCapabilities(): ApiResult<SettingsContractCapabilities> =
+            ApiResult.Success(SettingsContractCapabilities(manifestRevision = 1))
 
         override suspend fun getEffectiveValues(
             keys: List<String>,

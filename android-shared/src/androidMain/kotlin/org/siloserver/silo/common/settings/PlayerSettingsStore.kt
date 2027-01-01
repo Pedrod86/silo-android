@@ -3,12 +3,22 @@ package org.siloserver.silo.common.settings
 import org.siloserver.silo.domain.player.BufferingQualityMode
 import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.model.settings.CellularQuality
+import org.siloserver.silo.model.settings.EffectiveSettingValue
+import org.siloserver.silo.model.settings.NextEpisodeMode
 import org.siloserver.silo.model.settings.SubtitleAppearance
+import org.siloserver.silo.model.settings.SubtitleBrightness
+import org.siloserver.silo.model.settings.ThemeMusicMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import org.siloserver.silo.player.DolbyVisionPolicy
+
+/** How every account's video may reach this device: Direct when there is a path, unless the regular one measured much faster. */
+const val CONNECTION_PATH_AUTOMATIC = "automatic"
+
+/** The other connection path: never the regular path, except on a covering Local route. No screen offers it. */
+const val CONNECTION_PATH_DIRECT_ONLY = "direct_only"
 
 /**
  * How far the phone player may expand a picture whose letterbox is encoded into
@@ -59,6 +69,10 @@ interface PlayerSettingsStore {
     val bufferingQualityModeSupportedFlow: Flow<Boolean>
         get() = flowOf(true)
 
+    /** `tv.live_buffer_seconds`, or null while nothing says what it is. See [LiveBuffer]. */
+    val liveBufferSecondsFlow: Flow<Int?>
+        get() = flowOf(null)
+
     // Booleans
     /**
      * The deprecated boolean, projected from [introSkipModeFlow] rather than
@@ -71,8 +85,16 @@ interface PlayerSettingsStore {
      */
     val autoSkipIntroFlow: Flow<Boolean>
         get() = introSkipModeFlow.map { it == IntroSkipMode.ALWAYS }
+    val autoSkipRecapFlow: Flow<Boolean>
+        get() = flowOf(false)
     val autoSkipCreditsFlow: Flow<Boolean>
     val autoPlayNextFlow: Flow<Boolean>
+    /** `playback.next_up_enabled` (manifest rev 33+, default true). */
+    val nextUpEnabledFlow: Flow<Boolean>
+        get() = flowOf(true)
+    /** False only when the server is known to run a manifest older than rev 33. */
+    val nextUpEnabledSupportedFlow: Flow<Boolean>
+        get() = flowOf(true)
 
     /** `ui.theme_music_enabled` as this device resolves it; off by default. */
     val themeMusicEnabledFlow: Flow<Boolean>
@@ -105,12 +127,38 @@ interface PlayerSettingsStore {
     val trueBlackBarsFlow: Flow<Boolean>
         get() = flowOf(false)
 
+    /**
+     * See [org.siloserver.silo.model.settings.PlaybackSettingsKeys.AppPackedAudioPassthrough].
+     * Defaulted for the same reason as [letterboxExpansionFlow].
+     */
+    val appPackedAudioPassthroughFlow: Flow<Boolean>
+        get() = flowOf(false)
+
     /** Per-profile preference for restricting downloads to unmetered (Wi-Fi)
      *  networks. Default true. Consumed by [DownloadEnqueuer] at enqueue
      *  time to set the WorkManager NetworkType constraint. */
     val downloadsWifiOnlyFlow: Flow<Boolean>
     val keepWatchedDownloadsFlow: Flow<Boolean>
+
+    /** Whether a new series monitor starts with Delete after watching on. */
+    val deleteWatchedForNewMonitorsFlow: Flow<Boolean>
+        get() = flowOf(false)
     val defaultDownloadQualityFlow: Flow<String>
+
+    /**
+     * The Silo Direct connection path of saved account [accountId]
+     * (`AccountEntry.localAccountId`) on this device while the app runs:
+     * `automatic`, unless [setConnectionPath] chose `direct_only`. The device
+     * enrolls with it, so it is kept per account, not per profile or address.
+     */
+    fun connectionPathFlow(accountId: String): Flow<String> = flowOf(CONNECTION_PATH_AUTOMATIC)
+
+    /**
+     * Sets [connectionPathFlow] of saved account [accountId] on this device;
+     * anything but `direct_only` is `automatic`. Never saved and never sent to
+     * the server: the coordinator hands it to Silo Direct, which enrolls again.
+     */
+    suspend fun setConnectionPath(accountId: String, value: String) = Unit
 
     // Doubles
     val playbackSpeedFlow: Flow<Double>
@@ -196,9 +244,39 @@ interface PlayerSettingsStore {
     val subtitleTextOpacitySupportedFlow: Flow<Boolean>
         get() = flowOf(true)
 
+    /**
+     * `playback.subtitle_brightness` as this device resolves it (its own
+     * value, else the profile's, else 100% for every range). The stored value
+     * even while [subtitleMatchesDeviceFlow] is on; see
+     * [effectiveSubtitleBrightness] for what the player draws.
+     *
+     * Defaulted, like the other late additions, so player-test fakes compile.
+     */
+    val subtitleBrightnessFlow: Flow<SubtitleBrightness>
+        get() = flowOf(SubtitleBrightness.DEFAULT)
+
+    /**
+     * Whether this device has a stored brightness row. The unified switch
+     * uses [subtitleUsesDeviceOverrideFlow] even for legacy partial overrides.
+     */
+    val subtitleBrightnessDeviceOverrideFlow: Flow<Boolean>
+        get() = flowOf(false)
+
+    /**
+     * False only when the active server is known to run a settings manifest
+     * older than [SubtitleBrightness.MIN_MANIFEST_REVISION], which neither
+     * stores nor serves the setting. Unknown counts as supported: the flusher
+     * holds the write until the revision is known.
+     */
+    val subtitleBrightnessSupportedFlow: Flow<Boolean>
+        get() = flowOf(true)
+
     // Setters
     suspend fun setIntroSkipMode(value: IntroSkipMode)
     suspend fun setBufferingQualityMode(value: BufferingQualityMode)
+
+    /** [seconds] for this device, or null to let go of its own value. */
+    suspend fun setLiveBufferSeconds(seconds: Int?) = Unit
 
     /**
      * Deprecated shim for the boolean. Routes to [setIntroSkipMode] so a caller
@@ -207,10 +285,28 @@ interface PlayerSettingsStore {
      */
     suspend fun setAutoSkipIntro(value: Boolean) =
         setIntroSkipMode(IntroSkipMode.fromLegacyBoolean(value))
+    suspend fun setAutoSkipRecap(value: Boolean) = Unit
     suspend fun setAutoSkipCredits(value: Boolean)
     suspend fun setAutoPlayNext(value: Boolean)
+    suspend fun setNextUpEnabled(value: Boolean) = Unit
+    /**
+     * Combined Next episode mode writing `playback.next_up_enabled` (when
+     * rev >= 33) and `playback.auto_play_next`.
+     */
+    suspend fun setNextEpisodeMode(mode: NextEpisodeMode) {
+        setNextUpEnabled(mode.nextUpEnabled)
+        setAutoPlayNext(mode.autoPlayNext)
+    }
     suspend fun setThemeMusicEnabled(value: Boolean)
     suspend fun setThemeMusicLoop(value: Boolean)
+    /**
+     * Combined Theme music mode writing `ui.theme_music_enabled` followed by
+     * `ui.theme_music_loop` in order.
+     */
+    suspend fun setThemeMusicMode(mode: ThemeMusicMode) {
+        setThemeMusicEnabled(mode.enabled)
+        setThemeMusicLoop(mode.loop)
+    }
     suspend fun setHdrEnabled(value: Boolean)
     suspend fun setDvProfile7HDR10Fallback(value: Boolean)
     suspend fun setDolbyVisionEnabled(value: Boolean)
@@ -219,8 +315,10 @@ interface PlayerSettingsStore {
     suspend fun setForceHdrPassthrough(value: Boolean)
     suspend fun setLetterboxExpansion(value: String) = Unit
     suspend fun setTrueBlackBars(value: Boolean) = Unit
+    suspend fun setAppPackedAudioPassthrough(value: Boolean) = Unit
     suspend fun setDownloadsWifiOnly(value: Boolean)
     suspend fun setKeepWatchedDownloads(value: Boolean)
+    suspend fun setDeleteWatchedForNewMonitors(value: Boolean) = Unit
     suspend fun setDefaultDownloadQuality(value: String)
 
     suspend fun setPlaybackSpeed(value: Double)
@@ -231,7 +329,7 @@ interface PlayerSettingsStore {
     suspend fun setSleepTimerDefaultMinutes(value: Int)
     /** Set resume skip-back seconds (clamped 0..30; 0 = off). */
     suspend fun setResumeRewindSeconds(value: Int)
-    /** Set the pass-out prompt threshold (clamped 0..10; 0 = off). */
+    /** Set the pass-out prompt threshold (clamped 0..20; 0 = off). */
     suspend fun setPassOutThreshold(value: Int)
 
     suspend fun setPreferredQuality(value: String)
@@ -267,6 +365,17 @@ interface PlayerSettingsStore {
     suspend fun updateSubtitleAppearance(transform: (SubtitleAppearance) -> SubtitleAppearance) {
         setSubtitleAppearance(transform(subtitleAppearanceFlow.first()))
     }
+
+    /**
+     * Applies [transform] to the stored subtitle brightness in one
+     * transaction and queues the result at the scope
+     * [subtitleUsesDeviceOverrideFlow] names: this device's own row
+     * while it is on, the profile's otherwise.
+     */
+    suspend fun updateSubtitleBrightness(transform: (SubtitleBrightness) -> SubtitleBrightness) = Unit
+
+    /** Every range back to 100%, at the scope [updateSubtitleBrightness] would use. */
+    suspend fun resetSubtitleBrightness() = updateSubtitleBrightness { SubtitleBrightness.DEFAULT }
 
     /**
      * Project the granular, client-local `subtitle.*` fields into the
@@ -355,7 +464,40 @@ interface PlayerSettingsStore {
     ): Boolean = false
 
     suspend fun flushPendingDeviceSettings()
+
+    /** This profile's settings changes the server doesn't have. */
+    val unsavedSettingsFlow: Flow<UnsavedSettings> get() = flowOf(UnsavedSettings())
+
+    /** Sends the changes to [keys] that are kept for another try, then reads the server's values. */
+    suspend fun retryUnsavedSettings(keys: Set<String>) = Unit
+
+    /**
+     * Drops the kept changes to [keys] and shows the server's values instead.
+     * Answers those values, without a setting changed again meanwhile: that
+     * change is kept. Null, with nothing dropped, when the server can't be
+     * read: the dropped value would otherwise stay in use here with nothing
+     * saying so.
+     */
+    suspend fun discardUnsavedSettings(keys: Set<String>): Map<String, EffectiveSettingValue>? = emptyMap()
+
+    /** Shows the server's values again after it refused changes to [keys]. */
+    suspend fun dismissRefusedSettings(keys: Set<String>) = Unit
 }
+
+/**
+ * The brightness the player draws at: the stored value, except while subtitles
+ * follow the system caption settings ("Use Device Settings"), which then stay
+ * in full control and are never dimmed, and except on a server known to
+ * predate the setting ([supported] false). There every brightness control is
+ * hidden, so a value saved before the revision was known must not keep
+ * dimming subtitles with no way to change it.
+ */
+fun effectiveSubtitleBrightness(
+    brightness: SubtitleBrightness,
+    matchesDevice: Boolean,
+    range: org.siloserver.silo.model.settings.SubtitleDynamicRange,
+    supported: Boolean = true,
+): Int = if (matchesDevice || !supported) SubtitleBrightness.MAX else brightness.forRange(range)
 
 /**
  * Current Dolby Vision decision inputs, read once at plan/load time. DV off

@@ -1,8 +1,16 @@
 package org.siloserver.silo.android.auth
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.android.push.AndroidPushRegistrar
 import org.siloserver.silo.android.push.PushRemoval
 import org.siloserver.silo.android.push.tolerateFailure
+import org.siloserver.silo.common.direct.SiloDirect
+import org.siloserver.silo.common.settings.AdvisoryAgeStore
 import org.siloserver.silo.common.settings.CardPresentationStore
 import org.siloserver.silo.common.settings.EpisodeSpoilerStore
 import org.siloserver.silo.common.settings.LibraryPlaybackPrefsStore
@@ -15,6 +23,7 @@ import org.siloserver.silo.model.feature.RequestsFeatureStore
 import org.siloserver.silo.model.profile.ActiveProfileStore
 import org.siloserver.silo.network.ServerRegistry
 import org.siloserver.silo.repository.AuthRepository
+import org.siloserver.silo.repository.SignOutTarget
 
 /**
  * The one sign-out of the active server's account, shared by Settings, the
@@ -49,7 +58,22 @@ class SignOutTeardown(
     private val unregisterPush: suspend (serverEntryId: String, accountId: String?) -> PushRemoval? = { _, _ -> null },
     /** Undoes that removal when the sign-out then stops ([AndroidPushRegistrar.restoreRegistration]). */
     private val restorePush: suspend (PushRemoval) -> Unit = {},
+    private val advisoryAgeStore: AdvisoryAgeStore? = null,
+    /**
+     * Runs the credential discard of the account leaving after withdrawing its
+     * Silo Direct enrollment and closing its client
+     * ([SiloDirect.signingOut]).
+     */
+    private val directSignOut: suspend (String, String?, SignOutTarget, suspend () -> Boolean) -> Boolean =
+        SiloDirect::signingOut,
+    /** Ends solo video and sends its last position, which the server refuses once the session is gone. */
+    private val endPlayback: suspend () -> Unit = {},
 ) {
+    private val _removingServer = MutableStateFlow(false)
+
+    /** True while [signOutAndRemoveServer] runs; its caller then chooses the next screen. */
+    val removingServer: StateFlow<Boolean> = _removingServer.asStateFlow()
+
     /**
      * Push settings still waiting to sync. Call before switching servers so
      * they reach the server they were made on.
@@ -75,9 +99,13 @@ class SignOutTeardown(
         val signedOutOf = serverRegistry.activeServerId.value
         val signedOutAccount = serverRegistry.activeAccountId.value
         val target = authRepository.captureSignOutTarget()
-        fun stillActive() = serverRegistry.activeServerId.value == signedOutOf &&
+        suspend fun stillActive() = authRepository.isSignOutLoginUnchanged(target, signedOutOf, signedOutAccount) &&
+            serverRegistry.activeServerId.value == signedOutOf &&
             serverRegistry.activeAccountId.value == signedOutAccount
-        if (flushFirst) flushPendingSettings()
+        coroutineScope {
+            launch { withTimeoutOrNull(END_PLAYBACK_TIMEOUT_MS) { endPlayback() } }
+            if (flushFirst) flushPendingSettings()
+        }
         if (!stillActive()) return false
         // Before the credentials are cleared: a server without the retirement
         // route can only be told with them. A retirement the server has not
@@ -92,7 +120,17 @@ class SignOutTeardown(
             removal?.let { tolerateFailure { restorePush(it) } }
             return false
         }
-        if (!authRepository.logout(target)) return false
+        // Silo Direct's order: withdraw, close, then discard the credentials.
+        val loggedOut = if (signedOutOf != null) {
+            directSignOut(signedOutOf, signedOutAccount, target) { authRepository.logout(target) }
+        } else {
+            authRepository.logout(target)
+        }
+        if (!loggedOut) {
+            // Another login took over while Direct was withdrawn; the account that stays keeps its pushes.
+            removal?.let { tolerateFailure { restorePush(it) } }
+            return false
+        }
         nativeSignIn.discardPending()
         if (signedOutOf != null) nativeSignIn.requestAccountChoice(signedOutOf, autoStart = startSignIn)
         libraryPlaybackPrefsStore.clear()
@@ -102,6 +140,7 @@ class SignOutTeardown(
         seekIntervalStore.clear()
         titleArtStore.clear()
         episodeSpoilerStore.clear()
+        advisoryAgeStore?.clear()
         requestsFeatureStore.reset()
         metadataAiFeatureStore.reset()
         return true
@@ -115,6 +154,15 @@ class SignOutTeardown(
      * the server gained another account meanwhile (it then stays saved).
      */
     suspend fun signOutAndRemoveServer(): Boolean {
+        _removingServer.value = true
+        try {
+            return signOutThenRemoveServer()
+        } finally {
+            _removingServer.value = false
+        }
+    }
+
+    private suspend fun signOutThenRemoveServer(): Boolean {
         val serverId = serverRegistry.activeServerId.value ?: return false
         val accountId = serverRegistry.activeAccountId.value
         fun hasOtherAccount() = serverRegistry.accounts.value.any { it.serverId == serverId && it.localAccountId != accountId }
@@ -145,5 +193,10 @@ class SignOutTeardown(
         val signedOut = authRepository.signOutAccount(serverId, accountId)
         if (!signedOut) removal?.let { tolerateFailure { restorePush(it) } }
         return signedOut
+    }
+
+    private companion object {
+        /** As long as a profile switch waits: a server that is gone must not hold up signing out. */
+        const val END_PLAYBACK_TIMEOUT_MS = 5_000L
     }
 }

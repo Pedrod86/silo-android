@@ -61,6 +61,8 @@ import org.siloserver.silo.common.i18n.localizedResources
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.ui.components.DefaultArtworkKind
 import org.siloserver.silo.common.ui.components.ThumbhashImage
+import org.siloserver.silo.common.ui.eligibleResumePosition
+import org.siloserver.silo.common.ui.resumeFraction
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.tv.ui.components.TvPrimaryPillButton
 import org.siloserver.silo.tv.ui.components.TvSecondaryPillButton
@@ -68,6 +70,10 @@ import org.siloserver.silo.tv.ui.components.TvSquareToggleButton
 import org.siloserver.silo.tv.ui.navigation.explicitTvSubtitleLaunchSelection
 import org.siloserver.silo.tv.ui.navigation.TvSubtitleLaunchSelection
 import org.siloserver.silo.tv.ui.theme.Spacing
+
+/** The last seconds of a book count as finished, even before the server says so. */
+internal fun isAtAudiobookEnd(position: Double?, totalSeconds: Double): Boolean =
+    position != null && totalSeconds > 0 && position > 0 && position >= totalSeconds - 5
 
 /**
  * The tvOS "Lounge" audiobook hero (`TVAudiobookDetailView`): one first
@@ -86,6 +92,8 @@ internal fun TvAudiobookDetailHero(
     onPlay: (contentId: String, fileId: Int?, versionChosen: Boolean, audioTrackIndex: Int?, audioPickedThisSession: Boolean, subtitleSelection: TvSubtitleLaunchSelection?, itemType: String?, resumePositionSeconds: Double?) -> Unit,
     /** Whole-book chapter starts with their display titles, in order. */
     chapters: List<Pair<String, Double>>,
+    /** Whether [onOpenChapters] has chapters, or parts, to list. */
+    showsChapters: Boolean,
     totalSeconds: Double,
     pageSurface: Color,
     onOpenChapters: () -> Unit,
@@ -94,17 +102,15 @@ internal fun TvAudiobookDetailHero(
     modifier: Modifier = Modifier,
 ) {
     val resources = localizedResources()
-    // Play/Resume launch with a book-global position and NO part fileId: the
-    // shared player VM stitches the whole-book timeline and resolves which part
-    // contains the position. Mirrors Apple `TVAudiobookViewModel.performPrimary`.
+    // Every launch goes without a part fileId: the shared player VM stitches the
+    // whole-book timeline and resolves which part contains the position. Mirrors
+    // Apple `TVAudiobookViewModel.performPrimary`.
     val position = (detail.userData?.positionSeconds ?: 0.0).coerceAtLeast(0.0)
-    val isFinished = state.isWatched ||
-        (totalSeconds > 0 && position > 0 && position >= totalSeconds - 5)
-    // Apple's PlaybackResumePoint: past a 30s grace and not finished; an unknown
-    // length still resumes.
-    val resumePosition = position.takeIf { it > 30 && !isFinished }
-    // The chapter dialog lists chapters only; parts have their own section below.
-    val showsChapters = chapters.isNotEmpty()
+    val isFinished = state.isWatched || isAtAudiobookEnd(position, totalSeconds)
+    // Apple's PlaybackResumePoint: past a 30s grace and short of the end; an
+    // unknown length still resumes. A second listen of a finished book has a
+    // saved place too, so the played flag doesn't rule Resume out.
+    val resumePosition = eligibleResumePosition(position, totalSeconds)
 
     fun play(startPosition: Double?) {
         if (state.isProvisional) return
@@ -226,14 +232,13 @@ internal fun TvAudiobookDetailHero(
                             isFinished -> stringResource(CommonR.string.detail_playAgain)
                             else -> stringResource(CommonR.string.common_play)
                         },
+                        progress = if (state.isProvisional) null else resumeFraction(resumePosition, totalSeconds),
                         focusRequester = playFocus,
                         onClick = {
-                            when {
-                                resumePosition != null -> play(resumePosition)
-                                isFinished -> play(0.0)
-                                // The VM resolves a fresh start from its own snapshot.
-                                else -> play(null)
-                            }
+                            // Resume names no position: the player picks the newest
+                            // one, and this page's copy can predate listening done
+                            // here. Only a finished book starts over.
+                            play(if (resumePosition == null && isFinished) 0.0 else null)
                         },
                     )
                     if (showsChapters) {
@@ -289,7 +294,7 @@ private val FocusRoom = 8.dp
 
 // Sizes are tvOS points at half scale, raised to the TV app's 14sp floor except
 // the uppercase tracked chrome (eyebrow, series line), which keeps the
-// detail hero eyebrow's approved 12sp (TvTypographyReadabilityTest).
+// detail hero eyebrow's approved 12sp.
 
 /** tvOS `TVAudiobookStyle.gold`: the warm gold of the series locator. */
 private val SeriesGold = Color(0.913f, 0.835f, 0.635f).copy(alpha = 0.8f)

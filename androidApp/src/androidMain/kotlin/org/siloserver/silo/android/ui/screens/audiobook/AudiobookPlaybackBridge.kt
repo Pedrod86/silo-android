@@ -14,14 +14,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.compose.LocalActivity
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
 import kotlinx.coroutines.delay
+import org.koin.compose.koinInject
+import org.siloserver.silo.audiobook.audiobookChapterLabel
+import org.siloserver.silo.common.i18n.text
+import org.siloserver.silo.common.player.ActivePlayerHolder
 import org.siloserver.silo.common.player.SiloPlaybackService
+import org.siloserver.silo.common.player.chapterPlaying
+import org.siloserver.silo.common.player.mediaMetadata
 
 /**
  * Connects [session]'s player view model to the shared playback service for
@@ -29,13 +34,14 @@ import org.siloserver.silo.common.player.SiloPlaybackService
  * the session is active, so playback continues whether the full player or the
  * mini player is showing.
  *
- * The view model never touches Media3. It publishes the stream, pause intent,
+ * The view model publishes the stream, pause intent,
  * speed and seeks; this applies them to a [MediaController] and reports the
  * engine's state back. The service's one player also plays video, so a single
  * MediaSession owns foreground audio at any time.
  */
 @Composable
 fun AudiobookPlaybackBridge(session: ActiveAudiobook) {
+    val owner = LocalAudiobookSession.current
     val viewModel = session.player
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
@@ -44,8 +50,16 @@ fun AudiobookPlaybackBridge(session: ActiveAudiobook) {
     var controller by remember { mutableStateOf<MediaController?>(null) }
     // The engine is shared with video and with later books, so the bridge
     // reads and commands it only while it holds this session's item.
-    fun Player.holdsBook(): Boolean = currentMediaItem?.mediaId == session.mediaId
+    fun Player.holdsBook(): Boolean = currentMediaItem?.mediaId == viewModel.mediaId
     fun bookController(): MediaController? = controller?.takeIf { it.holdsBook() }
+    // The controller sees the book as the lock screen does, in whole-book time
+    // (SeekIntervalForwardingPlayer). The loaded file's own time, and seeks in
+    // it, go to the engine.
+    val activePlayer: ActivePlayerHolder = koinInject()
+    fun bookEngine(): Player? = activePlayer.player.value?.takeIf { it.holdsBook() }
+    val chapterIndex by viewModel.currentChapterIndex.collectAsState()
+    val chapterName = state.chapterPlaying(chapterIndex)?.let { audiobookChapterLabel(chapterIndex, it.title).text() }
+    val metadata = state.mediaMetadata(chapterIndex, chapterName)
     DisposableEffect(context) {
         val token = SessionToken(context, ComponentName(context, SiloPlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
@@ -78,28 +92,19 @@ fun AudiobookPlaybackBridge(session: ActiveAudiobook) {
     // here too: if the VM resolved a saved position, start the item there.
     LaunchedEffect(controller, state.streamUrl) {
         val c = controller ?: return@LaunchedEffect
-        val url = state.streamUrl ?: return@LaunchedEffect
+        val url = viewModel.uiState.value.streamUrl ?: return@LaunchedEffect
         // Prepare each distinct stream exactly once. The effect can re-run with
         // the same url (e.g. the controller rebinding); without this guard the
         // second pass — after the resume position was already consumed — would
         // setMediaItem with startMs=0 and reset the book back to 0:00.
-        if (url == session.preparedUrl) return@LaunchedEffect
+        // stop() clears active synchronously. A pending stream or controller
+        // can still arrive before Compose disposes this bridge.
+        if (owner?.active?.value !== session) return@LaunchedEffect
+        if (url == session.preparedUrl && c.holdsBook()) return@LaunchedEffect
         val mediaItem = MediaItem.Builder()
             .setUri(url)
-            .setMediaId(session.mediaId)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    // Tags the item so session seeks (headset, lock screen)
-                    // use the audiobook intervals rather than the video ones.
-                    .setMediaType(MediaMetadata.MEDIA_TYPE_AUDIO_BOOK)
-                    .setTitle(state.title)
-                    .setArtist(state.author ?: state.narrator)
-                    .also { mb ->
-                        state.coverUrl?.takeIf { it.isNotBlank() }
-                            ?.let { mb.setArtworkUri(android.net.Uri.parse(it)) }
-                    }
-                    .build(),
-            )
+            .setMediaId(viewModel.mediaId)
+            .setMediaMetadata(metadata)
             .build()
         // Apply the resume position as the media item's start position rather
         // than a post-prepare seekTo: a seek issued before the timeline window
@@ -110,8 +115,21 @@ fun AudiobookPlaybackBridge(session: ActiveAudiobook) {
         c.setMediaItem(mediaItem, startMs)
         c.prepare()
         if (resume != null && resume > 0) viewModel.consumeResumePosition()
-        c.playWhenReady = true
+        // The view model's pause intent decides, not the mount: a chapter picked
+        // while paused can load another file, and the book stays paused there.
+        c.playWhenReady = !viewModel.uiState.value.isPaused
         session.preparedUrl = url
+    }
+
+    // Name the chapter as it changes. Only the metadata is new, so the engine
+    // keeps playing the stream it has.
+    LaunchedEffect(controller, metadata, session.preparedUrl) {
+        val engine = bookEngine() ?: return@LaunchedEffect
+        val item = engine.currentMediaItem ?: return@LaunchedEffect
+        if (item.localConfiguration?.uri?.toString() != state.streamUrl || item.mediaMetadata == metadata) {
+            return@LaunchedEffect
+        }
+        engine.replaceMediaItem(engine.currentMediaItemIndex, item.buildUpon().setMediaMetadata(metadata).build())
     }
 
     // Flush position on every pause so a process kill loses at most a couple
@@ -154,17 +172,18 @@ fun AudiobookPlaybackBridge(session: ActiveAudiobook) {
     // to stream identity, not just engine time.
     LaunchedEffect(controller) {
         while (true) {
-            bookController()?.let { c ->
+            bookEngine()?.let { c ->
                 viewModel.onPositionChanged(
                     c.currentPosition / 1000.0,
                     c.currentMediaItem?.localConfiguration?.uri?.toString(),
+                    isLoaded = c.playbackState == Player.STATE_READY || c.playbackState == Player.STATE_ENDED,
                 )
             }
             delay(250)
         }
     }
 
-    // The settings and seeks below are keyed on the loaded stream too, so any
+    // The settings below are keyed on the loaded stream too, so any
     // held back because the engine didn't hold the book yet apply once it does.
 
     // Mirror play/pause intent into the controller.
@@ -175,16 +194,5 @@ fun AudiobookPlaybackBridge(session: ActiveAudiobook) {
     // Apply speed when the user changes it.
     LaunchedEffect(controller, state.playbackSpeed, session.preparedUrl) {
         bookController()?.playbackParameters = PlaybackParameters(state.playbackSpeed)
-    }
-
-    // Apply seeks requested by the VM (chapter jumps, skips). A seek stays
-    // pending until a controller holding the book applies it, so one asked for
-    // while the controller reconnects (a recreated activity) isn't lost.
-    val pendingSeek by viewModel.pendingSeekToSeconds.collectAsState()
-    LaunchedEffect(controller, pendingSeek, session.preparedUrl) {
-        val seconds = pendingSeek ?: return@LaunchedEffect
-        val c = bookController() ?: return@LaunchedEffect
-        c.seekTo((seconds * 1000).toLong())
-        viewModel.consumePendingSeek()
     }
 }

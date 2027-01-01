@@ -39,8 +39,9 @@ one release.
 is, through `observe(onSeek = ...)`. Everything the viewer triggers is
 *returned* by `select()` for the caller to perform.
 
-**Watch Together pins the mode to `ask`.** In a room only the host's transport
-may move position, so a guest must never auto-seek — `TvPlayerViewModel`
+**Watch Party uses `ask`.** The host and guests with `self_can_seek` may
+choose Skip Intro or Skip Recap for everyone. Automatic skips are off.
+`TvPlayerViewModel`
 substitutes `flowOf(IntroSkipMode.ASK)` for the stored mode whenever `roomId`
 is non-null. The pill stays live; its Select routes through the screen's
 `tvRoomTransportGate` like every other seek. The gate is checked *before*
@@ -75,6 +76,17 @@ the pill stays as `Returned` and the screen moves focus to the scrubber. It
 counts as a skip pill for the buffering pill. Callers tell the two forms apart
 with `isTimed`: only the timed pill takes root Select and Back, so with
 `Returned` up Back does what it does without a pill.
+
+**Skip Recap and Skip Credits.** With `playback.auto_skip_recap` or
+`playback.auto_skip_credits` on, the segment controller skips each range of that
+kind once per file, with no undo pill; going back plays it. Both are off in a
+Watch Party. Credits that run to the end of the file (within 0.5 s) leave
+nothing to seek to, so the view model opens Up Next over them with the 10-second
+clock countdown, which a pause holds. A viewer's seek closes that card, which
+returns at the end of the file. If the viewer closes an Up Next card that was
+already open when the credits began, the credits play with their usual pill.
+Without a next episode, in a shuffle, or with Next episode set to Off,
+it seeks to the end and the usual end of playback follows.
 
 **Recap and credits.** Back resolves the timed pill on phone and TV (TV: Back,
 not Menu, which still opens the menu). Back is not claimed while the TV menu or

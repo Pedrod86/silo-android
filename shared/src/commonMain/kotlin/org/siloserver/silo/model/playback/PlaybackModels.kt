@@ -89,6 +89,13 @@ data class PlayerSubtitleInfo(
     @SerialName("hls_rendition") val hlsRendition: SubtitleHlsRendition? = null,
     /** The inventory's `sync_key`: present when the server can sync this track to the audio. */
     @SerialName("sync_key") val syncKey: String? = null,
+    /** The server's file of this track, also set where the stream carries the track and [url] is blank. */
+    @SerialName("sidecar_url") val sidecarUrl: String? = null,
+    /**
+     * The inventory's `font_bundle_url`: the fonts attached to the video, for
+     * drawing this ASS track when it is delivered as a sidecar.
+     */
+    @SerialName("font_bundle_url") val fontBundleUrl: String? = null,
     /**
      * No route can show this server track ([isUnplayableSubtitle]). Pickers
      * list it disabled and Auto never picks it; the row stays so the
@@ -311,6 +318,14 @@ data class PlaybackExecutionPlan(
     @SerialName("active_quality") val activeQuality: String? = null,
     /** [PlaybackPlanV3.activeQualityReported]; never read from the wire. */
     @Transient val activeQualityReported: Boolean = false,
+    /**
+     * The plan's attempt asked Silo Direct and kept a client's answer
+     * ([PlaybackPlanV3.directSource]), or a Direct-only device sent it with no
+     * answer ([PlaybackPlanV3.localOnlyScope]), so a Direct-only device judges
+     * it by Silo rule 5 and its stream may take the Local route in a Watch
+     * Party; never read from the wire.
+     */
+    @Transient val askedSiloDirect: Boolean = false,
 )
 
 /**

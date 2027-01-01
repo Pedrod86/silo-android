@@ -2,6 +2,9 @@ package org.siloserver.silo.repository
 
 import org.siloserver.silo.domain.settings.CatalogLanguageRevision
 import org.siloserver.silo.repository.port.CatalogCacheScope
+import org.siloserver.silo.model.request.SeasonRequestOffer
+import org.siloserver.silo.model.catalog.UnavailableSeason
+import org.siloserver.silo.network.apiv2.UnavailableEpisodesSupport
 import org.siloserver.silo.model.catalog.CatalogBoxSet
 import org.siloserver.silo.model.catalog.CatalogBoxSetDetail
 import org.siloserver.silo.model.catalog.CatalogFiltersResponse
@@ -15,6 +18,7 @@ import org.siloserver.silo.model.catalog.Person
 import org.siloserver.silo.model.catalog.SeasonsResponse
 import org.siloserver.silo.model.catalog.WatchDetail
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.network.AuthScopeSnapshot
 import org.siloserver.silo.network.apiv2.CatalogContinuationV2
 import org.siloserver.silo.network.apiv2.CatalogLettersV2
 import org.siloserver.silo.network.DefaultIdentityTransitionBarrier
@@ -83,6 +87,7 @@ class CatalogRepository(
     )
     private val episodesInFlight =
         mutableMapOf<EpisodesRequestKey, Deferred<ApiResult<EpisodesResponse>>>()
+    private val knownRatings = KnownRatings()
 
     /**
      * Whether a library holds any item at all, whatever the viewer's filters:
@@ -133,6 +138,8 @@ class CatalogRepository(
         windowCursor: String? = null,
         /** True when the caller already knows the list's size (a letter index's total). */
         skipTotal: Boolean = false,
+        /** Called when the answer is the library's saved offline page, not the server's. */
+        onCached: () -> Unit = {},
     ): ApiResult<CatalogResponse> {
         val requestIdentityGeneration = identityTransitions.generation.value
         val sized = if (continuation == null) artwork.sizedRead(ArtworkSurface.BROWSE) else null
@@ -179,7 +186,10 @@ class CatalogRepository(
             return result
         }
         if (result.canServeCache()) {
-            catalogCache.getCachedDefaultLibraryPage(cacheableLibraryId)?.let { return ApiResult.Success(it.copy(hasMore = false, continuation = null)) }
+            catalogCache.getCachedDefaultLibraryPage(cacheableLibraryId)?.let {
+                onCached()
+                return ApiResult.Success(it.copy(hasMore = false, continuation = null))
+            }
         }
         return result
     }
@@ -329,16 +339,35 @@ class CatalogRepository(
      *
      * [fresh] reads the server only: it neither joins a warm-up nor falls back
      * to the cache, both of which can still hold the state from before a write.
+     *
+     * [surface] is the screen to size the artwork for. Another than the detail
+     * page always reads the server. A cached copy, which is sized for that
+     * page, keeps its artwork and takes over what the profile has watched.
      */
     suspend fun getItemDetail(
         contentId: String,
         libraryId: Int? = null,
         joinWarmup: Boolean = true,
         fresh: Boolean = false,
+        surface: ArtworkSurface = ArtworkSurface.DETAIL,
     ): ApiResult<ItemDetail> {
-        if (libraryId != null) return catalogApi.getItemDetail(contentId, libraryId, artwork.request(ArtworkSurface.DETAIL))
+        if (libraryId != null) return catalogApi.getItemDetail(contentId, libraryId, artwork.request(surface))
         val requestIdentityGeneration = identityTransitions.generation.value
         val requestLanguageRevision = currentLanguageRevision
+        if (surface != ArtworkSurface.DETAIL) {
+            val sized = artwork.sizedRead(surface)
+            val artworkFingerprint = artwork.cacheFingerprint(ArtworkSurface.DETAIL)
+            return catalogApi.getItemDetail(contentId, widths = sized.widths).also { result ->
+                if (result !is ApiResult.Success) return@also
+                writeLocalizedCache(requestIdentityGeneration, requestLanguageRevision, artworkFingerprint) { cacheWriteLease ->
+                    // Spoiler protection reads it from there while the server is out of reach.
+                    catalogCache.updateItemDetail(contentId, cacheWriteLease) { it.copy(userData = result.data.userData) }
+                    if (sized.cacheable && catalogCache.getCachedItemDetail(contentId) == null) {
+                        catalogCache.cacheItemDetail(contentId, result.data, cacheWriteLease)
+                    }
+                }
+            }
+        }
         if (fresh) return fetchItemDetail(contentId, requestIdentityGeneration, requestLanguageRevision, serveCacheOnFailure = false)
         val warmRequest = if (!joinWarmup) null else detailRequestMutex.withLock {
             itemDetailInFlight[DetailRequestKey(requestIdentityGeneration, requestLanguageRevision, contentId)]
@@ -362,8 +391,26 @@ class CatalogRepository(
     }
 
     /** Returns the last cached item detail without touching the network. */
-    suspend fun getCachedItemDetail(contentId: String, libraryId: Int? = null): ItemDetail? =
-        if (libraryId != null) null else readLocalizedCache { catalogCache.getCachedItemDetail(contentId) }
+    suspend fun getCachedItemDetail(contentId: String, libraryId: Int? = null): ItemDetail? {
+        if (libraryId != null) return null
+        val identityGeneration = identityTransitions.generation.value
+        return readLocalizedCache { catalogCache.getCachedItemDetail(contentId) }
+            ?.let { knownRatings.newest(contentId, it, identityGeneration) }
+    }
+
+    /**
+     * The server just saved a rating for [identityGeneration]. Every offline
+     * copy of the title gets it, and no answer already on its way can put the
+     * old one back.
+     */
+    suspend fun recordUserRating(contentId: String, rating: Int?, identityGeneration: Long) {
+        knownRatings.saved(contentId, rating, identityGeneration)
+        writeLocalizedCache(identityGeneration, currentLanguageRevision) { cacheWriteLease ->
+            catalogCache.updateItemDetail(contentId, cacheWriteLease) {
+                knownRatings.newest(contentId, it, identityGeneration)
+            }
+        }
+    }
 
     /**
      * Cache-first detail for speculative UI enrichment. Unlike a detail screen,
@@ -377,6 +424,20 @@ class CatalogRepository(
         getCachedItemDetail(contentId)?.let { return ApiResult.Success(it) }
         return getItemDetail(contentId)
     }
+
+    /** [getItemDetail] for one profile only: it fails once another is active, and never answers from the cache. */
+    suspend fun getItemDetail(contentId: String, owner: AuthScopeSnapshot): ApiResult<ItemDetail> =
+        getTrailerDetail(contentId, libraryId = null, owner)
+
+    suspend fun canRefreshTrailers(type: String, owner: AuthScopeSnapshot) =
+        catalogApi.canRefreshTrailers(type, owner)
+
+    suspend fun refreshTrailers(contentId: String, owner: AuthScopeSnapshot) =
+        catalogApi.refreshTrailers(contentId, owner)
+
+    /** Poll the live item under the requesting profile without joining warm-ups or serving cached data. */
+    suspend fun getTrailerDetail(contentId: String, libraryId: Int?, owner: AuthScopeSnapshot) =
+        catalogApi.getTrailerDetail(contentId, libraryId, artwork.request(ArtworkSurface.DETAIL), owner)
 
     /** Fetches playback-oriented detail (versions, user progress, intro/credits markers). */
     suspend fun captureWatchAuthority() = catalogApi.captureWatchAuthority()
@@ -499,6 +560,26 @@ class CatalogRepository(
     suspend fun getItemEpisodes(contentId: String, libraryId: Int? = null): ApiResult<EpisodesResponse> =
         catalogApi.getItemEpisodes(contentId, libraryId)
 
+    /** Whether the server lists seasons' fileless episodes ([getUnavailableEpisodes]) and series' fileless seasons ([getUnavailableSeasons]). */
+    suspend fun unavailableEpisodesSupport(): ApiResult<UnavailableEpisodesSupport> = catalogApi.unavailableEpisodesSupport()
+
+    /**
+     * A series' seasons with no file in any library, as of the viewer's date
+     * [today]; uncached. A season with a file in another library is left out
+     * too: [libraryId] only picks the series' presentation (its titles and
+     * artwork), not which library's files count.
+     */
+    suspend fun getUnavailableSeasons(seriesContentId: String, today: String, libraryId: Int? = null): ApiResult<List<UnavailableSeason>> =
+        catalogApi.getItemUnavailableSeasons(seriesContentId, today, libraryId, artwork.request(ArtworkSurface.EPISODES))
+
+    /** A season's listed episodes the library has no file for, aired or not; uncached. */
+    suspend fun getUnavailableEpisodes(seasonContentId: String, libraryId: Int? = null): ApiResult<EpisodesResponse> =
+        catalogApi.getItemUnavailableEpisodes(seasonContentId, libraryId, artwork.request(ArtworkSurface.EPISODES))
+
+    /** What a season offers for requesting it; uncached, as a request changes it. */
+    suspend fun getSeasonRequestState(seasonContentId: String, libraryId: Int? = null): ApiResult<SeasonRequestOffer> =
+        catalogApi.getItemRequestState(seasonContentId, libraryId)
+
     /** Lists all available file versions for an item. */
     suspend fun getItemVersions(contentId: String, libraryId: Int? = null): ApiResult<List<FileVersion>> =
         catalogApi.getItemVersions(contentId, libraryId)
@@ -545,14 +626,18 @@ class CatalogRepository(
     ): ApiResult<ItemDetail> {
         val sized = artwork.sizedRead(ArtworkSurface.DETAIL)
         val artworkFingerprint = artwork.cacheFingerprint(ArtworkSurface.DETAIL)
+        val askedAt = knownRatings.now()
         val result = catalogApi.getItemDetail(contentId, widths = sized.widths)
         if (result is ApiResult.Success) {
+            knownRatings.answered(contentId, result.data.userRating, askedAt, requestIdentityGeneration)
+            // Asked for again in the write's turn: a rating may be saved while it waits.
+            fun newest() = knownRatings.newest(contentId, result.data, requestIdentityGeneration)
             if (sized.cacheable) {
                 writeLocalizedCache(requestIdentityGeneration, requestLanguageRevision, artworkFingerprint) { cacheWriteLease ->
-                    catalogCache.cacheItemDetail(contentId, result.data, cacheWriteLease)
+                    catalogCache.cacheItemDetail(contentId, newest(), cacheWriteLease)
                 }
             }
-            return result
+            return ApiResult.Success(newest())
         }
         if (serveCacheOnFailure && result.canServeCache()) {
             getCachedItemDetail(contentId)?.let { return ApiResult.Success(it) }

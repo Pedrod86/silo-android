@@ -1,16 +1,23 @@
 package org.siloserver.silo.android.ui.screens.detail
 
+import android.util.Log
+import org.siloserver.silo.repository.port.MembershipPort
+import org.siloserver.silo.repository.withMembership
+import org.siloserver.silo.model.catalog.withoutNotInterested
 import org.siloserver.silo.playback.hasResumePoint
 import org.siloserver.silo.playback.selectDetailPlaybackVersion
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.i18n.UiText
+import org.siloserver.silo.common.i18n.uiText
 import org.siloserver.silo.common.i18n.errorText
 import kotlinx.coroutines.flow.stateIn
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import org.siloserver.silo.android.ui.screens.downloads.downloadItemDisplayStatus
 import org.siloserver.silo.common.downloads.DownloadEnqueuer
+import org.siloserver.silo.common.downloads.DownloadMetadataStore
 import org.siloserver.silo.model.catalog.withEpisodeDescription
 import org.siloserver.silo.model.catalog.withTranslatedDescription
 import org.siloserver.silo.model.catalog.EpisodeListItem
@@ -19,6 +26,7 @@ import org.siloserver.silo.model.catalog.FileVersion
 import org.siloserver.silo.model.catalog.ItemDetail
 import org.siloserver.silo.model.catalog.LeafItemUserData
 import org.siloserver.silo.model.catalog.Season
+import org.siloserver.silo.model.catalog.SeasonPicker
 import org.siloserver.silo.model.catalog.SeasonUserData
 import org.siloserver.silo.model.catalog.initialSeasonDisplayPlan
 import org.siloserver.silo.model.catalog.sortedForDisplay
@@ -28,6 +36,7 @@ import org.siloserver.silo.model.download.DownloadStatus
 import org.siloserver.silo.model.download.statusEnum
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.isAccessRefusal
+import org.siloserver.silo.model.catalog.isAudiobookItemType
 import org.siloserver.silo.model.catalog.isBookLikeItemType
 import org.siloserver.silo.metadata.DescriptionTranslationController
 import org.siloserver.silo.metadata.DescriptionTranslationPhase
@@ -38,31 +47,43 @@ import org.siloserver.silo.repository.DownloadsRepository
 import org.siloserver.silo.repository.EbookReaderRepository
 import org.siloserver.silo.repository.PersonalDataRepository
 import org.siloserver.silo.repository.RecommendationRepository
+import org.siloserver.silo.repository.TitleRatings
 import org.siloserver.silo.viewmodel.applyLocalPlaybackProgress
 import org.siloserver.silo.model.download.DownloadQuality
 import org.siloserver.silo.model.playback.withPendingSeriesSubtitleChoice
 import org.siloserver.silo.model.playback.withPendingSeriesAudioChoice
+import org.siloserver.silo.model.profile.Profile
 import org.siloserver.silo.playback.SUBTITLE_OFF_FINGERPRINT
 import org.siloserver.silo.playback.audioTrackFingerprint
 import org.siloserver.silo.playback.resolveAudioTrackOrdinal
+import org.siloserver.silo.playback.resolveCatalogSubtitlePreferenceOrdinal
 import org.siloserver.silo.playback.resolveSubtitleTrackOrdinal
 import org.siloserver.silo.playback.subtitleTrackFingerprint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.siloserver.silo.viewmodel.DetailSeeds
 
 private const val MISSING_SERIES_ERROR = "missing_series"
+private const val TAG = "ItemDetailViewModel"
+
+/** Waits between attempts to learn what the viewer may download, about two minutes in all. */
+private val DOWNLOAD_RIGHTS_RETRY_MS = longArrayOf(2_000, 5_000, 15_000, 30_000, 60_000)
 
 /**
  * UI state for the item detail screen.
@@ -76,6 +97,7 @@ data class ItemDetailUiState(
      * detail (play, download, watched, remote playback) wait for the fetch.
      */
     val isProvisional: Boolean = false,
+    val trailerFetch: TrailerFetchState = TrailerFetchState.Hidden,
     val similarItems: List<org.siloserver.silo.model.catalog.BrowseItem> = emptyList(),
     /** The box set this movie belongs to, for the box set row after the extras; null for none. */
     val boxSet: org.siloserver.silo.model.catalog.CatalogBoxSetDetail? = null,
@@ -123,6 +145,11 @@ data class ItemDetailUiState(
      */
     val episodesBySeason: Map<Int, List<EpisodeListItem>> = emptyMap(),
     val isLoadingEpisodes: Boolean = false,
+    /** The season list has no answer yet, so the page can't say it has no episodes. */
+    val isLoadingSeasons: Boolean = false,
+    val seasonsLoadFailed: Boolean = false,
+    /** The season whose last episode read failed; a failed switch has already returned to the one before. */
+    val failedEpisodeSeasonNumber: Int? = null,
     /** First-file ids of EVERY episode across ALL seasons (loaded once for the
      *  series-level downloaded roll-up — the per-season `episodes` only covers
      *  the selected season). Empty until the background load completes. */
@@ -133,7 +160,12 @@ data class ItemDetailUiState(
     val allEpisodeIdsComplete: Boolean = false,
     val isFavorite: Boolean = false,
     val isInWatchlist: Boolean = false,
+    /** The profile's own rating, 1 to 10; null when unrated. */
     val userRating: Int? = null,
+    /** The server hasn't accepted [userRating] yet. */
+    val isSavingRating: Boolean = false,
+    /** Why the last rating change was not saved, until the page has shown it. */
+    val ratingFailure: TitleRatings.Failure? = null,
     val error: UiText? = null,
     val selectedVersionIndex: Int = 0,
     val selectedAudioIndex: Int = 0,
@@ -143,9 +175,61 @@ data class ItemDetailUiState(
     val selectedEditionId: String? = null,
     val hasExplicitAudioSelection: Boolean = false,
     val hasExplicitSubtitleSelection: Boolean = false,
+    val subtitleSource: DetailSubtitleSource = DetailSubtitleSource.Picked,
+    /** The profile's subtitle language, listed first in the Subtitles picker; null when it has none. */
+    val preferredSubtitleLanguage: String? = null,
     /** Server converts Kindle (mobi/azw/azw3) to EPUB, so they read in-app. */
     val kindleConversionAvailable: Boolean = false,
-)
+) {
+    /**
+     * The subtitle picked on this page (-1 is Off), which is all Play sends on
+     * this phone. A restored one is only shown: the player reads the same
+     * memory itself, checked against the server's newest answer.
+     */
+    val pickedSubtitleIndex: Int?
+        get() = selectedSubtitleIndex.takeIf {
+            hasExplicitSubtitleSelection && subtitleSource == DetailSubtitleSource.Picked
+        }
+
+    /**
+     * The subtitle a cast sends, which also pins the file. An earlier pick goes
+     * along, because a TV can't read this phone's memory. One the player saved
+     * is only shown.
+     */
+    val castSubtitleIndex: Int?
+        get() = selectedSubtitleIndex.takeIf {
+            hasExplicitSubtitleSelection && subtitleSource != DetailSubtitleSource.SavedByPlayer
+        }
+
+    /** What to say above the episode rail when its seasons or episodes could not be read. */
+    val seriesLoadError: UiText?
+        get() = when {
+            seasonsLoadFailed -> UiText.Res(CommonR.string.detail_error_loadSeasons)
+            failedEpisodeSeasonNumber != null -> UiText.Res(CommonR.string.detail_error_loadEpisodes)
+            else -> null
+        }
+
+    // A season refresh can replace progress without replacing the loaded detail.
+    // Episodes sharing a file also share the first episode's watch state.
+    internal fun displayUserData(item: ItemDetail): LeafItemUserData? {
+        if (item.contentId == selectedEpisodeContentId) {
+            EpisodeRange.rowFor(episodes, item.contentId)?.let { return it.userData }
+        }
+        return item.userData
+    }
+}
+
+/** Where the subtitle a title page shows as chosen came from. */
+enum class DetailSubtitleSource {
+    /** Picked on this page since it opened. */
+    Picked,
+
+    /** Picked on a title page earlier and restored from this phone's memory. */
+    PickedEarlier,
+
+    /** Saved by this phone's player and restored from its memory. */
+    SavedByPlayer,
+}
 
 internal class EpisodeRollupAccumulator(
     val seriesId: String,
@@ -191,8 +275,16 @@ class ItemDetailViewModel(
     savedStateHandle: SavedStateHandle,
     private val userItemState: org.siloserver.silo.repository.port.UserItemStatePort =
         org.siloserver.silo.repository.port.NoOpUserItemStatePort,
+    private val ratings: TitleRatings = TitleRatings(personalDataRepository, catalogRepository),
     /** Remembers a manual subtitle choice for the whole series on the server. */
     private val seriesTrackChoiceWriter: org.siloserver.silo.common.settings.SeriesTrackChoiceWriter? = null,
+    private val profileSettings: org.siloserver.silo.domain.settings.ProfileSettingsController? = null,
+    /** Where the player leaves the episode a series page lands on after playback. */
+    private val seriesPlaybackReturns: SeriesPlaybackReturns? = null,
+    /** Waits for a closing player's last write to reach the server; false when none was closing. */
+    private val awaitPlayerExit: suspend () -> Boolean = { false },
+    /** What this device has saved, readable without the server. */
+    private val savedDownloads: DownloadMetadataStore? = null,
 ) : ViewModel() {
     /** Access changes this ViewModel has applied, kept while its screen is away. */
     val accessChanges = org.siloserver.silo.network.AccessChangeCursor()
@@ -205,6 +297,8 @@ class ItemDetailViewModel(
     private var collectionsJob: Job? = null
     private var detailLoadJob: Job? = null
     private var quietDetailJob: Job? = null
+    private var notInterestedJob: Job? = null
+    private var subtitleLanguageJob: Job? = null
     /** Whether [quietDetailJob] clears the page on a refusal (an access-change refresh). */
     private var quietDetailShowsRefusal = false
     private val libraryId: Int? = savedStateHandle.get<String>("libraryId")?.toIntOrNull()
@@ -214,6 +308,10 @@ class ItemDetailViewModel(
     private val initialEpisodeContentId: String? =
         savedStateHandle.get<String>("episodeContentId")?.takeIf { it.isNotBlank() }
     private var pendingInitialEpisodeContentId: String? = initialEpisodeContentId
+    /** A season to open on its first episode, whatever has been watched in it. */
+    private var pendingFirstEpisodeOfSeason: Int? = null
+    /** The episode just played, selected again when the season after it cannot load. */
+    private var pendingPlayedEpisodeContentId: String? = null
 
     // A route that names its episode starts with it selected, so the series
     // hero opens on that episode instead of showing the series overview until
@@ -231,11 +329,23 @@ class ItemDetailViewModel(
     val uiState: StateFlow<ItemDetailUiState> = kotlinx.coroutines.flow.combine(_uiState, personalDataRepository.memberships.actions) { state, actions ->
         var projected = state
         actions.values.filter { it.baseline != null && it.intent.key.itemId == contentId && personalDataRepository.memberships.current(it.intent) }.forEach {
-            projected = if (it.intent.key.kind == org.siloserver.silo.repository.port.MembershipPort.Kind.FAVORITE)
-                projected.copy(isFavorite = it.baseline!!.present) else projected.copy(isInWatchlist = it.baseline!!.present)
+            val present = it.baseline!!.present
+            projected = when (val kind = it.intent.key.kind) {
+                MembershipPort.Kind.FAVORITE -> projected.copy(isFavorite = present)
+                MembershipPort.Kind.WATCHLIST -> projected.copy(isInWatchlist = present)
+                MembershipPort.Kind.NOT_INTERESTED -> projected.copy(
+                    detail = projected.detail?.let { detail ->
+                        detail.copy(userState = detail.userState?.withMembership(kind, present))
+                    },
+                )
+            }
         }
         projected
     }.stateIn(viewModelScope, kotlinx.coroutines.flow.SharingStarted.Eagerly, _uiState.value)
+    /** A delayed track pick or trailer request must stay with the viewer who opened this detail. */
+    private var detailOwner: org.siloserver.silo.network.AuthScopeSnapshot? = null
+    private val trailers = TrailerFetchController(viewModelScope, catalogRepository, libraryId, _uiState)
+
     private var episodeLoadJob: Job? = null
     private var selectedEpisodeLoadJob: Job? = null
     private var allEpisodeFileIdsJob: Job? = null
@@ -254,10 +364,44 @@ class ItemDetailViewModel(
     // so the chips and the episode list stay in agreement (TV parity: T15).
     private var loadedSeasonNumber: Int? = null
 
-    /** Live mirror of the shared records flow; the screen reads this to
-     *  derive per-version download state (isDownloaded / progress). */
-    val downloads: StateFlow<List<DownloadRecord>> = downloadsRepository.records
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /**
+     * The selected season is one the library has none of (see [selectSeason]):
+     * it has no episodes to read. Decided from the loaded library seasons alone,
+     * so every way back to such a season, a failed switch included, counts.
+     */
+    private fun showsUnavailableSeason(): Boolean = _uiState.value.selectsUnavailableSeason()
+
+    // Also true for a selected season that has left the library (its files removed).
+    private fun ItemDetailUiState.selectsUnavailableSeason(): Boolean =
+        SeasonPicker.selectsUnavailableSeason(seasons, selectedSeasonNumber)
+
+    // A read finishing for the selected season shows its rows, unless the
+    // library no longer has that season: a background read (the download
+    // roll-up, a translation) started before its files went must not bring
+    // them back.
+    private fun ItemDetailUiState.showsEpisodesOf(seasonNumber: Int): Boolean =
+        selectedSeasonNumber == seasonNumber && !selectsUnavailableSeason()
+
+    /** The shared records, with what only this device knows of a download: that it
+     *  failed, or that the viewer paused it and how much of it is saved. The server
+     *  still lists both as running. The screen reads this to derive the Download
+     *  control's state. */
+    val downloads: StateFlow<List<DownloadRecord>> =
+        combine(
+            downloadsRepository.records,
+            savedDownloads?.failedRecordIdChanges() ?: flowOf(emptyList()),
+            savedDownloads?.pausedRecords() ?: flowOf(emptyList()),
+        ) { records, failed, paused ->
+            records.map { record ->
+                val pausedHere = paused.firstOrNull { it.id == record.id }
+                when {
+                    record.id in failed -> record.copy(status = DownloadStatus.Failed.wire)
+                    pausedHere != null && downloadItemDisplayStatus(DownloadStatus.Paused, record.statusEnum()) == DownloadStatus.Paused ->
+                        record.copy(status = pausedHere.status, bytesSent = pausedHere.bytesSent, fileSize = pausedHere.fileSize)
+                    else -> record
+                }
+            }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, downloadsRepository.records.value)
 
     /** Server download capability (issue #20 §3). The screen reads this to gate
      *  which quality presets the picker offers. Null until the first fetch. */
@@ -267,8 +411,16 @@ class ItemDetailViewModel(
     private val episodeWatchedMutationGenerations = mutableMapOf<String, Int>()
     private val seasonWatchedMutationGenerations = mutableMapOf<Int, Int>()
     private var seasonsRefreshGeneration = 0
+    // Library season reads under way (see [refreshSeasonsQuietly]), and the
+    // settled list of unavailable seasons waiting for them, or for the page's
+    // return, to answer.
+    private var seasonsRefreshesInFlight = 0
+    private var seasonsRefreshJob: Job? = null
+    private var pendingUnavailableSeasonNumbers: Set<Int>? = null
     private val failedEpisodeWatchedGenerations = mutableMapOf<String, Int>()
     private val succeededEpisodeWatchedGenerations = mutableMapOf<String, Int>()
+    /** Episodes whose watched change has no answer yet. */
+    private val pendingEpisodeWatched = mutableSetOf<String>()
     private var failedSeriesWatchedGeneration = -1
 
     private val descriptionTranslation = DescriptionTranslationController(
@@ -288,13 +440,24 @@ class ItemDetailViewModel(
     )
     val translatingSeasonContentId: StateFlow<String?> = episodeTranslation.translatingContentId
 
+    /** The phase of the newest episode translation, and the season it is for. */
+    val seasonTranslationPhase: StateFlow<org.siloserver.silo.metadata.DescriptionTranslationPhase> = episodeTranslation.phase
+    val seasonTranslationContentId: StateFlow<String?> = episodeTranslation.runningContentId
+
     init {
+        // A return from before this page opened is not its own playback.
+        seriesPlaybackReturns?.take(contentId)
+        viewModelScope.launch {
+            ratings.rating(contentId).collect { rating ->
+                _uiState.update { it.copy(userRating = rating.score, isSavingRating = rating.isSaving, ratingFailure = rating.failure) }
+            }
+        }
         viewModelScope.launch {
             var previous = personalDataRepository.memberships.generation.value
             personalDataRepository.memberships.generation.collect { generation ->
                 if (generation != previous) {
                     previous = generation
-                    _uiState.update { it.copy(isFavorite = false, isInWatchlist = false) }
+                    _uiState.update { it.copy(isFavorite = false, isInWatchlist = false, detail = it.detail?.withoutNotInterested()) }
                     loadUserState()
                 }
             }
@@ -303,12 +466,36 @@ class ItemDetailViewModel(
         // Refresh once so server-side records are visible when the user
         // lands on the detail screen (e.g., to show 'Downloaded' on a file
         // that was downloaded in a previous app session).
-        viewModelScope.launch { downloadsRepository.refresh() }
-        // Fetch download capability so the quality picker only offers presets
-        // this account may request (issue #20 GAP 4). Best-effort: on failure
-        // the picker falls back to an optimistic list; the server still rejects
-        // a disallowed quality. Cached in the repo, so this is cheap per detail.
-        viewModelScope.launch { downloadsRepository.refreshCapability() }
+        viewModelScope.launch {
+            // What is saved here shows without the server, and stays when the
+            // server has already forgotten it.
+            val saved = savedDownloads?.let { store ->
+                val scope = downloadEnqueuer.captureCancelScope()
+                downloadsRepository.seedSaved(scope.serverId, scope.accountId, scope.profileId) {
+                    store.listSidecars(scope.serverId, scope.accountId, scope.profileId).map { it.record }
+                }
+            }.orEmpty()
+            downloadsRepository.refresh(keepIdsAbsentFromServer = saved)
+        }
+    }
+
+    private var downloadRightsJob: Job? = null
+
+    /**
+     * Asks what this viewer may download. Until the first answer the page
+     * offers no download, so a failed read is asked again a few times: someone
+     * who may download would otherwise be left with a dead button.
+     */
+    private fun refreshDownloadRights(afterAccessChange: Boolean = false) {
+        downloadRightsJob?.cancel()
+        downloadRightsJob = viewModelScope.launch {
+            var result = downloadsRepository.refreshCapability(afterAccessChange)
+            for (wait in DOWNLOAD_RIGHTS_RETRY_MS) {
+                if (result is ApiResult.Success || downloadCapability.value != null || !routeActive) return@launch
+                delay(wait)
+                result = downloadsRepository.refreshCapability()
+            }
+        }
     }
 
     /**
@@ -331,6 +518,7 @@ class ItemDetailViewModel(
         forceRedownloadMissingLocal: Boolean = false,
         downloadQuality: DownloadQuality? = null,
         episode: ItemDetail? = null,
+        startOnly: Boolean = false,
     ) {
         val existing = downloadRecordFor(version)
         when (
@@ -340,13 +528,9 @@ class ItemDetailViewModel(
             )
         ) {
             DetailDownloadTapAction.Cancel -> {
-                existing?.let { record ->
-                    val cancelScope = downloadEnqueuer.captureCancelScope()
-                    viewModelScope.launch {
-                        downloadEnqueuer.cancel(record.id, version.fileId, cancelScope)
-                        downloadsRepository.delete(record.id)
-                    }
-                }
+                // A download may have started while the options sheet or permission prompt was open.
+                if (startOnly) return
+                existing?.let { cancelDownload(it) }
             }
             DetailDownloadTapAction.Ignore -> Unit  // Manage via Downloads tab.
             DetailDownloadTapAction.ReplaceAndStart -> viewModelScope.launch {
@@ -357,6 +541,93 @@ class ItemDetailViewModel(
             }
             DetailDownloadTapAction.Start -> viewModelScope.launch {
                 startDownload(version, displayTitle, downloadQuality, episode)
+            }
+        }
+    }
+
+    /**
+     * Stops [record]'s transfer and drops what it saved, offline too, unless it
+     * finished while the viewer was asked.
+     */
+    fun cancelDownload(record: DownloadRecord) {
+        val current = downloads.value.firstOrNull { it.id == record.id } ?: return
+        if (detailDownloadTapAction(current.statusEnum(), forceRedownloadMissingLocal = false) != DetailDownloadTapAction.Cancel) return
+        deleteDownload(record)
+    }
+
+    /** Stops [record]'s transfer and keeps what it saved. */
+    fun pauseDownload(record: DownloadRecord) {
+        val scope = downloadEnqueuer.captureCancelScope()
+        viewModelScope.launch {
+            val result = downloadEnqueuer.pause(record.id, record.mediaFileId, scope)
+            if (result !is ApiResult.Success) reportDownloadStart(result)
+        }
+    }
+
+    /** Continues a paused download from what it saved. */
+    fun resumeDownload(record: DownloadRecord) {
+        val scope = downloadEnqueuer.captureCancelScope()
+        viewModelScope.launch { reportDownloadStart(downloadEnqueuer.resume(record.id, record.mediaFileId, scope)) }
+    }
+
+    /** Deletes a download in any state from this device. The title stays in the library. */
+    fun deleteDownload(record: DownloadRecord) {
+        val scope = downloadEnqueuer.captureCancelScope()
+        viewModelScope.launch {
+            val result = downloadEnqueuer.delete(record.id, record.mediaFileId, scope)
+            if (result is ApiResult.Error) {
+                _downloadFailureMessages.emit(uiText(CommonR.string.downloads_error_delete, result.code))
+            }
+        }
+    }
+
+    /**
+     * Starts a failed download again: as it was without a [quality], or as
+     * [version] in that quality. The same choice continues what it saved.
+     * Another one takes its place, because a title has one download on this device.
+     */
+    fun retryDownload(
+        record: DownloadRecord,
+        version: FileVersion,
+        displayTitle: String,
+        quality: DownloadQuality?,
+        episode: ItemDetail?,
+    ) {
+        // It may have started again elsewhere while the options sheet was open.
+        if (downloads.value.none { it.id == record.id && it.statusEnum() == DownloadStatus.Failed }) return
+        val scope = downloadEnqueuer.captureCancelScope()
+        val savedQuality = DownloadQuality.fromWire(record.quality)
+        val asItWas = quality == null || (version.fileId == record.mediaFileId && quality == savedQuality)
+        viewModelScope.launch {
+            suspend fun start() = startDownload(version, displayTitle, quality ?: savedQuality, episode)
+            if (asItWas) {
+                val saved = savedDownloads?.readSidecar(scope.serverId, scope.accountId, scope.profileId, record.mediaFileId)
+                if (saved?.record?.id == record.id) {
+                    reportDownloadStart(downloadEnqueuer.retry(record.id, record.mediaFileId, scope))
+                } else {
+                    // Only the server knows this one, so there is nothing here to continue.
+                    start()
+                }
+                return@launch
+            }
+            // Leaving the page must not lose this download without starting the other one.
+            withContext(NonCancellable) {
+                val cleared = downloadEnqueuer.delete(record.id, record.mediaFileId, scope, serverFirst = true)
+                if (cleared !is ApiResult.Success) {
+                    reportDownloadStart(cleared)
+                    return@withContext
+                }
+                // When the profile changed since the tap, the next one must not start this.
+                if (downloadEnqueuer.captureCancelScope() != scope) return@withContext
+                try {
+                    start()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The profile changed while the server was asked.
+                    Log.w(TAG, "retryDownload: not started", e)
+                    reportDownloadStart(ApiResult.Error(0, "retry_not_started", ""))
+                }
             }
         }
     }
@@ -450,16 +721,15 @@ class ItemDetailViewModel(
 
     /** Series-level "Download series" — uses the server's batch endpoint
      *  (one POST → N records sharing a batchId). */
-    fun onSeriesDownloadTapped(downloadQuality: DownloadQuality? = null) {
+    fun onSeriesDownloadTapped() {
         val detail = _uiState.value.detail ?: return
-        viewModelScope.launch {
-            reportDownloadStart(
-                downloadEnqueuer.startSeries(
-                    seriesContentId = detail.contentId,
-                    downloadQualityOverride = downloadQuality,
-                ),
-            )
-        }
+        viewModelScope.launch { reportDownloadStart(downloadEnqueuer.startSeries(detail.contentId)) }
+    }
+
+    /** "Download Season N": the same batch endpoint, for one season (0 is Specials). */
+    fun onSeasonDownloadTapped(seasonNumber: Int) {
+        val detail = _uiState.value.detail ?: return
+        viewModelScope.launch { reportDownloadStart(downloadEnqueuer.startSeason(detail.contentId, seasonNumber)) }
     }
 
     init {
@@ -480,20 +750,24 @@ class ItemDetailViewModel(
         }
     }
 
-    fun loadDetail() = loadDetail(afterAccessChange = false)
+    fun refreshCollections() {
+        _uiState.value.detail?.let(::loadCollections)
+    }
 
-    /**
-     * The profile this page was loaded for. A series track pick is saved for
-     * it, so a pick still being saved when the profile changes is dropped
-     * rather than filed under the next profile.
-     */
-    private var trackChoiceOwner: org.siloserver.silo.network.AuthScopeSnapshot? = null
+    fun findTrailers() = trailers.start(detailOwner)
+
+    /** The first load, and the page's Retry. */
+    fun loadDetail() {
+        refreshDownloadRights()
+        loadDetail(afterAccessChange = false)
+    }
 
     /**
      * [afterAccessChange] skips joining a Home warm-up still in flight, whose
      * answer may predate the change.
      */
     private fun loadDetail(afterAccessChange: Boolean) {
+        trailers.reset()
         val similarRun = ++similarGeneration
         similarJob?.cancel()
         // A newer load replaces an unfinished one, so a response the server
@@ -506,13 +780,15 @@ class ItemDetailViewModel(
         collectionsGeneration++
         collectionsJob?.cancel()
         _uiState.update { it.copy(similarItems = emptyList(), boxSet = null, collectionsRow = null) }
+        loadPreferredSubtitleLanguage()
         detailLoadJob = viewModelScope.launch {
             val similarOwner = recommendationRepository.captureSimilarAuthority()
-            trackChoiceOwner = catalogRepository.captureWatchAuthority()
+            detailOwner = catalogRepository.captureWatchAuthority()
             _uiState.update { it.copy(isLoading = true, error = null) }
             // Start the live request immediately. The durable cache read can
             // still paint an instant first frame, but it no longer delays the
             // network request that supplies fresh movie/series metadata.
+            val ratingStamp = ratings.beginRead()
             val liveDetail = async {
                 catalogRepository.getItemDetail(contentId, libraryId = libraryId, joinWarmup = !afterAccessChange)
             }
@@ -533,17 +809,20 @@ class ItemDetailViewModel(
             when (val result = liveDetail.await()) {
                 is ApiResult.Success -> {
                     val detail = withLocalProgress(result.data)
+                    ratings.read(contentId, ratingStamp, detail.userRating)
                     _uiState.update {
                         it.copy(
                             isLoading = false,
                             detail = detail,
                             isProvisional = false,
-                            userRating = detail.userRating,
                             error = null,
                         )
                     }
+                    trailers.checkAvailability(detail, detailOwner)
                     // Restore a persisted audio/subtitle override for this item.
                     seedPersistedTrackSelection()
+                    // Lets Silo Direct get ready before a Play.
+                    org.siloserver.silo.common.direct.SiloDirect.detailOpened(detail.type)
                     if (similarRun == similarGeneration) {
                         similarJob = viewModelScope.launch { loadSimilar(detail, similarOwner, similarRun) }
                     }
@@ -649,7 +928,40 @@ class ItemDetailViewModel(
      * Deliberately NOT [loadDetail] — no loading flashes, and the user's
      * season selection is preserved.
      */
-    fun refreshOnReturn() = quietRefresh()
+    fun refreshOnReturn() {
+        refreshNotInterested()
+        loadPreferredSubtitleLanguage()
+        quietRefresh()
+    }
+
+    /**
+     * Reads the profile's own setting, as on TV and Apple. The item's
+     * `effective_subtitle_language` also holds a remembered track choice, so
+     * using it would move the last picked language to the top of the list. A
+     * failed read keeps the last answer.
+     */
+    private fun loadPreferredSubtitleLanguage() {
+        val settings = profileSettings ?: return
+        subtitleLanguageJob?.cancel()
+        subtitleLanguageJob = viewModelScope.launch {
+            val language = settings.load().snapshot?.subtitleLanguage ?: return@launch
+            _uiState.update { it.copy(preferredSubtitleLanguage = language.ifBlank { null }) }
+        }
+    }
+
+    fun refreshAfterMetadataChange() {
+        val state = _uiState.value
+        if (state.isLoading || state.detail == null) {
+            loadDetail(afterAccessChange = true)
+            return
+        }
+        _uiState.update { it.copy(episodesBySeason = emptyMap()) }
+        quietRefresh(showAccessRefusal = true, fresh = true)
+        state.selectedEpisodeContentId?.let {
+            selectedEpisodeLoadJob?.cancel()
+            loadSelectedEpisodeDetail(it, fresh = true)
+        }
+    }
 
     /**
      * [refreshOnReturn] after the server reports an access change, except that
@@ -661,6 +973,8 @@ class ItemDetailViewModel(
      * the same way, because its answer may predate the change.
      */
     fun refreshAfterAccessChange() {
+        trailers.reset()
+        refreshDownloadRights(afterAccessChange = true)
         val state = _uiState.value
         // A load still in flight may have been answered under the old policy:
         // replace it rather than letting the change pass unapplied.
@@ -688,10 +1002,41 @@ class ItemDetailViewModel(
      * state from before the write.
      * [showAccessRefusal]: see [refreshAfterAccessChange].
      */
-    private fun quietRefresh(afterWatchedChange: Boolean = false, showAccessRefusal: Boolean = false) {
+    private fun quietRefresh(afterWatchedChange: Boolean = false, showAccessRefusal: Boolean = false, fresh: Boolean = false) {
         // A card seed has nothing to refresh; its full load is still running.
         if (_uiState.value.isProvisional) return
         val current = _uiState.value.detail ?: return
+        refreshDetailQuietly(current, showAccessRefusal, fresh)
+        // Watched badges in the box set row follow the player too.
+        loadBoxSet(current)
+        // A collection edited elsewhere (or one the title joined) shows on return.
+        loadCollections(current)
+        if (current.type == "series" && _uiState.value.seasonsLoadFailed) {
+            // The page never got its seasons, so it has no season to refresh.
+            loadSeasons(current.contentId)
+        } else if (current.type == "series") {
+            refreshSeasonsQuietly(current.contentId, fresh = fresh || afterWatchedChange)
+            if (!showsUnavailableSeason()) {
+                loadEpisodes(
+                    current.contentId,
+                    _uiState.value.selectedSeasonNumber,
+                    forceRefresh = true,
+                    fresh = fresh || afterWatchedChange,
+                )
+            }
+        } else if (current.type == "episode") {
+            current.seriesId?.let {
+                loadEpisodes(
+                    it,
+                    _uiState.value.selectedSeasonNumber,
+                    forceRefresh = true,
+                )
+            }
+        }
+    }
+
+    /** The detail read of [quietRefresh] alone; every quiet read of the detail goes through here, in order. */
+    private fun refreshDetailQuietly(current: ItemDetail, showAccessRefusal: Boolean = false, fresh: Boolean = false) {
         // A newer detail read replaces an unfinished one, so an older answer
         // cannot land after it, for example restoring a title the newer read
         // found refused. The replacement inherits an access-change refresh's
@@ -700,28 +1045,29 @@ class ItemDetailViewModel(
         quietDetailJob?.cancel()
         quietDetailShowsRefusal = showRefusal
         quietDetailJob = viewModelScope.launch {
+            val railRevision = trailers.revision
             // Local overlay first: the player's final position write is already
             // on disk, so the label corrects before the server round-trip.
-            val overlaid = withLocalProgress(current)
+            val overlaid = withLocalProgress(current, live = false)
             if (overlaid != current) {
-                _uiState.update { it.copy(detail = overlaid) }
+                _uiState.update { it.copy(detail = trailers.keepNewerRail(overlaid, railRevision)) }
             }
+            val ratingStamp = ratings.beginRead()
             when (val result = catalogRepository.getItemDetail(
                 contentId,
                 libraryId = libraryId,
                 // An access-change refresh must not reuse a pre-change warm-up.
                 joinWarmup = !showRefusal,
+                fresh = fresh,
             )) {
                 is ApiResult.Success -> {
                     val detail = withLocalProgress(result.data)
-                    _uiState.update {
-                        it.copy(
-                            detail = detail,
-                            userRating = detail.userRating,
-                        )
-                    }
+                    ratings.read(contentId, ratingStamp, detail.userRating)
+                    _uiState.update { it.copy(detail = trailers.keepNewerRail(detail, railRevision)) }
+                    trailers.checkAvailability(detail, detailOwner)
                 }
                 is ApiResult.Error -> if (showRefusal && dropsDetailOn(result)) {
+                    trailers.reset()
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -734,43 +1080,34 @@ class ItemDetailViewModel(
                 is ApiResult.NetworkError -> Unit
             }
         }
-        // Watched badges in the box set row follow the player too.
-        loadBoxSet(current)
-        // A collection edited elsewhere (or one the title joined) shows on return.
-        loadCollections(current)
-        if (current.type == "series") {
-            refreshSeasonsQuietly(current.contentId, fresh = afterWatchedChange)
-            loadEpisodes(
-                current.contentId,
-                _uiState.value.selectedSeasonNumber,
-                forceRefresh = true,
-                fresh = afterWatchedChange,
-            )
-        } else if (current.type == "episode") {
-            current.seriesId?.let {
-                loadEpisodes(
-                    it,
-                    _uiState.value.selectedSeasonNumber,
-                    forceRefresh = true,
-                )
-            }
-        }
     }
 
     private suspend fun seedCachedDetail() {
-        val cached = catalogRepository.getCachedItemDetail(contentId, libraryId = libraryId)?.let { withLocalProgress(it) } ?: return
+        val cached = catalogRepository.getCachedItemDetail(contentId, libraryId = libraryId)?.let { withLocalProgress(it, live = false) } ?: return
+        ratings.readCached(contentId, cached.userRating)
         _uiState.update {
             it.copy(
                 isLoading = true,
                 detail = cached,
                 isProvisional = false,
-                userRating = cached.userRating,
                 error = null,
             )
         }
     }
 
+    // A paused page may still have a read in flight. Only the latest read
+    // should reconcile its retained mark against this profile's membership.
+    private fun refreshNotInterested() {
+        val previous = notInterestedJob
+        previous?.cancel()
+        notInterestedJob = viewModelScope.launch {
+            previous?.join()
+            personalDataRepository.refreshNotInterested(contentId)
+        }
+    }
+
     private fun loadUserState() {
+        refreshNotInterested()
         viewModelScope.launch {
             val favResult = personalDataRepository.isFavorite(contentId)
             if (favResult is ApiResult.Success) {
@@ -786,6 +1123,7 @@ class ItemDetailViewModel(
     }
 
     private fun loadSeasons(seriesId: String) {
+        _uiState.update { it.copy(isLoadingSeasons = true, seasonsLoadFailed = false) }
         viewModelScope.launch {
             // Continue Watching warms the parent series before navigation. Use
             // that fresh cache immediately only for that targeted route; direct
@@ -800,6 +1138,7 @@ class ItemDetailViewModel(
                     val plan = result.data.seasons.initialSeasonDisplayPlan(initialSeasonNumber)
                     _uiState.update {
                         it.copy(
+                            isLoadingSeasons = false,
                             seasons = plan.seasons,
                             selectedSeasonNumber = plan.selectedSeasonNumber ?: 1,
                         )
@@ -815,7 +1154,7 @@ class ItemDetailViewModel(
                         loadAllEpisodeFileIds(seriesId, plan.seasons)
                     }
                 }
-                else -> { /* Season load failure is non-critical */ }
+                else -> _uiState.update { it.copy(isLoadingSeasons = false, seasonsLoadFailed = true) }
             }
         }
     }
@@ -895,14 +1234,19 @@ class ItemDetailViewModel(
     }
 
     fun onRoutePaused() {
+        trailers.pause()
+        stopTranslations()
         routeActive = false
         allEpisodeFileIdsJob?.cancel()
+        refreshAfterExitJob?.cancel()
     }
 
     fun onRouteResumed() {
+        trailers.resume()
         val wasPaused = !routeActive
         routeActive = true
         if (wasPaused) {
+            pickedSinceResume = false
             // Back from the player (or the background): picks made on this
             // page before are older than anything picked in the player, which
             // the server now holds. Drop the page's own overlays and explicit
@@ -923,11 +1267,18 @@ class ItemDetailViewModel(
                     hasExplicitSubtitleSelection = false,
                 )
             }
-            // The selected episode's effective fields predate the playback;
-            // the parent refresh below does not re-read them.
-            refreshSelectedEpisodeDetail()
+            takePlaybackReturn()
+            // Whether this viewer may download can have changed, or never been answered.
+            refreshDownloadRights()
         }
+        // Asked before the reads below, so a stop landing during them still counts.
+        if (wasPaused) refreshAfterPlayerExit()
         refreshOnReturn()
+        resumeTranslations()
+        settleReturnAfterRefresh()
+        // A list that settled off screen waits for the season read just
+        // started, or runs now when there is none.
+        reconcilePendingUnavailableSelection()
         if (wasPaused && !_uiState.value.allEpisodeIdsComplete) {
             pendingEpisodeRollup?.let { request ->
                 loadAllEpisodeFileIds(
@@ -940,19 +1291,130 @@ class ItemDetailViewModel(
         }
     }
 
+    /**
+     * Back from a video that played small while this page stayed in front.
+     * Picks made on this page meanwhile are newer than the player's, so they
+     * stay, and so does an episode or season the viewer opened.
+     */
+    fun onSmallVideoEnded() {
+        takePlaybackReturn(select = !pickedSinceResume)
+        refreshAfterPlayerExit()
+        refreshOnReturn()
+        settleReturnAfterRefresh()
+    }
+
+    /** The viewer opened an episode or season since the page last came to the front. */
+    private var pickedSinceResume = false
+
+    /** Takes the player's return, so it can't apply later, and follows it if [select]. */
+    private fun takePlaybackReturn(select: Boolean = true) {
+        if (_uiState.value.detail?.type == "series") {
+            unsettledReturn = seriesPlaybackReturns?.take(contentId)?.takeIf { select }
+            if (unsettledReturn != null) {
+                settleSeriesPlaybackReturn()
+                staleSeasonNumbers += _uiState.value.episodesBySeason.keys
+            }
+        }
+        // The selected episode's effective fields predate the playback;
+        // the parent refresh that follows does not re-read them.
+        refreshSelectedEpisodeDetail()
+    }
+
+    /** Seasons whose rows playback may have changed since they were read; opening one reads it again. */
+    private val staleSeasonNumbers = mutableSetOf<Int>()
+
+    private var refreshAfterExitJob: Job? = null
+
+    /**
+     * The player's stop also writes watch history and marks the later episodes
+     * of a multi-episode file, and it can land after the reads of
+     * [refreshOnReturn]. Reads the page again, fresh, once it has.
+     */
+    private fun refreshAfterPlayerExit() {
+        refreshAfterExitJob?.cancel()
+        refreshAfterExitJob = viewModelScope.launch {
+            if (!awaitPlayerExit()) return@launch
+            // Loads under way finish first: a fresh read has no cache to fall
+            // back on, and its failure would undo a season switch.
+            returnSettleJob?.join()
+            while (episodeLoadJob?.isActive == true) episodeLoadJob?.join()
+            staleSeasonNumbers += _uiState.value.episodesBySeason.keys
+            quietRefresh(fresh = true)
+            // The refresh skips an episode that is still loading, and that load
+            // may have read the position from before the stop.
+            while (selectedEpisodeLoadJob?.isActive == true) selectedEpisodeLoadJob?.join()
+            refreshSelectedEpisodeDetail(fresh = true)
+        }
+    }
+
+    /** A return from the player whose episode is not on the page yet; the viewer's own pick drops it. */
+    private var unsettledReturn: SeriesPlaybackReturn? = null
+    private var returnSettleJob: Job? = null
+
+    /**
+     * Back from playing this series: selects the episode playback ended on, or
+     * the one after a finished one, loading its season first when it is
+     * another. An episode this page does not list yet stays in
+     * [unsettledReturn] for [settleReturnAfterRefresh].
+     */
+    private fun settleSeriesPlaybackReturn() {
+        val playback = unsettledReturn ?: return
+        val state = _uiState.value
+        val playedSeason = state.episodesBySeason[playback.episode.seasonNumber ?: state.selectedSeasonNumber].orEmpty()
+        val target = playback.target(playedSeason, state.seasons)
+        val season = target.seasonNumber ?: state.selectedSeasonNumber
+        if (season != state.selectedSeasonNumber) {
+            if (state.seasons.none { it.seasonNumber == season }) return
+            val listed = state.episodesBySeason[season]
+            // A list read before the episode existed: the refresh brings it.
+            val listLacksTarget = listed != null && target.contentId != null &&
+                EpisodeRange.rowFor(listed, target.contentId) == null
+            if (playback.isSettledBy(playedSeason) && !listLacksTarget) unsettledReturn = null
+            // Selected once the season's episodes are on the page. If they
+            // cannot load, the page goes back to the episode just finished.
+            pendingInitialEpisodeContentId = target.contentId
+            pendingFirstEpisodeOfSeason = season.takeIf { target.contentId == null }
+            pendingPlayedEpisodeContentId = playback.episode.contentId
+            openSeason(season)
+            return
+        }
+        val row = EpisodeRange.rowIdFor(state.episodes, target.contentId)
+        if (row == null || state.episodes.none { it.contentId == row }) return
+        unsettledReturn = null
+        openSeriesEpisode(row)
+    }
+
+    /**
+     * Tries [unsettledReturn] again once the return's refresh has landed. The
+     * first try may only open the season that was played, whose list then says
+     * what follows it.
+     */
+    private fun settleReturnAfterRefresh() {
+        returnSettleJob?.cancel()
+        if (unsettledReturn == null) return
+        returnSettleJob = viewModelScope.launch {
+            repeat(2) {
+                seasonsRefreshJob?.join()
+                while (episodeLoadJob?.isActive == true) episodeLoadJob?.join()
+                settleSeriesPlaybackReturn()
+            }
+            unsettledReturn = null
+        }
+    }
+
     /** Episode pages: seasons + this season's siblings, mirroring iOS's
      *  episode detail (the episode's own season stays selected; no series
      *  download roll-up — that's a series-page concern). */
     private fun loadEpisodeSiblings(seriesId: String, seasonNumber: Int, episode: ItemDetail) {
-        _uiState.update { it.copy(selectedSeasonNumber = seasonNumber) }
+        _uiState.update { it.copy(selectedSeasonNumber = seasonNumber, seasonsLoadFailed = false) }
         loadEpisodes(seriesId, seasonNumber)
         viewModelScope.launch {
             when (val result = catalogRepository.getSeasons(seriesId, libraryId = libraryId)) {
                 is ApiResult.Success -> {
                     val seasons = result.data.seasons.sortedForDisplay()
-                    _uiState.update { it.copy(seasons = seasons) }
+                    _uiState.update { it.copy(seasons = seasons, seasonsLoadFailed = false) }
                 }
-                else -> { /* Season load failure is non-critical */ }
+                else -> _uiState.update { it.copy(seasonsLoadFailed = true) }
             }
 
             // An episode that carries its series poster and title needs no
@@ -991,11 +1453,67 @@ class ItemDetailViewModel(
     }
 
     /**
+     * Returns a selected season the library has none of to the season the page
+     * opens on once the picker's settled list of such seasons
+     * ([unavailableSeasonNumbers]) no longer has it: back from another page,
+     * its new read failed or another library gained the season. Left selected,
+     * it would show no rail and no picker entry.
+     *
+     * It also moves a selected library season that leaves the library while
+     * the page is open (its files removed): the list, read once per page, does
+     * not hold it, so the selection jumps to the opening season.
+     *
+     * Back on the page the library's seasons are read again too. Until that
+     * read answers, a selected season that gained files would look like one
+     * the list dropped, so the list waits for it. It also waits while the page
+     * is off screen: the list is read again as the page comes back, which can
+     * be before the return refresh starts.
+     */
+    fun reconcileUnavailableSelection(unavailableSeasonNumbers: Set<Int>) {
+        if (!routeActive || seasonsRefreshesInFlight > 0) {
+            pendingUnavailableSeasonNumbers = unavailableSeasonNumbers
+            return
+        }
+        pendingUnavailableSeasonNumbers = null
+        val state = _uiState.value
+        if (!state.selectsUnavailableSeason() || state.selectedSeasonNumber in unavailableSeasonNumbers) return
+        val preferred = initialSeasonNumber ?: state.detail?.seasonNumber
+        val fallback = state.seasons.initialSeasonDisplayPlan(preferred).selectedSeasonNumber ?: return
+        // Ruled out: a failed fallback read keeps the fallback selected rather
+        // than returning here, which would reconcile and read again.
+        loadedSeasonNumber = null
+        dropPlaybackReturn()
+        openSeason(fallback)
+    }
+
+    /**
      * Selects a season and loads its episodes. Works from both the series
      * page and an episode page (where the loaded detail is the episode and
      * the series id comes from its parent reference).
+     *
+     * An [unavailable] season (one the library has none of, from the season
+     * picker) has no episodes to read: it is selected with none, and its gap
+     * cards make up its rail. No read can then fail and undo the selection.
      */
-    fun selectSeason(seasonNumber: Int) {
+    fun selectSeason(seasonNumber: Int, unavailable: Boolean = false) {
+        pickedSinceResume = true
+        dropPlaybackReturn()
+        openSeason(seasonNumber, unavailable)
+    }
+
+    /** Drops what a return still waits to select. A route's own episode stays for its first load. */
+    private fun dropPlaybackReturn() {
+        unsettledReturn = null
+        if (pendingPlayedEpisodeContentId != null) pendingInitialEpisodeContentId = null
+        pendingPlayedEpisodeContentId = null
+        pendingFirstEpisodeOfSeason = null
+    }
+
+    private fun openSeason(seasonNumber: Int, unavailable: Boolean = false) {
+        if (unavailable && _uiState.value.seasons.none { it.seasonNumber == seasonNumber }) {
+            showUnavailableSeason(seasonNumber)
+            return
+        }
         // Optimistic write; a failed load reverts to [loadedSeasonNumber] so
         // the new season header can't sit above the old season's still-loaded
         // episodes (see loadEpisodes' error branches).
@@ -1015,8 +1533,53 @@ class ItemDetailViewModel(
         loadEpisodes(seriesId, seasonNumber)
     }
 
+    /** Reads again whichever of the season list and a season's episodes failed. */
+    fun retrySeriesHierarchy() {
+        val state = _uiState.value
+        val detail = state.detail ?: return
+        if (state.seasonsLoadFailed) {
+            if (detail.type == "series") {
+                loadSeasons(detail.contentId)
+            } else {
+                detail.seriesId?.let { loadEpisodeSiblings(it, state.selectedSeasonNumber, detail) }
+            }
+            return
+        }
+        val seasonNumber = state.failedEpisodeSeasonNumber ?: return
+        if (seasonNumber != state.selectedSeasonNumber) {
+            selectSeason(seasonNumber)
+            return
+        }
+        val seriesId = if (detail.type == "series") detail.contentId else detail.seriesId ?: return
+        loadEpisodes(seriesId, seasonNumber, forceRefresh = true)
+    }
+
+    /** Shows [seasonNumber], which the library has none of, with no episodes and none selected. */
+    private fun showUnavailableSeason(seasonNumber: Int) {
+        episodeLoadJob?.cancel()
+        // A failed switch to another season comes back here, with no episodes.
+        loadedSeasonNumber = seasonNumber
+        _uiState.update {
+            it.copy(
+                selectedSeasonNumber = seasonNumber,
+                episodes = emptyList(),
+                isLoadingEpisodes = false,
+                failedEpisodeSeasonNumber = null,
+                selectedEpisodeContentId = null,
+                selectedEpisodeDetail = null,
+                isLoadingSelectedEpisodeDetail = false,
+            )
+        }
+    }
+
     /** Selects an episode in place instead of pushing a separate episode route. */
     fun selectSeriesEpisode(contentId: String) {
+        pickedSinceResume = true
+        unsettledReturn = null
+        openSeriesEpisode(contentId)
+    }
+
+    private fun openSeriesEpisode(contentId: String) {
         if (_uiState.value.selectedEpisodeContentId == contentId &&
             _uiState.value.selectedEpisodeDetail != null
         ) return
@@ -1057,7 +1620,7 @@ class ItemDetailViewModel(
      * for its own detail (a completed download keeps it); a transient failure
      * keeps it.
      */
-    private fun refreshSelectedEpisodeDetail() {
+    private fun refreshSelectedEpisodeDetail(fresh: Boolean = false) {
         val state = _uiState.value
         val contentId = state.selectedEpisodeContentId ?: return
         if (state.selectedEpisodeDetail == null || state.isLoadingSelectedEpisodeDetail) return
@@ -1065,7 +1628,7 @@ class ItemDetailViewModel(
         val generation = ++selectedEpisodeLoadGeneration
         selectedEpisodeLoadJob = viewModelScope.launch {
             val owner = catalogRepository.captureWatchAuthority() ?: return@launch
-            val result = catalogRepository.getItemDetail(contentId, libraryId = libraryId)
+            val result = catalogRepository.getItemDetail(contentId, libraryId = libraryId, fresh = fresh)
             fun owns() = generation == selectedEpisodeLoadGeneration &&
                 _uiState.value.selectedEpisodeContentId == contentId
             if (!owns() || !catalogRepository.isWatchAuthorityCurrent(owner) || !owns()) return@launch
@@ -1100,17 +1663,21 @@ class ItemDetailViewModel(
         }
     }
 
-    private fun loadSelectedEpisodeDetail(contentId: String) {
-        selectedEpisodeLoadGeneration++
+    private fun loadSelectedEpisodeDetail(contentId: String, fresh: Boolean = false) {
+        val generation = ++selectedEpisodeLoadGeneration
         selectedEpisodeLoadJob = viewModelScope.launch {
-            val result = if (contentId == initialEpisodeContentId) {
+            val result = if (fresh) {
+                catalogRepository.getItemDetail(contentId, libraryId = libraryId, fresh = true)
+            } else if (contentId == initialEpisodeContentId) {
                 catalogRepository.getItemDetailForPrefetch(contentId, libraryId = libraryId)
             } else {
                 catalogRepository.getItemDetail(contentId, libraryId = libraryId)
             }
+            if (generation != selectedEpisodeLoadGeneration) return@launch
             when (result) {
                 is ApiResult.Success -> {
                     val refreshed = withLocalProgress(result.data)
+                    if (generation != selectedEpisodeLoadGeneration) return@launch
                     _uiState.update { state ->
                         if (state.selectedEpisodeContentId != contentId) state else state.copy(
                             selectedEpisodeDetail = state.episodes.firstOrNull { it.contentId == contentId }
@@ -1134,14 +1701,16 @@ class ItemDetailViewModel(
         // An episode folded into a row's video (opened from search or an old
         // link) stays selected though it is no row of its own.
         if (episodes.any { it.contentId == current } || EpisodeRange.anchorOf(episodes, current) != null) return
-        val routedEpisode = pendingInitialEpisodeContentId?.let { requestedContentId ->
-            EpisodeRange.rowFor(episodes, requestedContentId)
-        }
+        val routedEpisode = listOfNotNull(pendingInitialEpisodeContentId, pendingPlayedEpisodeContentId)
+            .firstNotNullOfOrNull { EpisodeRange.rowFor(episodes, it) }
         // The route's target applies only to its initial season load. If stale
         // metadata names an episode outside that season, fall back normally
         // instead of unexpectedly selecting it after a later manual chip tap.
         pendingInitialEpisodeContentId = null
-        val preferred = routedEpisode ?: episodes.firstOrNull {
+        pendingPlayedEpisodeContentId = null
+        val firstEpisode = episodes.first().takeIf { it.seasonNumber == pendingFirstEpisodeOfSeason }
+        pendingFirstEpisodeOfSeason = null
+        val preferred = routedEpisode ?: firstEpisode ?: episodes.firstOrNull {
             (it.userData?.positionSeconds ?: 0.0) > 0.0 && it.userData?.played != true
         } ?: episodes.firstOrNull { it.userData?.played != true }
             ?: episodes.first()
@@ -1179,6 +1748,7 @@ class ItemDetailViewModel(
                     selectedSeasonNumber = seasonNumber,
                     episodes = cachedEpisodes,
                     isLoadingEpisodes = false,
+                    failedEpisodeSeasonNumber = null,
                 )
             }
             ensureSeriesEpisodeSelection(cachedEpisodes)
@@ -1190,6 +1760,9 @@ class ItemDetailViewModel(
                     skipSeasonNumber = seasonNumber,
                 )
             }
+            if (seasonNumber in staleSeasonNumbers) {
+                loadEpisodes(seriesId, seasonNumber, forceRefresh = true, fresh = true)
+            }
             return
         }
         val descriptionRevision = episodeDescriptionRevisions[seasonNumber] ?: 0L
@@ -1197,6 +1770,7 @@ class ItemDetailViewModel(
             _uiState.update {
                 it.copy(
                     isLoadingEpisodes = true,
+                    failedEpisodeSeasonNumber = null,
                     episodes = if (it.selectedSeasonNumber == seasonNumber) {
                         cachedEpisodes.orEmpty()
                     } else {
@@ -1213,6 +1787,7 @@ class ItemDetailViewModel(
                 is ApiResult.Success -> {
                     val episodes = withLocalProgress(result.data.episodes)
                     loadedSeasonNumber = seasonNumber
+                    staleSeasonNumbers -= seasonNumber
                     episodeRebuildGenerations[seasonNumber] = (episodeRebuildGenerations[seasonNumber] ?: 0L) + 1
                     _uiState.update {
                         val current = it.episodesBySeason[seasonNumber].orEmpty().associateBy { row -> row.contentId }
@@ -1248,12 +1823,22 @@ class ItemDetailViewModel(
                 is ApiResult.Error, is ApiResult.NetworkError -> {
                     _uiState.update {
                         val fallbackSeasonNumber = loadedSeasonNumber ?: it.selectedSeasonNumber
+                        // A season that has left the library keeps its cached
+                        // rows, but their files are gone: it shows only gap cards.
+                        val fallbackEpisodes = if (SeasonPicker.selectsUnavailableSeason(it.seasons, fallbackSeasonNumber)) {
+                            emptyList()
+                        } else {
+                            it.episodesBySeason[fallbackSeasonNumber].orEmpty()
+                        }
                         it.copy(
                             isLoadingEpisodes = false,
+                            failedEpisodeSeasonNumber = seasonNumber,
                             selectedSeasonNumber = fallbackSeasonNumber,
-                            episodes = it.episodesBySeason[fallbackSeasonNumber].orEmpty(),
+                            episodes = fallbackEpisodes,
                         )
                     }
+                    // The switch cleared the selection; the season it returns to needs one.
+                    ensureSeriesEpisodeSelection(_uiState.value.episodes)
                     seasonsForDownloadRollup?.let { loadAllEpisodeFileIds(seriesId, it) }
                 }
             }
@@ -1277,7 +1862,7 @@ class ItemDetailViewModel(
             val cache = it.episodesBySeason + (seasonNumber to rows)
             it.copy(
                 episodesBySeason = cache,
-                episodes = if (it.selectedSeasonNumber == seasonNumber) rows else it.episodes,
+                episodes = if (it.showsEpisodesOf(seasonNumber)) rows else it.episodes,
             )
         }
     }
@@ -1290,15 +1875,20 @@ class ItemDetailViewModel(
             val selected = merged.firstOrNull { it.contentId == state.selectedEpisodeContentId }
             state.copy(
                 episodesBySeason = state.episodesBySeason + (seasonNumber to merged),
-                episodes = if (state.selectedSeasonNumber == seasonNumber) merged else state.episodes,
+                episodes = if (state.showsEpisodesOf(seasonNumber)) merged else state.episodes,
                 selectedEpisodeDetail = selected?.let { state.selectedEpisodeDetail?.withEpisodeDescription(it) }
                     ?: state.selectedEpisodeDetail,
             )
         }
     }
 
-    private suspend fun withLocalProgress(detail: ItemDetail): ItemDetail =
-        applyLocalPlaybackProgress(detail, userItemState.localPlaybackProgress(detail.contentId))
+    /** [live] false: [detail] is a stored copy or the one on screen, not an answer the server just gave. */
+    private suspend fun withLocalProgress(detail: ItemDetail, live: Boolean = true): ItemDetail =
+        if (isAudiobookItemType(detail.type)) {
+            detail.copy(userData = personalDataRepository.audiobookUserData(detail.contentId, detail.userData, live))
+        } else {
+            applyLocalPlaybackProgress(detail, userItemState.localPlaybackProgress(detail.contentId))
+        }
 
     private suspend fun withLocalProgress(episodes: List<EpisodeListItem>): List<EpisodeListItem> {
         if (episodes.isEmpty()) return episodes
@@ -1315,50 +1905,14 @@ class ItemDetailViewModel(
         viewModelScope.launch { personalDataRepository.memberships.perform(intent) }
     }
 
-    /**
-     * Sets the user's star rating, clamped to 1..5. Mirrors the
-     * [toggleFavorite] optimistic-update pattern: update state, call the
-     * repository, revert on any non-Success result.
-     */
-    fun setRating(stars: Int) {
-        val target = stars.coerceIn(1, 5)
-        val writeIntent = personalDataRepository.beginRating(contentId, target)
-        viewModelScope.launch {
-            if (!personalDataRepository.isCurrent(writeIntent)) return@launch
-            val previous = _uiState.value.userRating
-            // Optimistic update
-            _uiState.update { it.copy(userRating = target) }
-            val writeResult = personalDataRepository.performPersonalWrite(writeIntent)
-            if (!personalDataRepository.isCurrent(writeIntent)) return@launch
-            when (writeResult) {
-                is ApiResult.Success -> { /* already updated */ }
-                else -> {
-                    // Revert on failure
-                    _uiState.update { it.copy(userRating = previous) }
-                }
-            }
-        }
-    }
+    /** Who is rating; take it when the viewer opens the stars. */
+    fun ratingOwner(): TitleRatings.Owner = ratings.owner()
 
-    /** Removes the user's rating with optimistic update + revert on failure. */
-    fun clearRating() {
-        val writeIntent = personalDataRepository.beginRating(contentId, null)
-        viewModelScope.launch {
-            if (!personalDataRepository.isCurrent(writeIntent)) return@launch
-            val previous = _uiState.value.userRating ?: return@launch
-            // Optimistic update
-            _uiState.update { it.copy(userRating = null) }
-            val writeResult = personalDataRepository.performPersonalWrite(writeIntent)
-            if (!personalDataRepository.isCurrent(writeIntent)) return@launch
-            when (writeResult) {
-                is ApiResult.Success -> { /* already updated */ }
-                else -> {
-                    // Revert on failure
-                    _uiState.update { it.copy(userRating = previous) }
-                }
-            }
-        }
-    }
+    /** Rates the title [score] (1 to 10) for [owner], or removes the rating with null. */
+    fun rate(score: Int?, owner: TitleRatings.Owner) = ratings.rate(contentId, score, owner)
+
+    /** The failure on show was shown. */
+    fun dismissRatingFailure(failure: TitleRatings.Failure) = ratings.dismissFailure(contentId, failure)
 
     fun selectVersion(index: Int) {
         _uiState.update {
@@ -1410,7 +1964,7 @@ class ItemDetailViewModel(
                 hasExplicitAudioSelection = true,
             )
         }
-        persistTrackSelection()
+        persistAudioSelection()
         rememberSeriesAudioChoice(index, version)
     }
 
@@ -1422,7 +1976,7 @@ class ItemDetailViewModel(
                 hasExplicitAudioSelection = false,
             )
         }
-        persistTrackSelection()
+        persistAudioSelection()
         rememberSeriesAudioChoice(null, null)
     }
 
@@ -1431,9 +1985,10 @@ class ItemDetailViewModel(
             it.copy(
                 selectedSubtitleIndex = index,
                 hasExplicitSubtitleSelection = true,
+                subtitleSource = DetailSubtitleSource.Picked,
             )
         }
-        persistTrackSelection()
+        persistSubtitleSelection()
         rememberSeriesSubtitleChoice(index, version)
     }
 
@@ -1445,7 +2000,7 @@ class ItemDetailViewModel(
                 hasExplicitSubtitleSelection = false,
             )
         }
-        persistTrackSelection()
+        persistSubtitleSelection()
         rememberSeriesSubtitleChoice(null, null)
     }
 
@@ -1499,14 +2054,15 @@ class ItemDetailViewModel(
         if (state.hasExplicitVersionSelection) {
             detail.versions.getOrNull(state.selectedVersionIndex)
         } else {
+            val progress = state.displayUserData(detail)
             selectDetailPlaybackVersion(
                 versions = detail.versions,
                 variants = detail.playbackVariants,
                 pinnedFileId = null,
                 editionId = state.selectedEditionId,
-                lastFileId = detail.userData?.lastFileId,
-                lastEditionKey = detail.userData?.lastEditionKey,
-                inProgress = detail.userData.hasResumePoint,
+                lastFileId = progress?.lastFileId,
+                lastEditionKey = progress?.lastEditionKey,
+                inProgress = progress.hasResumePoint,
                 preferredQuality = preferredQuality,
             )
         }
@@ -1518,7 +2074,7 @@ class ItemDetailViewModel(
      */
     private fun rememberSeriesSubtitleChoice(ordinal: Int?, version: FileVersion?) {
         val writer = seriesTrackChoiceWriter ?: return
-        val owner = trackChoiceOwner ?: return
+        val owner = detailOwner ?: return
         val state = _uiState.value
         val (detail, key) = trackChoiceTarget(state) ?: return
         val choice = when (ordinal) {
@@ -1546,7 +2102,7 @@ class ItemDetailViewModel(
     /** [rememberSeriesSubtitleChoice] for audio: a track is saved, Auto (null) deletes it. */
     private fun rememberSeriesAudioChoice(ordinal: Int?, version: FileVersion?) {
         val writer = seriesTrackChoiceWriter ?: return
-        val owner = trackChoiceOwner ?: return
+        val owner = detailOwner ?: return
         val state = _uiState.value
         val (detail, key) = trackChoiceTarget(state) ?: return
         val choice = ordinal?.let {
@@ -1567,34 +2123,44 @@ class ItemDetailViewModel(
     }
 
     /**
-     * Persist the current audio/subtitle override for the selected version's
-     * file, so it survives leaving and re-opening the detail page (and lines up
+     * Persist the current subtitle override for the selected version's file,
+     * so it survives leaving and re-opening the detail page (and lines up
      * with the player, which records the same fingerprints against the same
      * port). Auto (no explicit pick) writes null to clear any prior override;
      * an explicit "Off" writes the shared off sentinel; a concrete pick writes
      * the catalog track's fingerprint. Keyed on (contentId, fileId) — different
      * versions carry independent selections, matching [selectVersion]'s reset.
+     *
+     * Audio is saved apart ([persistAudioSelection]): the other row may show a
+     * restored track, and the player may have saved a newer one since.
      */
-    private fun persistTrackSelection() {
+    private fun persistSubtitleSelection() {
         val state = _uiState.value
         val detail = state.detail ?: return
         val version = displayedVersion(state, detail) ?: return
-        val subtitleFingerprint = when {
+        val fingerprint = when {
             !state.hasExplicitSubtitleSelection -> null
             state.selectedSubtitleIndex == -1 -> SUBTITLE_OFF_FINGERPRINT
             else -> version.subtitleTracks.orEmpty()
                 .getOrNull(state.selectedSubtitleIndex)
                 ?.let(::subtitleTrackFingerprint)
         }
-        val audioFingerprint = when {
-            !state.hasExplicitAudioSelection -> null
-            else -> version.audioTracks.orEmpty()
-                .getOrNull(state.selectedAudioIndex)
-                ?.let(::audioTrackFingerprint)
-        }
         viewModelScope.launch {
-            userItemState.recordSubtitleTrackSelection(detail.contentId, version.fileId, subtitleFingerprint)
-            userItemState.recordAudioTrackSelection(detail.contentId, version.fileId, audioFingerprint)
+            userItemState.recordSubtitleTrackSelection(detail.contentId, version.fileId, fingerprint)
+        }
+    }
+
+    /** [persistSubtitleSelection] for audio, which has no Off. */
+    private fun persistAudioSelection() {
+        val state = _uiState.value
+        val detail = state.detail ?: return
+        val version = displayedVersion(state, detail) ?: return
+        val fingerprint = version.audioTracks.orEmpty()
+            .getOrNull(state.selectedAudioIndex)
+            ?.takeIf { state.hasExplicitAudioSelection }
+            ?.let(::audioTrackFingerprint)
+        viewModelScope.launch {
+            userItemState.recordAudioTrackSelection(detail.contentId, version.fileId, fingerprint)
         }
     }
 
@@ -1617,19 +2183,21 @@ class ItemDetailViewModel(
             val key = org.siloserver.silo.model.playback.seriesTrackChoiceKey(detail.seriesId, detail.contentId)
             val pendingSubtitle = key?.let { seriesTrackChoiceWriter?.pendingSubtitle(it) }
             val pendingAudio = key?.let { seriesTrackChoiceWriter?.pendingAudio(it) }
-            val subtitleOrdinal = resolveSubtitleTrackOrdinal(
-                version.subtitleTracks.orEmpty(),
-                org.siloserver.silo.model.playback.localSubtitleMemoryForSeriesChoice(
-                    localPreference = saved.subtitleFingerprint,
-                    serverChoiceKnown = true,
-                    signature = detail.withPendingSeriesSubtitleChoice(pendingSubtitle).effectiveSubtitleTrackSignature,
-                    candidates = org.siloserver.silo.model.playback.catalogAutoSubtitleCandidates(
-                        version.subtitleTracks.orEmpty(),
-                    ),
-                    effectiveMode = detail.withPendingSeriesSubtitleChoice(pendingSubtitle).effectiveSubtitleMode,
-                    resetToAuto = key?.let { seriesTrackChoiceWriter?.subtitleResetToAuto(it) } == true,
-                ),
+            val subtitleTracks = version.subtitleTracks.orEmpty()
+            val subtitleMemory = org.siloserver.silo.model.playback.localSubtitleMemoryForSeriesChoice(
+                localPreference = saved.subtitleFingerprint,
+                serverChoiceKnown = true,
+                signature = detail.withPendingSeriesSubtitleChoice(pendingSubtitle).effectiveSubtitleTrackSignature,
+                candidates = org.siloserver.silo.model.playback.catalogAutoSubtitleCandidates(subtitleTracks),
+                effectiveMode = detail.withPendingSeriesSubtitleChoice(pendingSubtitle).effectiveSubtitleMode,
+                resetToAuto = key?.let { seriesTrackChoiceWriter?.subtitleResetToAuto(it) } == true,
             )
+            // This page saves a track's plain fingerprint, the player a typed identity.
+            val earlierPick = resolveSubtitleTrackOrdinal(subtitleTracks, subtitleMemory)
+            val subtitleOrdinal = earlierPick
+                ?: resolveCatalogSubtitlePreferenceOrdinal(subtitleTracks, subtitleMemory)
+            val restoredSource = if (earlierPick != null) DetailSubtitleSource.PickedEarlier
+                else DetailSubtitleSource.SavedByPlayer
             // Likewise for audio: the memory only restores the track the
             // server's effective answer (the series choice) already names.
             val audioTracks = version.audioTracks.orEmpty()
@@ -1655,6 +2223,7 @@ class ItemDetailViewModel(
                     selectedSubtitleIndex = if (it.hasExplicitSubtitleSelection) it.selectedSubtitleIndex
                     else subtitleOrdinal ?: it.selectedSubtitleIndex,
                     hasExplicitSubtitleSelection = it.hasExplicitSubtitleSelection || subtitleOrdinal != null,
+                    subtitleSource = if (it.hasExplicitSubtitleSelection) it.subtitleSource else restoredSource,
                     selectedAudioIndex = if (it.hasExplicitAudioSelection) it.selectedAudioIndex
                     else audioOrdinal ?: it.selectedAudioIndex,
                     hasExplicitAudioSelection = it.hasExplicitAudioSelection || audioOrdinal != null,
@@ -1672,21 +2241,21 @@ class ItemDetailViewModel(
     fun translateDescription(auto: Boolean = false) {
         val detail = _uiState.value.detail ?: return
         val target = detail.pendingTranslationLanguage ?: return
-        if (auto) {
-            if (!descriptionTranslation.shouldAutoFire(detail.contentId, target)) return
-            descriptionTranslation.markAutoFired(detail.contentId, target)
-        }
+        if (auto && !descriptionTranslation.claimAutoFire(detail.contentId, target)) return
         descriptionTranslation.resetFailure()
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             descriptionTranslation.translate(
                 contentId = detail.contentId,
                 targetLanguage = target,
                 refetchPendingLanguage = { owner ->
+                    val railRevision = trailers.revision
                     when (val result = metadataAiRepository.refreshDetail(detail.contentId, owner)) {
                         is ApiResult.Success -> {
                             val refreshed = withLocalProgress(result.data)
-                            if (metadataAiRepository.isCurrent(owner) && _uiState.value.detail?.contentId == detail.contentId) {
-                                _uiState.update { it.copy(detail = refreshed) }
+                            val current = metadataAiRepository.isCurrent(owner)
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            if (current && _uiState.value.detail?.contentId == detail.contentId) {
+                                _uiState.update { it.copy(detail = trailers.keepNewerRail(refreshed, railRevision)) }
                                 refreshed.pendingTranslationLanguage
                             } else target
                         }
@@ -1694,27 +2263,27 @@ class ItemDetailViewModel(
                     }
                 },
                 onTranslated = { },
+                asked = !auto,
             )
         }
     }
 
     /**
-     * `auto` on-view mode for the inline episode list: start the shown season's
-     * translation once per (season, language) when its episode rows report a
-     * missing description, then re-read the episodes until none does.
+     * Translates the shown season's episode descriptions when its rows report
+     * one missing, then re-reads the episodes until none does. [auto], the
+     * server's `auto` on-view mode, starts it once per (season, language).
      */
-    fun translateShownSeasonEpisodes() {
+    fun translateShownSeasonEpisodes(auto: Boolean = true) {
         val state = _uiState.value
         val detail = state.detail ?: return
         val seriesId = if (detail.type == "series") detail.contentId else detail.seriesId ?: return
         val seasonNumber = state.selectedSeasonNumber
-        val season = state.seasons.firstOrNull { it.seasonNumber == seasonNumber } ?: return
-        val target = state.episodes
-            .filter { it.seasonNumber == seasonNumber }
-            .pendingEpisodeTranslationLanguage() ?: return
+        val (season, target) = state.missingSeasonTranslation() ?: return
         // A season switched to while another season's job polls is retried
         // when that job ends (below), rather than latched as already fired.
-        if (!episodeTranslation.claimAutoFire(season.contentId, target)) return
+        if (auto && !episodeTranslation.claimAutoFire(season.contentId, target)) return
+        // A request made here beats the job of a season the viewer has left.
+        if (!auto && episodeTranslation.translatingContentId.value != season.contentId) episodeTranslation.stop()
         episodeTranslation.resetFailure()
         viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             episodeTranslation.translate(
@@ -1746,8 +2315,49 @@ class ItemDetailViewModel(
                     }
                 },
                 onTranslated = {},
+                onQuiet = ::translateDeferredSeason,
+                asked = !auto,
             )
-            if (episodeTranslation.takeDeferredAuto()) translateShownSeasonEpisodes()
+            translateDeferredSeason()
+        }
+    }
+
+    /** The shown season, and the language its rows still lack a description in. */
+    private fun ItemDetailUiState.missingSeasonTranslation(): Pair<Season, String>? {
+        val season = seasons.firstOrNull { it.seasonNumber == selectedSeasonNumber } ?: return null
+        val language = episodes.filter { it.seasonNumber == selectedSeasonNumber }.pendingEpisodeTranslationLanguage()
+        return language?.let { season to it }
+    }
+
+    /** The Translate action: the title's own description and the shown season's episodes, whichever is missing. */
+    fun translateDescriptions() {
+        translateDescription()
+        if (_uiState.value.detail?.type == "series") translateShownSeasonEpisodes(auto = false)
+    }
+
+    /** The season switched to while another season's job still showed its status. */
+    private fun translateDeferredSeason() {
+        if (episodeTranslation.takeDeferredAuto()) translateShownSeasonEpisodes()
+    }
+
+    /**
+     * The page is away: stop reading for translations. When it is back, the
+     * page starts an automatic one again, and [resumeTranslations] one the
+     * viewer asked for.
+     */
+    private fun stopTranslations() {
+        descriptionTranslation.stop()
+        episodeTranslation.stop()
+    }
+
+    private fun resumeTranslations() {
+        val detail = _uiState.value.detail ?: return
+        val season = _uiState.value.missingSeasonTranslation()
+        viewModelScope.launch {
+            if (descriptionTranslation.takeInterrupted(detail.contentId, detail.pendingTranslationLanguage)) translateDescription()
+            if (season != null && episodeTranslation.takeInterrupted(season.first.contentId, season.second)) {
+                translateShownSeasonEpisodes(auto = false)
+            }
         }
     }
 
@@ -1971,24 +2581,62 @@ class ItemDetailViewModel(
     /**
      * Replaces the season list (and its watched state) without touching the
      * selection. Only the latest request publishes, and a season watched
-     * change bumps the generation so an older read cannot undo it.
+     * change bumps the generation so an older read cannot undo it. A selected
+     * season the library had none of that the new list holds now has episodes
+     * to show, so they load; a selected season the new list no longer holds
+     * drops its episodes.
      */
     private fun refreshSeasonsQuietly(seriesId: String, fresh: Boolean = false) {
         val generation = ++seasonsRefreshGeneration
-        viewModelScope.launch {
-            when (val result = catalogRepository.getSeasons(seriesId, libraryId = libraryId, fresh = fresh)) {
-                is ApiResult.Success -> {
-                    val seasons = result.data.seasons.sortedForDisplay()
-                    _uiState.update { state ->
-                        if (generation != seasonsRefreshGeneration || state.detail?.contentId != seriesId ||
-                            seasons.isEmpty()
-                        ) state else state.copy(seasons = seasons)
+        seasonsRefreshesInFlight++
+        seasonsRefreshJob = viewModelScope.launch {
+            try {
+                refreshSeasons(seriesId, generation, fresh)
+            } finally {
+                seasonsRefreshesInFlight--
+                reconcilePendingUnavailableSelection()
+            }
+        }
+    }
+
+    private fun reconcilePendingUnavailableSelection() {
+        if (routeActive && seasonsRefreshesInFlight == 0) {
+            pendingUnavailableSeasonNumbers?.let(::reconcileUnavailableSelection)
+        }
+    }
+
+    private suspend fun refreshSeasons(seriesId: String, generation: Int, fresh: Boolean) {
+        when (val result = catalogRepository.getSeasons(seriesId, libraryId = libraryId, fresh = fresh)) {
+            is ApiResult.Success -> {
+                val seasons = result.data.seasons.sortedForDisplay()
+                var gainedSeason: Int? = null
+                var lostSeason: Int? = null
+                _uiState.update { state ->
+                    gainedSeason = null
+                    lostSeason = null
+                    if (generation != seasonsRefreshGeneration || state.detail?.contentId != seriesId ||
+                        seasons.isEmpty()
+                    ) {
+                        state
+                    } else {
+                        val next = state.copy(seasons = seasons, seasonsLoadFailed = false)
+                        if (state.selectsUnavailableSeason() && !next.selectsUnavailableSeason()) {
+                            gainedSeason = state.selectedSeasonNumber
+                        } else if (!state.selectsUnavailableSeason() && next.selectsUnavailableSeason()) {
+                            lostSeason = state.selectedSeasonNumber
+                        }
+                        next
                     }
                 }
-                // Quiet refresh: on failure keep the season state on screen.
-                is ApiResult.Error,
-                is ApiResult.NetworkError -> Unit
+                gainedSeason?.let { loadEpisodes(seriesId, it, forceRefresh = true, fresh = fresh) }
+                // Its files are gone: its old episodes, the selected one
+                // included, must not stay on screen or come back from a
+                // read still under way.
+                lostSeason?.let(::showUnavailableSeason)
             }
+            // Quiet refresh: on failure keep the season state on screen.
+            is ApiResult.Error,
+            is ApiResult.NetworkError -> Unit
         }
     }
 
@@ -2001,13 +2649,19 @@ class ItemDetailViewModel(
                 .firstOrNull { it.contentId == episodeContentId })
             ?.userData
         if ((previous?.played ?: false) == watched) return
+        // One change at a time: a second would roll back to the first one's unconfirmed state.
+        if (!pendingEpisodeWatched.add(episodeContentId)) return
 
         val generation = (episodeWatchedMutationGenerations[episodeContentId] ?: 0) + 1
         episodeWatchedMutationGenerations[episodeContentId] = generation
         updateEpisodeUserData(episodeContentId) { it.withPlayed(watched) }
         val writeIntent = personalDataRepository.beginWatched(episodeContentId, watched)
         viewModelScope.launch {
-            val writeResult = personalDataRepository.performPersonalWrite(writeIntent)
+            val writeResult = try {
+                personalDataRepository.performPersonalWrite(writeIntent)
+            } finally {
+                pendingEpisodeWatched -= episodeContentId
+            }
             if (!personalDataRepository.isCurrent(writeIntent)) return@launch
             when (writeResult) {
                 // The season's watched state may have flipped with this episode.
@@ -2016,6 +2670,12 @@ class ItemDetailViewModel(
                     _uiState.value.detail
                         ?.takeIf { it.type == "series" }
                         ?.let { refreshSeasonsQuietly(it.contentId) }
+                    // One episode can complete the series, or reopen it. A page
+                    // still loading holds an answer from before this change.
+                    detailLoadJob?.join()
+                    _uiState.value.detail
+                        ?.takeIf { it.type == "series" }
+                        ?.let { refreshDetailQuietly(it, fresh = true) }
                 }
                 else -> if (episodeWatchedMutationGenerations[episodeContentId] == generation) {
                     failedEpisodeWatchedGenerations[episodeContentId] = generation
@@ -2094,4 +2754,25 @@ internal fun ItemDetailUiState.withPickedSeriesChoices(detail: ItemDetail): Item
     return detail
         .withPendingSeriesSubtitleChoice(subtitle)
         .withPendingSeriesAudioChoice(audio)
+}
+
+/**
+ * [profile] as what Auto subtitles fall back to on [detail] (the server's own
+ * answer), or null when that is unknown. Right after a pick here goes back to
+ * Auto, playback returns to what the server resolves without the pick, which
+ * can be a library's setting rather than the profile's. It is the profile's
+ * only when the server already answered with the profile's language and mode.
+ */
+internal fun ItemDetailUiState.autoSubtitleProfile(detail: ItemDetail, profile: Profile?): Profile? {
+    val key = org.siloserver.silo.model.playback.seriesTrackChoiceKey(detail.seriesId, detail.contentId) ?: return profile
+    val picked = pickedSeriesSubtitleChoices[key] ?: return profile
+    if (picked.choice != null || pickedSubtitleBaselines[key]?.supersededBy(detail) == true) return profile
+    fun String?.answers(preference: String?) = isNullOrBlank() || equals(preference, ignoreCase = true)
+    return profile?.takeIf {
+        detail.effectiveSubtitleTrackSignature == null &&
+            // Unlike an absent language, an empty one is an answer: None.
+            (detail.effectiveSubtitleLanguage ?: it.subtitleLanguage).orEmpty()
+                .equals(it.subtitleLanguage.orEmpty(), ignoreCase = true) &&
+            detail.effectiveSubtitleMode.answers(it.subtitleMode)
+    }
 }

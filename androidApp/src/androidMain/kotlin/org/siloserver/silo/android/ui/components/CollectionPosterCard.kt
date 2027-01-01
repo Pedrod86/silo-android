@@ -40,7 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.siloserver.silo.common.R as CommonR
-import org.siloserver.silo.common.cards.LocalCardPresentation
 import org.siloserver.silo.common.i18n.LocaleFormat
 import org.siloserver.silo.common.i18n.currentNumberLocale
 import org.siloserver.silo.common.ui.components.DeferImagePresentationWhileScrolling
@@ -71,7 +70,7 @@ internal fun CollectionPosterCard(
      */
     exactCount: Boolean = false,
 ) {
-    // iOS `LibraryCollectionCard`: VStack(spacing: 6) of a 2:3.3 poster
+    // iOS `LibraryCollectionCard`: VStack(spacing: 6) of a 2:3 poster
     // (smallCornerRadius = 6) carrying a bottom-trailing count badge, a
     // siloCaption (12) name (2 lines), and a siloSmall (11) secondary
     // type label; the count badge rides the artwork.
@@ -179,11 +178,12 @@ internal fun CollectionPosterRow(
     showCounts: Boolean = true,
     /** Off where the host draws its own heading, as a title page does. */
     showHeader: Boolean = true,
+    titleActions: List<RowTitleAction> = emptyList(),
 ) {
     val uniqueCards = remember(cards) { cards.distinctBy { it.rowKey } }
-    val cardWidth = 120.dp * LocalCardPresentation.current.posterSize.posterScale
+    val cardWidth = posterRowCardWidth()
     Column(modifier = modifier) {
-        if (showHeader) MediaRowHeader(title = title)
+        if (showHeader) MediaRowHeader(title = title, actions = titleActions)
         // Same gesture handling as MediaRow: a stricter slop for the row's
         // scroll, the stock one for the cards' taps.
         val baseViewConfiguration = LocalViewConfiguration.current
@@ -191,6 +191,7 @@ internal fun CollectionPosterRow(
             HorizontalBiasViewConfiguration(baseViewConfiguration)
         }
         val rowState = rememberLazyListState()
+        KeepFirstCardInView(rowState, uniqueCards.firstOrNull()?.rowKey)
         DeferImagePresentationWhileScrolling(rowState) {
             CompositionLocalProvider(LocalViewConfiguration provides rowViewConfiguration) {
                 LazyRow(

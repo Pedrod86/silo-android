@@ -31,6 +31,8 @@ internal data class ItemDetailReadV2(
     val tagline: String? = null,
     val runtime: Int = 0,
     @SerialName("content_rating") val contentRating: String? = null,
+    @SerialName("advisory_age") val advisoryAge: Int? = null,
+    @SerialName("advisory_source") val advisorySource: String? = null,
     val genres: List<String> = emptyList(),
     @SerialName("rating_imdb") val ratingImdb: Double? = null,
     @SerialName("rating_tmdb") val ratingTmdb: Double? = null,
@@ -74,6 +76,7 @@ internal data class ItemDetailReadV2(
     @SerialName("episode_labels") val episodeLabels: String? = null,
     @SerialName("is_specials") val isSpecials: Boolean? = null,
     @SerialName("user_data") val userData: LeafItemUserDataReadV2? = null,
+    @SerialName("user_state") val userState: MediaItemUserState? = null,
     @SerialName("user_rating") val userRating: Int? = null,
     val versions: List<FileVersionReadV2>,
     @SerialName("playback_variants") val playbackVariants: List<PlaybackVariantReadV2> = emptyList(),
@@ -94,6 +97,7 @@ internal data class ItemDetailReadV2(
     // (and TV starts from that preview), so dropping it showed the profile's
     // defaults instead of the series choice.
     @SerialName("effective_subtitle_language") val effectiveSubtitleLanguage: String? = null,
+    @SerialName("effective_subtitle_fallback_language") val effectiveSubtitleFallbackLanguage: String? = null,
     @SerialName("effective_subtitle_mode") val effectiveSubtitleMode: String? = null,
     @SerialName("effective_show_forced_subtitles") val effectiveShowForcedSubtitles: Boolean? = null,
     @SerialName("effective_subtitle_track_signature")
@@ -102,6 +106,7 @@ internal data class ItemDetailReadV2(
     fun toDomain() = ItemDetail(
         contentId = contentId,
         effectiveSubtitleLanguage = effectiveSubtitleLanguage,
+        effectiveSubtitleFallbackLanguage = effectiveSubtitleFallbackLanguage,
         effectiveSubtitleMode = effectiveSubtitleMode,
         effectiveShowForcedSubtitles = effectiveShowForcedSubtitles,
         effectiveSubtitleTrackSignature = effectiveSubtitleTrackSignature,
@@ -119,6 +124,8 @@ internal data class ItemDetailReadV2(
         tagline = tagline,
         runtime = runtime,
         contentRating = contentRating,
+        advisoryAge = advisoryAge,
+        advisorySource = advisorySource,
         genres = genres,
         ratingImdb = ratingImdb,
         ratingTmdb = ratingTmdb,
@@ -160,6 +167,7 @@ internal data class ItemDetailReadV2(
         episodeLabels = episodeLabels,
         isSpecials = isSpecials,
         userData = userData?.toDomain(),
+        userState = userState,
         userRating = userRating,
         versions = versions.map { it.toDomain() },
         playbackVariants = playbackVariants.map { it.toDomain() },
@@ -245,7 +253,9 @@ internal data class FileVersionReadV2(
     @SerialName("presentation_kind") val presentationKind: String? = null,
     @SerialName("presentation_group_key") val presentationGroupKey: String? = null,
     @SerialName("presentation_part_index") val presentationPartIndex: Int? = null,
-    @SerialName("presentation_part_total") val presentationPartTotal: Int? = null
+    @SerialName("presentation_part_total") val presentationPartTotal: Int? = null,
+    @SerialName("multi_episode_start") val multiEpisodeStart: Int = 0,
+    @SerialName("multi_episode_end") val multiEpisodeEnd: Int = 0
 ) {
     fun toDomain() = FileVersion(
         fileId = checkedIntId(fileId),
@@ -271,6 +281,8 @@ internal data class FileVersionReadV2(
         presentationGroupKey = presentationGroupKey,
         presentationPartIndex = presentationPartIndex,
         presentationPartTotal = presentationPartTotal,
+        multiEpisodeStart = multiEpisodeStart,
+        multiEpisodeEnd = multiEpisodeEnd,
     )
 }
 

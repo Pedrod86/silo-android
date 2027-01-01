@@ -3,13 +3,20 @@ package org.siloserver.silo.common.cast
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.cast.SiloCastProtocol
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.nio.charset.Charset
+import java.text.Normalizer
 import java.util.ArrayDeque
 
 /**
@@ -53,9 +60,61 @@ data class SiloCastTarget(
     val transport: SiloCastTransport = SiloCastTransport.TlsPsk,
     /** A sealed Roku's key ID (TXT `kid`): the first 8 hex digits of SHA-256 of its pairing key. */
     val keyId: String? = null,
+    /**
+     * The viewer picked this TV, so the phone may sign it in. All it knows of any other TV is what the
+     * network says. The Remote reaches one of those by itself when it follows a move, and may only
+     * control it. Discovery never sets this: it comes with a pick and stays with the connection.
+     */
+    val isPicked: Boolean = false,
+    /** Other addresses from this resolution only. Never persist them with a remembered TV. */
+    val alternateHosts: List<String> = emptyList(),
 ) {
+    /** Keep the Bonjour room name out of saved targets and connection logs. */
+    val pickerTitle: String
+        get() = if (!isRoku && name == "Apple TV" && serviceName.isNotBlank() && !serviceName.startsWith("SiloCast-")) {
+            serviceName.trim()
+        } else {
+            name
+        }
+
+    val deviceLabel: String? get() = name.takeUnless { pickerTitle.startsWith(it) }
+
     /** A Roku receiver: launched only from the Roku itself, and never dialed over TLS. */
     val isRoku: Boolean get() = transport != SiloCastTransport.TlsPsk
+}
+
+// Compare labels without invisible formatting. Preserve the original text for
+// display because joiners and direction marks can matter in the user's language.
+private val invisibleFormatting = Regex("""[\p{Cf}\p{Cc}\u034F\uFE00-\uFE0F]""")
+
+private fun String.pickerKey(): String =
+    Normalizer.normalize(replace(invisibleFormatting, "").trim(), Normalizer.Form.NFKC)
+
+/** The only discovered TV called [name], or null when none or several are. */
+fun List<SiloCastTarget>.singleNamed(name: String, roku: Boolean): SiloCastTarget? {
+    val key = name.pickerKey()
+    return filter { it.isRoku == roku && (it.name.pickerKey() == key || it.pickerTitle.pickerKey() == key) }.singleOrNull()
+}
+
+/** Reserve actual names first so a generated label cannot hide another TV. */
+fun List<SiloCastTarget>.pickerNames(): Map<String, String> {
+    val groups = groupBy { it.pickerTitle.pickerKey() }
+    val used = groups.keys.toMutableSet()
+    return associate { target ->
+        val title = target.pickerTitle
+        val group = groups.getValue(title.pickerKey())
+        val id = target.deviceId
+        if (group.size == 1) return@associate id to title
+        var length = 4
+        while (length < id.length && group.any { it.deviceId != id && it.deviceId.takeLast(length) == id.takeLast(length) }) {
+            length++
+        }
+        val base = "$title · ${id.takeLast(length)}"
+        var label = base
+        var index = 2
+        while (!used.add(label.pickerKey())) label = "$base (${index++})"
+        id to label
+    }
 }
 
 class SiloCastNsdBrowser(context: Context) {
@@ -109,6 +168,28 @@ class SiloCastNsdBrowser(context: Context) {
     @Synchronized
     fun start() {
         SERVICE_TYPES.forEach(::startDiscovery)
+        // A TV listens on another port each time its app starts, and Android reports a service only once.
+        _targets.value.forEach(::resolveAgain)
+    }
+
+    private fun resolveAgain(target: SiloCastTarget) {
+        if (debugTargets.any { it.deviceId == target.deviceId }) return
+        val type = if (target.isRoku) SiloCastProtocol.rokuServiceType else SiloCastProtocol.serviceType
+        val service = NsdServiceInfo().apply { serviceName = target.serviceName; serviceType = type }
+        enqueueResolution(service, type)
+    }
+
+    /** Where [target] is by now, or null if the network still shows it at the same address. */
+    suspend fun findAgain(target: SiloCastTarget): SiloCastTarget? {
+        resolveAgain(target)
+        return withTimeoutOrNull(FIND_AGAIN_MS) {
+            targets.mapNotNull { found ->
+                found.firstOrNull {
+                    it.deviceId == target.deviceId && it.transport == target.transport &&
+                        (it.host != target.host || it.port != target.port || it.alternateHosts != target.alternateHosts)
+                }
+            }.first()
+        }
     }
 
     /** Caller holds the monitor. */
@@ -243,12 +324,22 @@ class SiloCastNsdBrowser(context: Context) {
     }
 
     private fun NsdServiceInfo.toSiloCastTarget(serviceType: String): SiloCastTarget? {
-        val host = this.host?.hostAddress ?: return null
+        val addresses = if (Build.VERSION.SDK_INT >= 34) hostAddresses else listOfNotNull(host)
+        val hosts = orderedHosts(addresses)
+        val host = hosts.firstOrNull() ?: return null
         val record = attributes.mapValues { (_, value) -> value?.toString(Charset.forName("UTF-8")).orEmpty() }
         return targetFromRecord(host = host, port = port, serviceName = serviceName, txt = record, serviceType = serviceType)
+            ?.copy(alternateHosts = hosts.drop(1))
     }
 
     companion object {
+        // A VPN may route the TV's IPv4 subnet elsewhere. A scoped link-local address
+        // identifies the discovery interface without changing the app's network.
+        internal fun orderedHosts(addresses: List<InetAddress>): List<String> =
+            addresses.sortedByDescending { it is Inet6Address && it.isLinkLocalAddress && it.scopeId != 0 }
+                .mapNotNull { it.hostAddress }
+                .distinct()
+
         private val SERVICE_TYPES = listOf(SiloCastProtocol.serviceType, SiloCastProtocol.rokuServiceType)
 
         fun isRokuType(serviceType: String): Boolean =
@@ -297,6 +388,7 @@ class SiloCastNsdBrowser(context: Context) {
         }
 
         private const val TAG = "SiloCastNsdBrowser"
+        private const val FIND_AGAIN_MS = 2_500L
     }
 
     private class PendingResolution(

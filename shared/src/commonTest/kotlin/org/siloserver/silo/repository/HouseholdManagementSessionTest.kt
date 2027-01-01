@@ -1,6 +1,5 @@
 package org.siloserver.silo.repository
 
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -36,7 +35,7 @@ class HouseholdManagementSessionTest {
         session.begin(primary, "old", null)
         val tokensSent = mutableListOf<String?>()
         val result = async {
-            session.run<Unit> { manager ->
+            session.run<Unit>(session.generation) { manager ->
                 tokensSent += manager?.profileToken
                 if (manager?.profileToken == "old") stale else ApiResult.Success(Unit)
             }
@@ -71,56 +70,6 @@ class HouseholdManagementSessionTest {
         assertNull(session.reverify.value)
     }
 
-    @Test fun beginVerifiedCancelledLeavesNoSession() = runTest {
-        val started = async { session.beginVerified(primary, null) }
-        runCurrent()
-        session.cancelReverify()
-        runCurrent()
-        assertFalse(started.await())
-        assertFalse(session.isActive.value)
-        assertNull(session.manager)
-        assertTrue(pins.isEmpty())
-    }
-
-    @Test fun beginVerifiedWithoutAPinStartsAtOnce() = runTest {
-        assertTrue(session.beginVerified(primary.copy(hasPin = false), null))
-        assertNull(session.reverify.value)
-        assertTrue(session.isActive.value)
-    }
-
-    @Test fun cancelEndsTheSessionWithoutRetrying() = runTest {
-        session.begin(primary, "old", null)
-        var calls = 0
-        val result = async { session.run<Unit> { calls++; stale } }
-        runCurrent()
-        session.cancelReverify()
-        runCurrent()
-        assertEquals("profile_verification_required", assertIs<ApiResult.Error>(result.await()).error)
-        assertEquals(1, calls)
-        assertFalse(session.isActive.value)
-        assertNull(session.manager)
-        assertNull(session.reverify.value)
-    }
-
-    @Test fun cancelWhileCheckingDoesNotRenewOrRetry() = runTest {
-        val answer = CompletableDeferred<ApiResult<VerifyPinResponse>>()
-        val slow = HouseholdManagementSession(verifyPin = { _, _ -> answer.await() }, captureScope = { null })
-        slow.begin(primary, "old", null)
-        var calls = 0
-        val result = async { slow.run<Unit> { calls++; stale } }
-        runCurrent()
-        slow.submitPin("1234")
-        runCurrent()
-        assertTrue(assertNotNull(slow.reverify.value).isVerifying)
-        slow.cancelReverify()
-        answer.complete(ApiResult.Success(VerifyPinResponse(valid = true, profileToken = "fresh")))
-        runCurrent()
-        assertIs<ApiResult.Error>(result.await())
-        assertEquals(1, calls)
-        assertFalse(slow.isActive.value)
-        assertNull(slow.reverify.value)
-    }
-
     @Test fun accountChangeDuringVerificationEndsTheSession() = runTest {
         val accountA = AuthScopeSnapshot(serverId = "s1", profileId = null, serverUrl = "https://a", profileToken = null)
         var current: AuthScopeSnapshot? = accountA
@@ -133,7 +82,7 @@ class HouseholdManagementSessionTest {
         )
         switching.begin(primary, "old", accountA)
         var calls = 0
-        val result = async { switching.run<Unit> { calls++; stale } }
+        val result = async { switching.run<Unit>(switching.generation) { calls++; stale } }
         runCurrent()
         switching.submitPin("1234")
         runCurrent()

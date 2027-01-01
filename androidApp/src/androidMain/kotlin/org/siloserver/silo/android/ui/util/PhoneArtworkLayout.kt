@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import kotlin.math.floor
+import org.siloserver.silo.android.ui.components.CardWidths
 import org.siloserver.silo.android.ui.components.MediaGridDefaults
 import org.siloserver.silo.android.ui.screens.detail.ExpandedDetailBreakpoint
 import org.siloserver.silo.android.ui.screens.detail.expandedDetailHorizontalPadding
@@ -34,8 +35,8 @@ class PhoneArtworkLayout(
 
     override fun widths(surface: ArtworkSurface, cardScale: Float): ArtworkWidths {
         val (widthDp, heightDp, density) = screen()
-        val portrait = slots(surface, widthDp.dp, cardScale)
-        val landscape = slots(surface, heightDp.dp, cardScale)
+        val portrait = slots(surface, widthDp.dp, heightDp.dp, cardScale)
+        val landscape = slots(surface, heightDp.dp, widthDp.dp, cardScale)
         fun wider(a: Dp?, b: Dp?) = listOfNotNull(a, b).maxOrNull()?.value
         return ArtworkWidths.ofDp(
             density,
@@ -55,15 +56,18 @@ class PhoneArtworkLayout(
         val photo: Dp? = null,
     )
 
-    private fun slots(surface: ArtworkSurface, window: Dp, cardScale: Float): Slots = when (surface) {
-        // MediaCard posters, and BackdropCard for Continue Watching and Next Up.
-        ArtworkSurface.HOME, ArtworkSurface.DISCOVER ->
-            Slots(poster = RailPosterWidth * cardScale, backdrop = RailBackdropWidth * cardScale)
-        ArtworkSurface.SIMILAR -> Slots(poster = RailPosterWidth * cardScale)
-        ArtworkSurface.DETAIL -> detail(window)
-        // EpisodeList cards.
-        ArtworkSurface.EPISODES, ArtworkSurface.SEASON_EPISODES -> Slots(still = 240.dp)
-        ArtworkSurface.BROWSE -> Slots(poster = gridCellWidth(window, MediaGridDefaults.PosterGridMinWidth * cardScale))
+    private fun slots(surface: ArtworkSurface, window: Dp, windowHeight: Dp, cardScale: Float): Slots {
+        val cards = CardWidths.forWindow(window, windowHeight)
+        return when (surface) {
+            // MediaCard posters, and BackdropCard for Continue Watching and Next Up.
+            ArtworkSurface.HOME, ArtworkSurface.DISCOVER, ArtworkSurface.WATCH_PARTY_HOME ->
+                Slots(poster = cards.poster * cardScale, backdrop = cards.still * cardScale)
+            ArtworkSurface.SIMILAR -> Slots(poster = cards.poster * cardScale)
+            ArtworkSurface.DETAIL, ArtworkSurface.WATCH_PARTY -> detail(window)
+            // EpisodeList cards.
+            ArtworkSurface.EPISODES, ArtworkSurface.SEASON_EPISODES -> Slots(still = 240.dp)
+            ArtworkSurface.BROWSE -> Slots(poster = gridCellWidth(window, cards.gridMinimum * cardScale))
+        }
     }
 
     private fun detail(window: Dp): Slots {
@@ -103,9 +107,5 @@ class PhoneArtworkLayout(
     private companion object {
         /** CastCrewSection's headshot circle. */
         val CastPhotoSize = 76.dp
-
-        /** MediaCard and BackdropCard at the standard card size. */
-        val RailPosterWidth = 120.dp
-        val RailBackdropWidth = 280.dp
     }
 }

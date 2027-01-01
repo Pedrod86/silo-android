@@ -37,6 +37,26 @@ interface VideoPlaybackBackend {
     val baseLayerDecoderMismatch: kotlinx.coroutines.flow.StateFlow<BaseLayerDecoderMismatch?>
         get() = kotlinx.coroutines.flow.MutableStateFlow(null)
 
+    /**
+     * The dynamic range the video decoder last put out, tagged with its
+     * mount; read it through
+     * [org.siloserver.silo.common.player.DecodedVideoDynamicRangeSample.rangeFor]
+     * with [activeMountInstanceId]. Unknown for a backend that cannot tell.
+     */
+    val decodedDynamicRange: kotlinx.coroutines.flow.StateFlow<org.siloserver.silo.common.player.DecodedVideoDynamicRangeSample>
+        get() = kotlinx.coroutines.flow.MutableStateFlow(org.siloserver.silo.common.player.DecodedVideoDynamicRangeSample.UNKNOWN)
+
+    /**
+     * The network path of the mounted stream, for the stats (contract v1 step
+     * 11); null for a backend that cannot tell.
+     */
+    val connectionPath: kotlinx.coroutines.flow.Flow<org.siloserver.silo.common.player.ConnectionPathLabel?>
+        get() = kotlinx.coroutines.flow.flowOf(null)
+
+    /** Whether the mounted subtitle is waiting for the fonts attached to its video. */
+    val loadingSubtitleFonts: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(false)
+
     fun selectSubtitle(track: VideoPlayerTrackEntry?): Boolean
 
     fun selectMountedSubtitle(

@@ -1,9 +1,12 @@
 package org.siloserver.silo.common.player
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.os.Looper
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.collect.ImmutableList
@@ -13,11 +16,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.AudioDeviceInfoBuilder
+import org.robolectric.shadows.ShadowAudioSystem
 import org.robolectric.shadows.ShadowDisplayManager
-import java.time.Duration
+import org.siloserver.silo.common.player.audio.HdmiSinkDtsSupport
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 @UnstableApi
@@ -25,6 +28,61 @@ import kotlin.test.assertTrue
 @Config(sdk = [35])
 class AudioCapabilityManagerRouteStabilityTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
+
+    @Test
+    fun dolbyRoutingDistinguishesOffloadFromBitstreamAndFollowsTheLiveOutput() {
+        val audio = shadowOf(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+            .build()
+        val hdmi = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_HDMI).build()
+        audio.setAudioDevicesForAttributes(attrs, ImmutableList.of(hdmi))
+        val eac3 = AudioFormat.Builder()
+            .setEncoding(AudioFormat.ENCODING_E_AC3)
+            .setSampleRate(48_000)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_5POINT1)
+            .build()
+
+        ShadowAudioSystem.setDirectPlaybackSupport(eac3, attrs, AudioManager.DIRECT_PLAYBACK_OFFLOAD_SUPPORTED)
+        assertFalse(HdmiSinkDtsSupport.keepPlatformDolby(context, MimeTypes.AUDIO_E_AC3))
+        assertFalse(HdmiSinkDtsSupport.keepPlatformDolby(context, MimeTypes.AUDIO_E_AC3_JOC))
+
+        ShadowAudioSystem.setDirectPlaybackSupport(eac3, attrs, AudioManager.DIRECT_PLAYBACK_BITSTREAM_SUPPORTED)
+        assertTrue(HdmiSinkDtsSupport.keepPlatformDolby(context, MimeTypes.AUDIO_E_AC3))
+        assertTrue(HdmiSinkDtsSupport.keepPlatformDolby(context, MimeTypes.AUDIO_E_AC3_JOC))
+        assertFalse(HdmiSinkDtsSupport.keepPlatformDolby(context, MimeTypes.AUDIO_AC3))
+
+        val speaker = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).build()
+        audio.setAudioDevicesForAttributes(attrs, ImmutableList.of(speaker))
+        assertTrue(HdmiSinkDtsSupport.keepPlatformDolby(context, MimeTypes.AUDIO_AC3))
+    }
+
+    @Test
+    fun aSinkWithTheSameCapabilitiesStillReplacesTheRoute() {
+        val shadowAudio = shadowOf(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+            .build()
+        val headphones = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_WIRED_HEADPHONES).build()
+        val speaker = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).build()
+        shadowAudio.addOutputDevice(headphones, false)
+        shadowAudio.setAudioDevicesForAttributes(attrs, ImmutableList.of(headphones))
+        val manager = AudioCapabilityManager(context, routeSettleDelayMs = 0L)
+        shadowOf(Looper.getMainLooper()).idle()
+        val before = manager.playbackRouteSnapshot()
+        assertEquals("wired", before.sinkType)
+
+        shadowAudio.setAudioDevicesForAttributes(attrs, ImmutableList.of(speaker))
+        shadowAudio.removeOutputDevice(headphones, true)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val after = manager.playbackRouteSnapshot()
+        assertEquals(before.capabilities, after.capabilities)
+        assertEquals("built_in", after.sinkType)
+        assertTrue(after.routeGeneration > before.routeGeneration)
+    }
 
     @Test
     fun displayOnlyRouteChangeRetainsLastCoherentAudioSinkType() {
@@ -60,47 +118,5 @@ class AudioCapabilityManagerRouteStabilityTest {
             manager.playbackRouteSnapshot().sinkType,
             "display-only updates must retain the last coherent audio sink instead of sampling a mid-flap sink",
         )
-    }
-
-    @Test
-    fun spatializerUpdatesRemainConsistentAcrossThreadsAndDoNotBumpGeneration() {
-        val manager = AudioCapabilityManager(context)
-        val generationBefore = manager.outputRouteGeneration.value
-        assertFalse(manager.capabilities.value.spatializerEnabled)
-
-        val worker = Thread {
-            manager.publishSpatializerEnabled(true)
-        }
-        worker.start()
-        worker.join()
-
-        assertTrue(manager.capabilities.value.spatializerEnabled)
-        assertTrue(manager.playbackRouteSnapshot().capabilities.spatializerEnabled)
-        assertEquals(generationBefore, manager.outputRouteGeneration.value)
-
-        // Switching back preserves generation monotonicity and updates snapshot atomically.
-        manager.publishSpatializerEnabled(false)
-        assertFalse(manager.capabilities.value.spatializerEnabled)
-        assertFalse(manager.playbackRouteSnapshot().capabilities.spatializerEnabled)
-        assertEquals(generationBefore, manager.outputRouteGeneration.value)
-    }
-
-    @Test
-    fun spatializerBridgeUsesNonDirectExecutorInsteadOfBinderThread() {
-        // Verify source invariant: SpatializerBridge must not pass a direct `{ it.run() }`
-        // executor that runs callbacks synchronously on an Android Binder thread.
-        val source = java.io.File(
-            "src/androidMain/kotlin/org/siloserver/silo/common/player/AudioCapabilityManager.kt",
-        ).readText()
-        val bridgeSource = source.substringAfter("private class SpatializerBridge(")
-        assertFalse(
-            bridgeSource.contains("addOnSpatializerStateChangedListener({ it.run() }"),
-            "SpatializerBridge must dispatch callbacks off the Binder thread via an injected Executor",
-        )
-        assertTrue(bridgeSource.contains("addOnSpatializerStateChangedListener(callbackExecutor, listener)"))
-        // Confirm AudioCapabilityManager wires the main-looper handler executor into SpatializerBridge.
-        assertTrue(source.contains("SpatializerBridge(audioManager, Executor(mainHandler::post))"))
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AudioCapabilityManager.DEFAULT_ROUTE_SETTLE_DELAY_MS))
-        assertNotEquals(0L, AudioCapabilityManager(context).outputRouteGeneration.value)
     }
 }

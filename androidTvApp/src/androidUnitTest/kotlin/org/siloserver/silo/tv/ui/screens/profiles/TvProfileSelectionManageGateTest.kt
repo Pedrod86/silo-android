@@ -10,6 +10,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -21,15 +22,14 @@ import org.siloserver.silo.model.profile.Profile
 import org.siloserver.silo.network.DefaultIdentityTransitionBarrier
 import org.siloserver.silo.network.SiloJson
 import org.siloserver.silo.network.TokenManagerImpl
-import org.siloserver.silo.network.api.AuthApi
 import org.siloserver.silo.network.api.ProfileApi
-import org.siloserver.silo.repository.AuthRepository
 import org.siloserver.silo.repository.ProfileRepository
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TvProfileSelectionManageGateTest {
@@ -45,100 +45,68 @@ class TvProfileSelectionManageGateTest {
     }
 
     @Test
-    fun `regular account with a primary profile can manage the household on TV`() = runTest {
-        val authRepo = createAuthRepository(
-            userJson = """{"id":2,"username":"alice","email":"alice@example.com","role":"user"}""",
-        )
+    fun `refresh updates the pending delete and drops a promoted or missing profile`() = runTest {
+        val primary = Profile(id = "p1", name = "Alice", isPrimary = true)
+        val child = Profile(id = "p2", name = "Kid")
+        val profiles = mutableListOf(primary, child)
+        val picker = TvProfileSelectionViewModel(createProfileRepository(profiles), consumeSkipsSingleProfile = { false })
+        picker.uiState.first { !it.isLoading }
+        picker.toggleManageMode()
+        picker.requestDelete(child)
+        assertEquals(child.name, picker.uiState.value.deleteCandidate?.name)
+
+        profiles[1] = child.copy(name = "Sam")
+        picker.loadProfiles()
+        assertEquals("Sam", picker.uiState.first { !it.isLoading }.deleteCandidate?.name)
+
+        profiles[0] = primary.copy(isPrimary = false)
+        profiles[1] = child.copy(isPrimary = true)
+        picker.loadProfiles()
+        assertNull(picker.uiState.first { !it.isLoading }.deleteCandidate)
+        picker.requestDelete(child)
+        assertNull(picker.uiState.value.deleteCandidate)
+
+        picker.requestDelete(profiles.first())
+        assertEquals(primary.id, picker.uiState.value.deleteCandidate?.id)
+        profiles.removeAt(0)
+        picker.loadProfiles()
+        assertNull(picker.uiState.first { !it.isLoading }.deleteCandidate)
+    }
+
+    /** A return that asks who's watching ends management while the server is still checking the PIN. */
+    @Test
+    fun `a management PIN answered after the session ended unlocks nothing on TV`() = runTest {
+        val asked = CompletableDeferred<Unit>()
+        val answer = CompletableDeferred<Unit>()
         val profileRepo = createProfileRepository(
-            listOf(Profile(id = "p1", name = "Alice", isPrimary = true), Profile(id = "p2", name = "Kid")),
+            listOf(Profile(id = "p1", name = "Alice", isPrimary = true, hasPin = true), Profile(id = "p2", name = "Kid")),
+            onVerifyPin = { asked.complete(Unit); answer.await() },
         )
-        val viewModel = TvProfileSelectionViewModel(
-            profileRepository = profileRepo,
-            authRepository = authRepo,
-        )
-        // The mock HTTP calls complete on Ktor's own dispatcher, not the test
-        // scheduler, so advancing the test scheduler can return before the load lands.
-        val loaded = viewModel.uiState.first { !it.isLoading }
-
-        assertTrue(loaded.canManageProfiles)
+        val viewModel = TvProfileSelectionViewModel(profileRepository = profileRepo, consumeSkipsSingleProfile = { false })
+        viewModel.uiState.first { !it.isLoading }
         viewModel.toggleManageMode()
-        assertTrue(viewModel.uiState.value.isManageMode)
+        viewModel.onPinEntered("1234")
+        asked.await()
+
+        profileRepo.householdManagement.end()
+        answer.complete(Unit)
+
+        val state = viewModel.uiState.first { !it.isVerifyingPin }
+        assertFalse(state.isManageMode)
+        assertFalse(profileRepo.householdManagement.isActive.value)
     }
 
-    @Test
-    fun `failed account fetch still allows managing a household with a primary on TV`() = runTest {
-        val authRepo = createAuthRepository(
-            userJson = null,
-            status = HttpStatusCode.InternalServerError,
-        )
-        val profileRepo = createProfileRepository(listOf(Profile(id = "p1", name = "Profile 1", isPrimary = true)))
-        val viewModel = TvProfileSelectionViewModel(
-            profileRepository = profileRepo,
-            authRepository = authRepo,
-        )
-        val loaded = viewModel.uiState.first { !it.isLoading }
-
-        assertTrue(loaded.canManageProfiles)
-    }
-
-    @Test
-    fun `household without a primary profile cannot enter manage mode or request delete on TV`() = runTest {
-        val authRepo = createAuthRepository(
-            userJson = """{"id":1,"username":"admin","email":"admin@example.com","role":"admin"}""",
-        )
-        val profile = Profile(id = "p1", name = "Alice")
-        val profileRepo = createProfileRepository(listOf(profile, Profile(id = "p2", name = "Bob")))
-        val viewModel = TvProfileSelectionViewModel(
-            profileRepository = profileRepo,
-            authRepository = authRepo,
-        )
-        val loaded = viewModel.uiState.first { !it.isLoading }
-
-        assertFalse(loaded.canManageProfiles)
-        viewModel.toggleManageMode()
-        assertFalse(viewModel.uiState.value.isManageMode)
-        viewModel.requestDelete(profile)
-        assertFalse(viewModel.uiState.value.deleteCandidate != null)
-    }
-
-    private fun createAuthRepository(
-        userJson: String?,
-        status: HttpStatusCode = HttpStatusCode.OK,
-    ): AuthRepository {
-        val engine = MockEngine {
-            if (userJson != null && status == HttpStatusCode.OK) {
-                respond(
-                    content = userJson,
-                    status = status,
-                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
-                )
-            } else {
-                respond(
-                    content = """{"error":"error","message":"failed"}""",
-                    status = status,
-                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
-                )
-            }
-        }
-        val client = HttpClient(engine) {
-            install(ContentNegotiation) { json(SiloJson) }
-        }
-        val tokenManager = TokenManagerImpl(DefaultIdentityTransitionBarrier())
-        return AuthRepository(
-            authApi = AuthApi(client, ApiV2Gate.Unrestricted),
-            tokenManager = tokenManager,
-        )
-    }
-
-    private fun createProfileRepository(profiles: List<Profile>): ProfileRepository {
-        val jsonString = buildString {
+    private fun createProfileRepository(profiles: List<Profile>, onVerifyPin: suspend () -> Unit = {}): ProfileRepository {
+        fun responseBody() = buildString {
             append("""{"items":[""")
-            append(profiles.joinToString(",") { """{"id":"${it.id}","name":"${it.name}","is_primary":${it.isPrimary},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}""" })
+            append(profiles.joinToString(",") { """{"id":"${it.id}","name":"${it.name}","is_primary":${it.isPrimary},"has_pin":${it.hasPin},"created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}""" })
             append("""]}""")
         }
-        val engine = MockEngine {
+        val engine = MockEngine { request ->
+            val verifiesPin = request.url.encodedPath.endsWith("/verify-pin")
+            if (verifiesPin) onVerifyPin()
             respond(
-                content = jsonString,
+                content = if (verifiesPin) """{"valid":true,"profile_token":"proof","expires_at":null}""" else responseBody(),
                 status = HttpStatusCode.OK,
                 headers = headersOf(HttpHeaders.ContentType, "application/json"),
             )

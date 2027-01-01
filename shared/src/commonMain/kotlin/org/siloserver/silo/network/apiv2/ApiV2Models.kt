@@ -70,6 +70,7 @@ data class Account(
     val impersonation: Impersonation? = null,
     /** The account holds a temporary password; absent from servers that predate it. */
     @SerialName("password_change_required") val passwordChangeRequired: Boolean? = null,
+    val permissions: List<String>? = null,
 )
 
 @Serializable
@@ -98,6 +99,8 @@ data class ProfileV2(
     @SerialName("is_child") val isChild: Boolean = false,
     @SerialName("is_primary") val isPrimary: Boolean = false,
     @SerialName("max_content_rating") val maxContentRating: String = "",
+    @SerialName("max_advisory_age") val maxAdvisoryAge: Int? = null,
+    @SerialName("require_advisory_age") val requireAdvisoryAge: Boolean = false,
     @SerialName("quality_preference") val qualityPreference: QualityPreference = QualityPreference("auto"),
     val language: String = "",
     @SerialName("preferred_metadata_language") val preferredMetadataLanguage: String = "",
@@ -111,8 +114,11 @@ data class ProfileV2(
     @SerialName("library_restrictions_enabled") val libraryRestrictionsEnabled: Boolean = false,
     @SerialName("allowed_library_ids") val allowedLibraryIds: List<String> = emptyList(),
     @SerialName("max_playback_quality") val maxPlaybackQuality: MaxPlaybackQuality = MaxPlaybackQuality("1080p"),
+    /** Absent on servers without the per-profile requests switch, where every profile may request. */
+    @SerialName("requests_allowed") val requestsAllowed: Boolean = true,
     @SerialName("created_at") val createdAt: String,
     @SerialName("updated_at") val updatedAt: String,
+    @SerialName("sync_id") val syncId: String? = null,
 )
 
 /**
@@ -143,6 +149,10 @@ data class ProfileUpdate(
     val pin: Patch<String> = Patch.Omit,
     val isChild: Patch<Boolean> = Patch.Omit,
     val maxContentRating: Patch<String> = Patch.Omit,
+    /** Send it only to a server that reports `max_advisory_age_supported`. */
+    val maxAdvisoryAge: Patch<Int> = Patch.Omit,
+    /** Not clearable; send it only to a server that reports `require_advisory_age_supported`. */
+    val requireAdvisoryAge: Patch<Boolean> = Patch.Omit,
     val qualityPreference: Patch<QualityPreference> = Patch.Omit,
     val language: Patch<String> = Patch.Omit,
     val preferredMetadataLanguage: Patch<String> = Patch.Omit,
@@ -156,6 +166,8 @@ data class ProfileUpdate(
     val libraryRestrictionsEnabled: Patch<Boolean> = Patch.Omit,
     val allowedLibraryIds: Patch<List<String>> = Patch.Omit,
     val maxPlaybackQuality: Patch<MaxPlaybackQuality> = Patch.Omit,
+    /** Not clearable; send it only to a server that reports `requests_allowed_supported`. */
+    val requestsAllowed: Patch<Boolean> = Patch.Omit,
 ) {
     fun toJsonObject(): JsonObject {
         val members = LinkedHashMap<String, JsonElement>()
@@ -173,6 +185,8 @@ data class ProfileUpdate(
         put("pin", pin, str)
         put("is_child", isChild, bool)
         put("max_content_rating", maxContentRating, str)
+        put("max_advisory_age", maxAdvisoryAge) { JsonPrimitive(it) }
+        put("require_advisory_age", requireAdvisoryAge, bool)
         put("quality_preference", qualityPreference) { JsonPrimitive(it.wire) }
         put("language", language, str)
         put("preferred_metadata_language", preferredMetadataLanguage, str)
@@ -186,6 +200,7 @@ data class ProfileUpdate(
         put("library_restrictions_enabled", libraryRestrictionsEnabled, bool)
         put("allowed_library_ids", allowedLibraryIds) { ids -> JsonArray(ids.map(::JsonPrimitive)) }
         put("max_playback_quality", maxPlaybackQuality) { JsonPrimitive(it.wire) }
+        put("requests_allowed", requestsAllowed, bool)
         return JsonObject(members)
     }
 }

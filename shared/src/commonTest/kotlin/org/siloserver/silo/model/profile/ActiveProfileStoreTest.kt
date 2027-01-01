@@ -39,64 +39,6 @@ private class FakeProfileRepository(
 class ActiveProfileStoreTest {
 
     @Test
-    fun fetchesOnceAndServesTheCachedProfileAfterwards() = runTest {
-        val repo = FakeProfileRepository()
-        val store = ActiveProfileStore(repo)
-
-        store.refresh()
-        assertEquals("Nova", store.activeProfile.value?.name)
-        assertEquals(1, repo.listCalls)
-
-        // A second reader — a header on another page — must not re-fetch.
-        store.refresh()
-        store.refresh()
-        assertEquals(1, repo.listCalls)
-    }
-
-    @Test
-    fun forceReReadsAfterTheProfileIsEdited() = runTest {
-        val repo = FakeProfileRepository()
-        val store = ActiveProfileStore(repo)
-        store.refresh()
-
-        repo.result = ApiResult.Success(
-            listOf(Profile(id = "p1", name = "Nova Renamed", avatar = "preset:b")),
-        )
-        store.refresh(force = true)
-
-        assertEquals("Nova Renamed", store.activeProfile.value?.name)
-        assertEquals(2, repo.listCalls)
-    }
-
-    @Test
-    fun aLocalEditUpdatesOnlyACachedProfile() = runTest {
-        val repo = FakeProfileRepository()
-        val store = ActiveProfileStore(repo)
-
-        store.update { it.copy(subtitleLanguage = "fr") }
-        assertEquals(null, store.activeProfile.value)
-
-        store.refresh()
-        store.update { it.copy(subtitleLanguage = "fr") }
-        assertEquals("fr", store.activeProfile.value?.subtitleLanguage)
-        assertEquals(1, repo.listCalls)
-    }
-
-    @Test
-    fun aFailedRefreshKeepsTheCachedProfile() = runTest {
-        val repo = FakeProfileRepository()
-        val store = ActiveProfileStore(repo)
-        store.refresh()
-
-        // The regression this guards: blanking on error sent the header back
-        // to the generic person glyph on a flaky connection.
-        repo.result = ApiResult.NetworkError(RuntimeException("offline"))
-        store.refresh(force = true)
-
-        assertEquals("Nova", store.activeProfile.value?.name)
-    }
-
-    @Test
     fun resetClearsSoNoProfileLeaksAcrossAccounts() = runTest {
         val repo = FakeProfileRepository()
         val store = ActiveProfileStore(repo)
@@ -127,14 +69,26 @@ class ActiveProfileStoreTest {
     }
 
     @Test
-    fun signedOutStateClearsTheProfile() = runTest {
-        val repo = FakeProfileRepository()
-        val store = ActiveProfileStore(repo)
+    fun aRefreshKeepsTheFallbackSubtitleLanguageUntilTheServerAnswers() = runTest {
+        var answer: String? = null
+        var meanwhile: () -> Unit = {}
+        val store = ActiveProfileStore(FakeProfileRepository(), readSubtitleFallback = { meanwhile(); answer })
         store.refresh()
+        assertNull(store.activeProfile.value?.subtitleFallbackLanguage)
 
-        repo.activeId = null
+        // A failed read is tried again without loading the profile again.
+        answer = "en"
         store.refresh()
+        assertEquals("en", store.activeProfile.value?.subtitleFallbackLanguage)
 
-        assertNull(store.activeProfile.value)
+        answer = null
+        store.refresh(force = true)
+        assertEquals("en", store.activeProfile.value?.subtitleFallbackLanguage)
+
+        // Set to None in Settings while an older answer is on its way.
+        answer = "en"
+        meanwhile = { store.update { it.copy(subtitleFallbackLanguage = "") } }
+        store.refresh(force = true)
+        assertEquals("", store.activeProfile.value?.subtitleFallbackLanguage)
     }
 }

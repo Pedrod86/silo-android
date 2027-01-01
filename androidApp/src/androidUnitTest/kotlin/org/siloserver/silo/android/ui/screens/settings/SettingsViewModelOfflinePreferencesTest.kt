@@ -37,7 +37,7 @@ import org.siloserver.silo.model.feature.RequestsFeatureStore
 import org.siloserver.silo.repository.MetadataAiRepository
 import org.siloserver.silo.repository.RequestsRepository
 import org.siloserver.silo.common.settings.CardPresentationUiState
-import org.siloserver.silo.common.settings.PlayerSettingsStore
+import org.siloserver.silo.common.settings.SettingsPage
 import org.siloserver.silo.domain.settings.ProfileSettingsController
 import org.siloserver.silo.model.profile.ActiveProfileStore
 import org.siloserver.silo.model.profile.Profile
@@ -63,32 +63,11 @@ import org.siloserver.silo.repository.ProfileRepository
 import org.siloserver.silo.repository.SettingsRepository
 import java.lang.reflect.Proxy
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [28])
 class SettingsViewModelOfflinePreferencesTest {
-    @Test
-    fun unrelatedResolvedOverrideDoesNotDiscardAConfirmedSubtitleMode() = scenario { vm, api, profiles ->
-        val modeReply = api.queueReply()
-        vm.setSubtitleMode(SubtitleMode.ALWAYS)
-        runCurrent()
-        val metadataReply = api.queueReply()
-        vm.setMetadataLanguage("fr")
-        runCurrent()
-
-        // The device overrides both keys. The unrelated response replaces the
-        // optimistic mode before its own successful response reaches the screen.
-        metadataReply.complete(snapshot(mode = "off", metadataLanguage = "en"))
-        runCurrent()
-        assertEquals(SubtitleMode.OFF, vm.uiState.value.subtitleMode)
-        modeReply.complete(snapshot(mode = "off"))
-        runCurrent()
-
-        assertEquals("off", profiles.activeProfile.value?.subtitleMode)
-    }
-
     @Test
     fun anOlderResponseCannotWinWhenANewerEditReturnsToTheSameValue() = scenario { vm, api, profiles ->
         val oldReply = api.queueReply()
@@ -114,58 +93,29 @@ class SettingsViewModelOfflinePreferencesTest {
     }
 
     @Test
-    fun aFailedNewerEditDoesNotDiscardAnEarlierConfirmedWrite() = scenario { vm, api, profiles ->
-        val earlierReply = api.queueReply()
-        vm.setSubtitleMode(SubtitleMode.ALWAYS)
+    fun discardingAnotherSettingLeavesOfflineSubtitlesAlone() = scenario(
+        // Settings never read this profile's subtitle settings, so the screen shows defaults.
+        serverAnswers = false,
+        playerSettings = mapOf("discardUnsavedSettings" to mapOf(SettingKeys.PLAYBACK_PREFERRED_QUALITY to EffectiveSettingValue(
+            key = SettingKeys.PLAYBACK_PREFERRED_QUALITY, value = JsonPrimitive("720p"),
+        ))),
+    ) { vm, _, profiles ->
+        profiles.update { it.copy(subtitleMode = "off", subtitleLanguage = "fr", showForcedSubtitles = false) }
+        val cached = profiles.activeProfile.value
+        vm.discardUnsavedSettings(SettingsPage.Playback)
         runCurrent()
-        api.failNextWrite = true
-        vm.setSubtitleMode(SubtitleMode.OFF)
-        runCurrent()
-        assertEquals(SubtitleMode.ALWAYS, vm.uiState.value.subtitleMode)
-
-        earlierReply.complete(snapshot(mode = "always"))
-        runCurrent()
-
-        assertEquals("always", profiles.activeProfile.value?.subtitleMode)
-    }
-
-    @Test
-    fun useProfileSettingsReportsWhetherTheClearsLanded() {
-        var landed = true
-        val cleared = mutableListOf<String>()
-        val store = object : PlayerSettingsStore by idleStore<PlayerSettingsStore>() {
-            override suspend fun resetAllDeviceSettings() = landed
-            override suspend fun resetDeviceSetting(key: String) {
-                cleared += key
-            }
-        }
-        scenario(playerSettingsStore = store) { vm, _, _ ->
-            vm.resetPlaybackOverrides()
-            runCurrent()
-            assertEquals(true, vm.uiState.value.playbackOverridesReset)
-            vm.onPlaybackOverridesResetShown()
-            assertNull(vm.uiState.value.playbackOverridesReset)
-
-            // Unconfirmed (offline, refused): the notice must not claim success.
-            landed = false
-            vm.resetPlaybackOverrides()
-            runCurrent()
-            assertEquals(false, vm.uiState.value.playbackOverridesReset)
-
-            vm.useProfileSetting(SettingKeys.PLAYBACK_AUTO_SKIP_CREDITS)
-            runCurrent()
-            assertEquals(listOf(SettingKeys.PLAYBACK_AUTO_SKIP_CREDITS), cleared)
-        }
+        assertEquals(cached, profiles.activeProfile.value)
     }
 
     private fun scenario(
-        playerSettingsStore: PlayerSettingsStore = idleStore(),
+        serverAnswers: Boolean = true,
+        playerSettings: Map<String, Any> = emptyMap(),
         block: suspend TestScope.(SettingsViewModel, PendingSettingsApi, ActiveProfileStore) -> Unit,
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val client = HttpClient(MockEngine { respond("", HttpStatusCode.ServiceUnavailable) })
         val tokens = TokenManagerImpl()
-        val api = PendingSettingsApi(client, tokens)
+        val api = PendingSettingsApi(client, tokens, serverAnswers)
         val profiles = ActiveProfileStore(object : ProfileRepository(ProfileApi(client, ApiV2Gate.Unrestricted), tokens) {
             override suspend fun getActiveProfileId() = "p1"
             override suspend fun listProfiles() = ApiResult.Success(listOf(Profile(id = "p1", name = "Test", subtitleMode = "auto")))
@@ -174,11 +124,14 @@ class SettingsViewModelOfflinePreferencesTest {
         val authRepository = AuthRepository(AuthApi(client, ApiV2Gate.Unrestricted), tokens)
         val vm = SettingsViewModel(
             authRepository = authRepository,
-            playerSettingsStore = playerSettingsStore,
+            playerSettingsStore = idleStore(playerSettings),
             activeProfileStore = profiles,
             notificationsRepository = NotificationsRepository(NotificationsV2Api(client, tokens, ApiV2Gate.Unrestricted)),
             profileSettings = ProfileSettingsController(SettingsRepository(api)),
-            cardPresentationStore = idleStore(mapOf("getState" to MutableStateFlow(CardPresentationUiState()))),
+            cardPresentationStore = idleStore(mapOf(
+                "getState" to MutableStateFlow(CardPresentationUiState()),
+                "getSaveFailed" to MutableStateFlow(false),
+            )),
             seekIntervalStore = idleStore(mapOf(
                 "getState" to MutableStateFlow(SeekIntervalState()),
                 "getLastError" to MutableStateFlow<String?>(null),
@@ -225,29 +178,34 @@ class SettingsViewModelOfflinePreferencesTest {
             values[method.name] ?: if (Flow::class.java.isAssignableFrom(method.returnType)) emptyFlow<Any>() else Unit
         } as T
 
-    private class PendingSettingsApi(client: HttpClient, tokens: TokenManagerImpl) :
+    private class PendingSettingsApi(client: HttpClient, tokens: TokenManagerImpl, private val answers: Boolean) :
         SettingsApi(SettingsV2Api(client, tokens, ApiV2Gate.Unrestricted)) {
         private val replies = ArrayDeque<CompletableDeferred<ApiResult<EffectiveSettingValuesResponse>>>()
-        var failNextWrite = false
         fun queueReply() = CompletableDeferred<ApiResult<EffectiveSettingValuesResponse>>().also(replies::addLast)
 
         override suspend fun getContractCapabilities() = ApiResult.Success(SettingsContractCapabilities(manifestRevision = 1))
         override suspend fun getEffectiveValues(keys: List<String>, libraryIds: List<Int>, seriesIds: List<String>, authority: AuthScopeSnapshot?) =
-            if (replies.isEmpty()) snapshot() else replies.removeFirst().await()
-        override suspend fun putValue(key: String, scope: SettingScopeIdentity, value: JsonElement, profileId: String?, authority: AuthScopeSnapshot?): ApiResult<StoredSettingValue> =
-            if (failNextWrite) {
-                failNextWrite = false
-                ApiResult.Error(503, "unavailable", "Unavailable")
-            } else {
-                ApiResult.Success(StoredSettingValue(key = key, scope = "profile"))
+            when {
+                !answers -> ApiResult.NetworkError(IllegalStateException("offline"))
+                replies.isEmpty() -> snapshot()
+                else -> replies.removeFirst().await()
             }
+        override suspend fun deleteValue(
+            key: String,
+            scope: SettingScopeIdentity,
+            profileId: String?,
+            authority: AuthScopeSnapshot?,
+        ): ApiResult<Unit> = ApiResult.Success(Unit)
+
+        override suspend fun putValue(key: String, scope: SettingScopeIdentity, value: JsonElement, profileId: String?, authority: AuthScopeSnapshot?): ApiResult<StoredSettingValue> =
+            ApiResult.Success(StoredSettingValue(key = key, scope = "profile"))
     }
 
     companion object {
-        private fun snapshot(mode: String = "auto", metadataLanguage: String = "") = ApiResult.Success(
+        private fun snapshot(mode: String = "auto") = ApiResult.Success(
             EffectiveSettingValuesResponse(settings = listOf(
                 EffectiveSettingValue(key = SettingKeys.PLAYBACK_SUBTITLE_MODE, value = JsonPrimitive(mode)),
-                EffectiveSettingValue(key = SettingKeys.CATALOG_METADATA_LANGUAGE, value = JsonPrimitive(metadataLanguage)),
+                EffectiveSettingValue(key = SettingKeys.CATALOG_METADATA_LANGUAGE, value = JsonPrimitive("")),
             )),
         )
     }

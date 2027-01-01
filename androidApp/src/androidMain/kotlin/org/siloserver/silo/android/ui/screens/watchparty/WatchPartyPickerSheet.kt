@@ -1,5 +1,12 @@
 package org.siloserver.silo.android.ui.screens.watchparty
 
+import org.siloserver.silo.android.ui.components.MediaCardActions
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import org.siloserver.silo.common.watchparty.watchPartyTime
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import org.siloserver.silo.common.i18n.text
 import androidx.annotation.StringRes
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -7,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -47,6 +55,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,7 +69,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -68,8 +77,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.siloserver.silo.android.ui.components.BackdropCard
@@ -90,19 +97,24 @@ import org.siloserver.silo.common.watchparty.watchPartyNameList
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.model.watchtogether.ItemMemberState
-import org.siloserver.silo.model.watchtogether.MemberWatchState
 import org.siloserver.silo.model.watchtogether.PickerEntry
 import org.siloserver.silo.model.watchtogether.PickerNextUp
 import org.siloserver.silo.model.watchtogether.RoomMember
-import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.repository.CatalogRepository
 import org.siloserver.silo.repository.SectionRepository
+import org.siloserver.silo.viewmodel.WatchPartyEpisodePicker
+import org.siloserver.silo.viewmodel.WatchPartyHomeShelves
 import org.siloserver.silo.viewmodel.WatchPartyItem
+import org.siloserver.silo.viewmodel.WatchPartySeries
+import org.siloserver.silo.viewmodel.toPartySeries
 import org.siloserver.silo.viewmodel.WatchPartySpoilers
 import org.siloserver.silo.viewmodel.WatchPartyPickerViewModel
+import org.siloserver.silo.viewmodel.loadHomeShelves
 import org.siloserver.silo.common.i18n.currentNumberLocale
 import org.siloserver.silo.model.catalog.EpisodeLabel
+import org.siloserver.silo.model.catalog.EpisodeListItem
 import org.siloserver.silo.model.catalog.EpisodeCodeStyle
+import org.siloserver.silo.model.catalog.EpisodeRange
 
 /** What choosing a title in the picker does. */
 internal enum class WatchPartyPickMode(
@@ -117,6 +129,13 @@ internal enum class WatchPartyPickMode(
         CommonR.string.watchParty_confirm_choose,
     ),
 
+    /** Host Picks host while the party plays: everyone switches to it now. */
+    Replace(
+        CommonR.string.watchParty_picker_select,
+        CommonR.string.watchParty_picker_watchTogether,
+        CommonR.string.watchParty_confirm_playForEveryone,
+    ),
+
     /** Everyone else, and vote rooms: suggest it. */
     Suggest(
         CommonR.string.watchParty_picker_suggest,
@@ -129,80 +148,156 @@ internal enum class WatchPartyPickMode(
  * The room picker, after Apple's `WatchPartyMediaPicker`: full screen, search
  * on top, then Home-style shelves (the group's rows, this profile's resume
  * row, Home's discovery rows, and the newest movies and series). Choosing a
- * title opens a confirmation page with who in the room has seen it. A series
- * with a group next-up episode offers that episode; any other series opens
- * its detail page, where the party action applies. Picking never starts
- * playback.
+ * title opens a confirmation page with who in the room has seen it. A
+ * series offers the resolved episode, and all its episodes one tap away on a
+ * page of their own ([WatchPartyEpisodePage]).
  */
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun WatchPartyPicker(
     mode: WatchPartyPickMode,
     roomMembers: List<RoomMember>,
     memberState: suspend (String) -> ItemMemberState?,
     onPick: (WatchPartyItem) -> Unit,
-    onOpenSeries: (String) -> Unit,
     onDismiss: () -> Unit,
     viewModel: WatchPartyPickerViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
-    val shelves by rememberPickerHomeShelves()
-    var choice by remember { mutableStateOf<WatchPartyChoice?>(null) }
-    LaunchedEffect(Unit) { viewModel.loadRows() }
+    DisposableEffect(viewModel) {
+        viewModel.loadRows()
+        onDispose { viewModel.closePicker() }
+    }
+    val membership = state.membership ?: return
+    // Drop remembered choices, focus and in-flight lookups when the room is replaced.
+    key(membership) {
+        WatchPartyPickerContent(mode, roomMembers, memberState, onPick, onDismiss, viewModel, state, membership)
+    }
+}
 
-    val entries = remember(state.rows) {
-        state.rows?.let { it.continueTogether + it.watchlistUnion }.orEmpty().associateBy { it.item.contentId }
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun WatchPartyPickerContent(
+    mode: WatchPartyPickMode,
+    roomMembers: List<RoomMember>,
+    memberState: suspend (String) -> ItemMemberState?,
+    onPick: (WatchPartyItem) -> Unit,
+    onDismiss: () -> Unit,
+    viewModel: WatchPartyPickerViewModel,
+    state: WatchPartyPickerViewModel.PickerState,
+    membership: Long,
+) {
+    val sections: SectionRepository = koinInject()
+    val catalog: CatalogRepository = koinInject()
+    val shelves by produceState(WatchPartyHomeShelves()) { value = viewModel.loadHomeShelves(membership, sections, catalog) }
+    /** The pages over the shelves, the open one last. */
+    var pages by remember { mutableStateOf(emptyList<PickerPage>()) }
+
+    val scope = rememberCoroutineScope()
+    var pendingSeries by remember { mutableStateOf<Job?>(null) }
+    var fromShelf by remember { mutableStateOf<String?>(null) }
+    val positions = rememberSaveableStateHolder()
+
+    fun browse(series: WatchPartySeries) {
+        if (viewModel.ownsMembership(membership)) pages += PickerPage.Episodes(viewModel.episodes(series, membership, scope))
     }
 
-    fun openSeriesPage(seriesId: String) {
-        onDismiss()
-        onOpenSeries(seriesId)
-    }
-
-    fun open(item: SectionItem) {
+    fun open(item: SectionItem, shelf: String?) {
+        pendingSeries?.cancel()
+        fromShelf = shelf
         when (item.type) {
-            "episode" -> choice = WatchPartyChoice.episode(item)
-            "series" -> {
-                val nextUp = entries[item.contentId]?.nextUp
-                if (nextUp != null) choice = WatchPartyChoice.nextUp(item, nextUp) else openSeriesPage(item.contentId)
+            "episode" -> pages += PickerPage.Confirm(WatchPartyChoice.episode(item))
+            "series" -> pendingSeries = scope.launch {
+                val nextUp = viewModel.suggestedEpisode(item.contentId)
+                ensureActive()
+                if (!viewModel.ownsMembership(membership)) return@launch
+                if (nextUp != null) pages += PickerPage.Confirm(WatchPartyChoice.nextUp(item, nextUp)) else browse(item.toPartySeries())
             }
-            else -> choice = WatchPartyChoice.title(item)
+            else -> pages += PickerPage.Confirm(WatchPartyChoice.title(item))
         }
     }
 
+    fun back() {
+        // Opening the same series again starts over.
+        (pages.lastOrNull() as? PickerPage.Episodes)?.let {
+            it.picker.close()
+            positions.removeState(it.key)
+        }
+        pages = pages.dropLast(1)
+    }
+
+    fun pick(item: WatchPartyItem) {
+        if (!viewModel.ownsMembership(membership)) return
+        onPick(item)
+        onDismiss()
+    }
+
     Dialog(
-        // Back on the confirmation page returns to the shelves.
-        onDismissRequest = { if (choice != null) choice = null else onDismiss() },
+        // Back returns to the page before.
+        onDismissRequest = { if (pages.isNotEmpty()) back() else onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         // Cards here have no detail hero to morph into.
         CompositionLocalProvider(LocalSharedTransitionScope provides null, LocalHeroSourceHandoff provides null) {
-            val current = choice
-            if (current == null) {
-                PickerShelvesPage(
+            when (val page = pages.lastOrNull()) {
+                null -> positions.SaveableStateProvider("shelves") {
+                    PickerShelvesPage(
+                        mode = mode,
+                        state = state,
+                        shelves = shelves,
+                        roomMembers = roomMembers,
+                        onQuery = {
+                            pendingSeries?.cancel()
+                            if (viewModel.ownsMembership(membership)) viewModel.onQuery(it)
+                        },
+                        onOpen = ::open,
+                        onHide = { id, personal -> viewModel.hide(membership, id, personal) },
+                        onUndo = { viewModel.undoHide(membership) },
+                        onClose = onDismiss,
+                    )
+                }
+                is PickerPage.Episodes -> positions.SaveableStateProvider(page.key) {
+                    WatchPartyEpisodePage(
+                        picker = page.picker,
+                        roomMembers = roomMembers,
+                        onPick = { episode ->
+                            val series = page.picker.series
+                            // A lobby pick only stages the episode, so it needs no second
+                            // look. A suggestion, or a pick everyone switches to, does.
+                            if (mode == WatchPartyPickMode.Stage) {
+                                pick(series.partyItem(episode))
+                            } else {
+                                pages += PickerPage.Confirm(WatchPartyChoice.episode(series, episode))
+                            }
+                        },
+                        onBack = ::back,
+                    )
+                }
+                is PickerPage.Confirm -> PickerChoicePage(
                     mode = mode,
-                    state = state,
-                    shelves = shelves,
-                    roomMembers = roomMembers,
-                    onQuery = viewModel::onQuery,
-                    onOpen = ::open,
-                    onClose = onDismiss,
-                )
-            } else {
-                PickerChoicePage(
-                    mode = mode,
-                    choice = current,
+                    choice = page.choice,
                     roomMembers = roomMembers,
                     memberState = memberState,
-                    onConfirm = {
-                        onPick(current.lobbyItem)
-                        onDismiss()
-                    },
-                    onSeeAllEpisodes = current.seriesId?.let { id -> { openSeriesPage(id) } },
-                    onBack = { choice = null },
+                    onConfirm = { pick(page.choice.lobbyItem) },
+                    onSeeAllEpisodes = page.choice.series?.let { { browse(it) } },
+                    onHide = if (state.canHide && pages.size == 1 && (fromShelf == "resume" || fromShelf == "together")) {
+                        {
+                            viewModel.hide(membership, page.choice.sourceContentId, fromShelf == "resume")
+                            pages = emptyList()
+                        }
+                    } else null,
+                    onBack = ::back,
                 )
             }
         }
+    }
+}
+
+/** A page over the picker's shelves. */
+private sealed interface PickerPage {
+    data class Confirm(val choice: WatchPartyChoice) : PickerPage
+
+    /** Holds the list itself, so Back from a confirmation finds the same season and place. */
+    class Episodes(val picker: WatchPartyEpisodePicker) : PickerPage {
+        val key = "episodes-${picker.series.contentId}"
     }
 }
 
@@ -214,7 +309,8 @@ internal fun WatchPartyPicker(
  * they are shown; [lobbyItem] is sent to the server and stays English.
  */
 private data class WatchPartyChoice(
-    val contentId: String,
+    /** Hide addresses the shelf card even when playback targets its next episode. */
+    val sourceContentId: String,
     val title: String,
     /** "S1 · E2" when both are known, or the air date for a date-labeled series. */
     val season: Int?,
@@ -222,6 +318,8 @@ private data class WatchPartyChoice(
     /** The series' `episode_labels`; "air_date" (sports) shows [airDate] in place of the numbers. */
     val episodeLabels: String? = null,
     val airDate: String? = null,
+    /** The last episode of a multi-episode video: "S1·E4–E5". */
+    val episodeEnd: Int? = null,
     /** Shown after the episode code. */
     val episodeTitle: String?,
     val posterUrl: String?,
@@ -233,14 +331,14 @@ private data class WatchPartyChoice(
     val runtimeMinutes: Int? = null,
     /** Rating and genre, after the runtime. */
     val otherFacts: List<String> = emptyList(),
-    /** The series to browse from here, for an episode. */
-    val seriesId: String?,
+    /** The series to browse from here. Null for a movie, and for an episode picked from its series' own list. */
+    val series: WatchPartySeries? = null,
     val lobbyItem: WatchPartyItem,
     val spoilers: WatchPartySpoilers = lobbyItem.spoilers,
 ) {
     companion object {
         fun title(item: SectionItem) = WatchPartyChoice(
-            contentId = item.contentId,
+            sourceContentId = item.contentId,
             title = item.title,
             season = null,
             episode = null,
@@ -256,7 +354,6 @@ private data class WatchPartyChoice(
                 item.contentRating?.takeIf { it.isNotBlank() },
                 item.genres.firstOrNull(),
             ),
-            seriesId = null,
             lobbyItem = WatchPartyItem(
                 contentId = item.contentId,
                 contentType = item.type,
@@ -273,7 +370,7 @@ private data class WatchPartyChoice(
             val season = item.seasonNumber
             val number = item.episodeNumber
             return WatchPartyChoice(
-                contentId = item.contentId,
+                sourceContentId = item.contentId,
                 title = series ?: item.title,
                 season = season,
                 episode = number,
@@ -286,7 +383,7 @@ private data class WatchPartyChoice(
                 backdropThumbhash = item.backdropThumbhash,
                 overview = item.overview,
                 runtimeMinutes = item.runtime,
-                seriesId = item.seriesId?.takeIf { it.isNotBlank() },
+                series = item.toPartySeries().takeIf { it.contentId.isNotBlank() },
                 lobbyItem = WatchPartyItem(
                     contentId = item.contentId,
                     contentType = "episode",
@@ -303,12 +400,34 @@ private data class WatchPartyChoice(
             )
         }
 
+        /** An episode picked from [series]' own list. */
+        fun episode(series: WatchPartySeries, episode: EpisodeListItem): WatchPartyChoice {
+            val still = episode.stillUrl?.takeIf { it.isNotBlank() }
+            return WatchPartyChoice(
+                sourceContentId = episode.contentId,
+                title = series.title,
+                season = episode.seasonNumber,
+                episode = episode.episodeNumber,
+                episodeLabels = series.episodeLabels,
+                airDate = episode.airDate,
+                episodeEnd = EpisodeRange.end(episode),
+                episodeTitle = episode.title?.takeIf { it.isNotBlank() },
+                posterUrl = series.posterUrl,
+                posterThumbhash = series.posterThumbhash,
+                backdropUrl = still ?: series.backdropUrl,
+                backdropThumbhash = if (still != null) episode.stillThumbhash else series.backdropThumbhash,
+                overview = episode.overview,
+                runtimeMinutes = episode.runtime,
+                lobbyItem = series.partyItem(episode),
+            )
+        }
+
         /** A series whose group next-up episode the server named. */
         fun nextUp(series: SectionItem, next: PickerNextUp): WatchPartyChoice {
             // Sent to the server as the suggestion's title and subtitle: stays English.
             val episodeTitle = next.title.ifBlank { "Episode ${next.episodeNumber}" }
             return WatchPartyChoice(
-                contentId = next.contentId,
+                sourceContentId = series.contentId,
                 title = series.title,
                 season = next.seasonNumber,
                 episode = next.episodeNumber,
@@ -318,7 +437,7 @@ private data class WatchPartyChoice(
                 backdropUrl = series.backdropUrl,
                 backdropThumbhash = series.backdropThumbhash,
                 overview = null,
-                seriesId = series.contentId,
+                series = series.toPartySeries().copy(fromSeason = next.seasonNumber, fromEpisodeId = next.contentId),
                 lobbyItem = WatchPartyItem(
                     contentId = next.contentId,
                     contentType = "episode",
@@ -337,6 +456,13 @@ private fun BrowseItem.toSectionItem() = SectionItem(
     contentId = contentId,
     type = type,
     title = title,
+    seriesId = seriesId,
+    seriesTitle = seriesTitle,
+    seasonNumber = seasonNumber,
+    episodeNumber = episodeNumber,
+    episodeLabels = episodeLabels,
+    airDate = airDate,
+    durationSeconds = durationSeconds,
     year = year,
     genres = genres,
     contentRating = contentRating,
@@ -352,67 +478,6 @@ private fun BrowseItem.toSectionItem() = SectionItem(
     userState = userState,
     overlaySummary = overlaySummary,
 )
-
-private val playableTypes = setOf("movie", "series", "episode")
-
-/** Home's rows for the shelf, loaded once per open. */
-private data class PickerHomeShelves(
-    val loading: Boolean = true,
-    val resume: List<SectionItem> = emptyList(),
-    val discovery: List<Pair<String, List<SectionItem>>> = emptyList(),
-    val recentMovies: List<SectionItem> = emptyList(),
-    val recentSeries: List<SectionItem> = emptyList(),
-)
-
-/**
- * Home rows the shelf skips, as on Apple and the web picker: personal rows are
- * covered by the group rows or would leak one member's history, and
- * per-library recently-added rows are replaced by the shelf's own.
- */
-private val skippedHomeSectionTypes = setOf(
-    "recently_added", "recently_released", "new_to_library", "continue_watching", "in_progress", "next_up",
-    "next_in_series", "watchlist", "favorites", "profile_activity_feed", "because_you_watched",
-    "recommended_for_you", "similar_users_liked", "taste_match", "forgotten_favorites",
-)
-private const val MAX_HOME_SECTIONS = 4
-
-@Composable
-private fun rememberPickerHomeShelves(): androidx.compose.runtime.State<PickerHomeShelves> {
-    val sections: SectionRepository = koinInject()
-    val catalog: CatalogRepository = koinInject()
-    val context = LocalContext.current
-    return produceState(PickerHomeShelves()) {
-        suspend fun recent(type: String): List<SectionItem> =
-            when (val result = catalog.browse(mediaType = type, sort = "added_at", order = "desc", limit = 24)) {
-                is ApiResult.Success -> result.data.items.filter { it.type in playableTypes }.map { it.toSectionItem() }
-                else -> emptyList()
-            }
-        coroutineScope {
-            val home = async {
-                val owner = sections.captureHomeAuthority() ?: return@async null
-                (sections.getHomeSections(owner) as? ApiResult.Success)?.data?.sections
-            }
-            val movies = async { recent("movie") }
-            val series = async { recent("series") }
-            val homeSections = home.await().orEmpty()
-            value = PickerHomeShelves(
-                loading = false,
-                resume = homeSections
-                    .firstOrNull { it.sectionType == "continue_watching" || it.sectionType == "in_progress" }
-                    ?.items?.filter { it.type == "movie" || it.type == "episode" }.orEmpty(),
-                discovery = homeSections
-                    .filter { it.sectionType.lowercase() !in skippedHomeSectionTypes }
-                    .mapNotNull { section ->
-                        val items = section.items.filter { it.type == "movie" || it.type == "series" }
-                        if (items.isEmpty()) null else context.sectionTitle(section) to items
-                    }
-                    .take(MAX_HOME_SECTIONS),
-                recentMovies = movies.await(),
-                recentSeries = series.await(),
-            )
-        }
-    }
-}
 
 private data class PickerShelf(
     val id: String,
@@ -435,16 +500,20 @@ private fun memberNames(entry: PickerEntry): String? {
 private fun PickerShelvesPage(
     mode: WatchPartyPickMode,
     state: WatchPartyPickerViewModel.PickerState,
-    shelves: PickerHomeShelves,
+    shelves: WatchPartyHomeShelves,
     roomMembers: List<RoomMember>,
     onQuery: (String) -> Unit,
-    onOpen: (SectionItem) -> Unit,
+    onOpen: (SectionItem, String?) -> Unit,
+    onHide: (String, Boolean) -> Unit,
+    onUndo: () -> Unit,
     onClose: () -> Unit,
 ) {
     val rows = state.rows
     val togetherTitle = stringResource(CommonR.string.watchParty_picker_continueTogether)
-    val togetherCaptions = rows?.continueTogether.orEmpty().mapNotNull { entry ->
-        val caption = entry.nextUp?.let {
+    val together = state.together
+    val togetherCaptions = together.mapNotNull { entry ->
+        val caption = entry.resumePositionSeconds?.let { stringResource(CommonR.string.watchParty_next_resume, watchPartyTime(it)) }
+            ?: entry.nextUp?.let {
             stringResource(CommonR.string.watchParty_picker_nextEpisode, LocaleFormat.codeNumber(it.seasonNumber), LocaleFormat.codeNumber(it.episodeNumber))
         } ?: memberNames(entry)
         caption?.let { entry.item.contentId to it }
@@ -456,13 +525,15 @@ private fun PickerShelvesPage(
     val watchlistTitle = stringResource(CommonR.string.watchParty_picker_watchlists)
     val moviesTitle = stringResource(CommonR.string.watchParty_picker_recentMovies)
     val seriesTitle = stringResource(CommonR.string.watchParty_picker_recentSeries)
+    val discoveryTitles = shelves.discovery.map { sectionTitle(it) }
     val list = buildList {
-        rows?.continueTogether?.takeIf { it.isNotEmpty() }?.let { entries ->
+        together.takeIf { it.isNotEmpty() }?.let { entries ->
             add(
                 PickerShelf(
                     id = "together",
                     title = togetherTitle,
-                    items = entries.map { it.item.toSectionItem() },
+                    items = entries.map { it.item.toSectionItem().copy(positionSeconds = it.resumePositionSeconds) },
+                    stills = rows?.sharedHistory != null,
                     captions = togetherCaptions,
                     progress = entries.mapNotNull { entry ->
                         val position = entry.members.mapNotNull { it.positionSeconds }.maxOrNull()
@@ -476,7 +547,8 @@ private fun PickerShelvesPage(
                 ),
             )
         }
-        if (shelves.resume.isNotEmpty()) add(PickerShelf("resume", resumeTitle, shelves.resume, stills = true))
+        val resume = shelves.resume.filter { state.personalVisible(it.contentId, it.positionSeconds) }
+        if (resume.isNotEmpty()) add(PickerShelf("resume", resumeTitle, resume, stills = true))
         rows?.watchlistUnion?.takeIf { it.isNotEmpty() }?.let { entries ->
             add(
                 PickerShelf(
@@ -487,9 +559,9 @@ private fun PickerShelvesPage(
                 ),
             )
         }
-        shelves.discovery.forEachIndexed { index, (title, items) -> add(PickerShelf("home-$index", title, items)) }
-        if (shelves.recentMovies.isNotEmpty()) add(PickerShelf("movies", moviesTitle, shelves.recentMovies))
-        if (shelves.recentSeries.isNotEmpty()) add(PickerShelf("series", seriesTitle, shelves.recentSeries))
+        shelves.discovery.forEachIndexed { index, section -> add(PickerShelf("home-$index", discoveryTitles[index], section.items)) }
+        if (shelves.recentMovies.isNotEmpty()) add(PickerShelf("movies", moviesTitle, shelves.recentMovies.map { it.toSectionItem() }))
+        if (shelves.recentSeries.isNotEmpty()) add(PickerShelf("series", seriesTitle, shelves.recentSeries.map { it.toSectionItem() }))
     }
     val searching = state.query.isNotBlank()
 
@@ -523,8 +595,19 @@ private fun PickerShelvesPage(
         state.error?.let {
             WatchPartyBanner(it.text(), tone = WatchPartyBannerTone.Warning, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
+        if (state.undo != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(CommonR.string.watchParty_next_hidden), color = SiloOnSurface, modifier = Modifier.weight(1f))
+                WatchPartyButton(
+                    text = stringResource(CommonR.string.watchParty_next_undo),
+                    kind = WatchPartyButtonKind.Secondary,
+                    enabled = state.canHide,
+                    onClick = onUndo,
+                )
+            }
+        }
         when {
-            searching -> PickerSearchResults(state, onOpen)
+            searching -> PickerSearchResults(state) { onOpen(it, null) }
             list.isEmpty() && (shelves.loading || state.rowsLoading) -> PickerProgress()
             list.isEmpty() -> Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -548,7 +631,12 @@ private fun PickerShelvesPage(
                 contentPadding = PaddingValues(top = 8.dp, bottom = 32.dp),
                 modifier = Modifier.fillMaxSize().navigationBarsPadding(),
             ) {
-                items(list, key = { it.id }) { shelf -> PickerShelfRow(shelf, onOpen) }
+                items(list, key = { it.id }) { shelf ->
+                    PickerShelfRow(
+                        shelf, { onOpen(it, shelf.id) },
+                        if (state.canHide && shelf.stills) { id -> onHide(id, shelf.id == "resume") } else null,
+                    )
+                }
             }
         }
     }
@@ -601,7 +689,7 @@ private fun PickerSearchField(query: String, onQuery: (String) -> Unit, modifier
 }
 
 @Composable
-private fun PickerShelfRow(shelf: PickerShelf, onOpen: (SectionItem) -> Unit) {
+private fun PickerShelfRow(shelf: PickerShelf, onOpen: (SectionItem) -> Unit, onHide: ((String) -> Unit)?) {
     val spoilerPrefs = LocalEpisodeSpoilerPrefs.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Home's row heading: 20sp, with the resume row's play glyph.
@@ -639,6 +727,10 @@ private fun PickerShelfRow(shelf: PickerShelf, onOpen: (SectionItem) -> Unit) {
                         },
                         userState = item.userState,
                         onClick = { onOpen(item) },
+                        actions = MediaCardActions(
+                            onRemoveFromHome = onHide?.let { hide -> { hide(item.contentId) } },
+                            removeFromHomeLabel = stringResource(CommonR.string.watchParty_next_hide),
+                        ),
                         hideArtwork = WatchPartySpoilers.of(item).hidesBackdrop(spoilerPrefs, item.backdropUrl),
                     )
                 } else {
@@ -709,7 +801,7 @@ private fun PickerSearchResults(state: WatchPartyPickerViewModel.PickerState, on
 }
 
 @Composable
-private fun PickerProgress() {
+internal fun PickerProgress() {
     Box(Modifier.fillMaxWidth().padding(top = 120.dp), contentAlignment = Alignment.TopCenter) {
         CircularProgressIndicator(color = SiloSecondaryText, modifier = Modifier.size(28.dp), strokeWidth = 2.dp)
     }
@@ -725,16 +817,20 @@ private fun PickerChoicePage(
     memberState: suspend (String) -> ItemMemberState?,
     onConfirm: () -> Unit,
     onSeeAllEpisodes: (() -> Unit)?,
+    onHide: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
-    var loadingHistory by remember(choice.contentId) { mutableStateOf(true) }
-    var history by remember(choice.contentId) { mutableStateOf<ItemMemberState?>(null) }
-    LaunchedEffect(choice.contentId) {
-        history = memberState(choice.contentId)
+    val contentId = choice.lobbyItem.contentId
+    var loadingHistory by remember(contentId) { mutableStateOf(true) }
+    var history by remember(contentId) { mutableStateOf<ItemMemberState?>(null) }
+    LaunchedEffect(contentId) {
+        history = memberState(contentId)
         loadingHistory = false
     }
     val spoilerPrefs = LocalEpisodeSpoilerPrefs.current
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Over the landscape player the confirm button has to fit without scrolling.
+        val compact = maxHeight < 480.dp
         WatchPartyBackdrop(
             url = choice.backdropUrl ?: choice.posterUrl,
             thumbhash = if (choice.backdropUrl != null) choice.backdropThumbhash else choice.posterThumbhash,
@@ -763,14 +859,21 @@ private fun PickerChoicePage(
                     .navigationBarsPadding()
                     .padding(horizontal = WatchPartyMetrics.pageInset)
                     // Let the backdrop show above the poster, as in the lobby.
-                    .padding(top = 150.dp, bottom = WatchPartyMetrics.pageInset),
+                    .padding(top = if (compact) 4.dp else 150.dp, bottom = WatchPartyMetrics.pageInset),
             ) {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(WatchPartyMetrics.BODY.dp)) {
-                    WatchPartyHeroPoster(choice.posterUrl, choice.posterThumbhash, 120.dp, choice.spoilers.hidesPoster(spoilerPrefs))
+                    WatchPartyHeroPoster(
+                        choice.posterUrl,
+                        choice.posterThumbhash,
+                        if (compact) 72.dp else 120.dp,
+                        choice.spoilers.hidesPoster(spoilerPrefs),
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                         WatchPartyEyebrow(stringResource(mode.eyebrow))
                         WatchPartyHeroTitle(choice.title, size = WatchPartyMetrics.HERO_TITLE * 0.9f)
-                        val code = choice.season?.let { season -> choice.episode?.let { watchPartyEpisodeLine(season, it, choice.episodeLabels, choice.airDate) } }
+                        val code = choice.season?.let { season ->
+                            choice.episode?.let { watchPartyEpisodeLine(season, it, choice.episodeLabels, choice.airDate, choice.episodeEnd) }
+                        }
                         val subtitle = listOfNotNull(code, choice.episodeTitle).joinToString(" · ").ifBlank { null }
                         val facts = listOfNotNull(subtitle, choice.year?.toIntOrNull()?.let { LocaleFormat.integer(it, currentNumberLocale()) }, watchPartyRuntime(choice.runtimeMinutes)) +
                             choice.otherFacts
@@ -797,6 +900,12 @@ private fun PickerChoicePage(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                if (onHide != null) WatchPartyButton(
+                    text = stringResource(CommonR.string.watchParty_next_hide),
+                    kind = WatchPartyButtonKind.Secondary,
+                    onClick = onHide,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 // Hidden when the server has no member-state read.
                 if (loadingHistory || history != null) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -814,7 +923,7 @@ private fun PickerChoicePage(
                                         color = SiloOnSurface,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    Text(watchHistoryLabel(watch), fontSize = WatchPartyMetrics.BODY.sp, color = SiloSecondaryText)
+                                    Text(watchPartyHistoryLabel(watch), fontSize = WatchPartyMetrics.BODY.sp, color = SiloSecondaryText)
                                 }
                             }
                         }
@@ -824,10 +933,3 @@ private fun PickerChoicePage(
         }
     }
 }
-
-@Composable
-private fun watchHistoryLabel(state: MemberWatchState?): String = watchPartyHistoryLabel(
-    watched = state?.let { it.state in setOf("watched", "completed", "played") },
-    inProgress = state?.state in setOf("in_progress", "inprogress"),
-    onWatchlist = state?.onWatchlist == true,
-)

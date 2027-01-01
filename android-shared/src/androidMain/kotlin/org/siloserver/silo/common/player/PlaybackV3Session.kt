@@ -158,6 +158,8 @@ internal fun PlaybackPlanV3.toSessionResponse(
                         it == SUBTITLE_DELIVERY_BURN_IN_ONLY
                 },
                 syncKey = item.syncKey,
+                fontBundleUrl = item.fontBundleUrl,
+                sidecarUrl = item.url?.takeIf { item.delivery == SUBTITLE_DELIVERY_SIDECAR },
                 unplayable = item.isUnplayableSubtitle(),
             )
         }
@@ -229,6 +231,7 @@ internal fun PlaybackPlanV3.toSessionResponse(
         bandwidthLimit = bandwidthLimit,
         activeQuality = activeQuality,
         activeQualityReported = activeQualityReported,
+        askedSiloDirect = directSource != null || localOnlyScope != null,
     )
     return PlaybackSessionResponse(
         sessionId = sessionId,

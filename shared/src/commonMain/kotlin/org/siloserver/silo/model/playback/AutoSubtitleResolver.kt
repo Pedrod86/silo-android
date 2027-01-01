@@ -4,7 +4,9 @@ import org.siloserver.silo.model.catalog.SubtitleTrack
 import org.siloserver.silo.playback.canonicalSubtitleLanguage
 import org.siloserver.silo.playback.isBitmapSubtitleCodecFamily
 import org.siloserver.silo.playback.isClientMountableBitmapCodecFamily
+import org.siloserver.silo.playback.isSameLanguageVariant
 import org.siloserver.silo.playback.playbackSubtitleIdentity
+import org.siloserver.silo.playback.subtitleLabelIndicatesCommentary
 import org.siloserver.silo.playback.subtitleLabelIndicatesHearingImpaired
 
 /**
@@ -73,7 +75,7 @@ enum class AutoSubtitleSource { EMBEDDED, EXTERNAL, DOWNLOADED }
 
 /** Cascaded preference inputs. Same shape on every surface. */
 data class AutoSubtitleContext(
-    /** Cascaded `subtitle_language`. `null` = no preference; empty = "no subs". */
+    /** Cascaded `subtitle_language`. `null` (never set) and empty (set to none) mean the same. */
     val preferredLanguage: String?,
     /** Cascaded `subtitle_mode`. `null`/blank → "auto". */
     val mode: String?,
@@ -88,6 +90,12 @@ data class AutoSubtitleContext(
      * between tracks in the wanted language.
      */
     val trackSignature: SubtitleTrackSignature? = null,
+    /**
+     * Cascaded `subtitle_fallback_language`, tried when no playable track is in
+     * [preferredLanguage], or only forced ones. Without a preferred language, or in the same one, it
+     * does nothing.
+     */
+    val fallbackLanguage: String? = null,
 )
 
 sealed class AutoSubtitleResolution {
@@ -109,11 +117,15 @@ fun AutoSubtitleResolution.selectedCandidate(): AutoSubtitleCandidate? =
  *
  * Cascade (unchanged from the detail page):
  * mode `off` → off, or the forced track in the audio's language when forced
- * subs are enabled (web parity); an explicitly empty preferred language → off; no preferred
- * language → only mode `always` picks anything; audio already in the preferred
+ * subs are enabled (web parity); no preferred language, never set or set to
+ * none → the same as mode `off`; audio already in the preferred
  * language under mode `auto` → off, or the language's forced track when forced
- * subs are enabled; otherwise the best track in the preferred language, falling
- * back to any forced track when forced subs are enabled.
+ * subs are enabled; otherwise the best track in the preferred language, then
+ * the best one in the fallback language, then the forced track in the audio's
+ * language when forced subs are enabled. Under mode `auto`, audio already in
+ * the fallback language needs no full subtitles either, so that step is
+ * skipped. A preferred language with only forced tracks gives way to a full
+ * track in the fallback language.
  *
  * Within a pool, [autoSubtitlePreferenceOrder] ranks the tracks; a track that
  * needs a burn-in is DEPRIORITISED, never excluded, so it still wins when it is
@@ -144,37 +156,32 @@ fun resolveAutoSubtitle(
     val playable = candidates.filterNot(AutoSubtitleCandidate::unplayable)
 
     val mode = context.mode?.trim()?.lowercase()?.takeIf { it.isNotBlank() } ?: "auto"
+    // Forced lines translate what the audio leaves foreign, so they only help
+    // a viewer who hears that language; one in another language doesn't.
+    val forcedForAudio = if (context.showForced) bestForcedAutoSubtitleCandidate(playable, context.audioLanguage) else null
+    val onlyForcedForAudio = forcedForAudio?.let(AutoSubtitleResolution::Select) ?: AutoSubtitleResolution.Disable
     if (mode == "off") {
         // Off still shows foreign-language dialogue when forced subtitles are
         // on — what the settings copy promises and the web player does: the
         // forced track in the language of the audio that plays, else nothing.
-        if (!context.showForced) return AutoSubtitleResolution.Disable
-        val audioLanguage = autoSubtitleLanguageKey(context.audioLanguage)
-            ?: return AutoSubtitleResolution.Disable
-        return bestForcedAutoSubtitleCandidate(playable, audioLanguage)
-            ?.let(AutoSubtitleResolution::Select)
-            ?: AutoSubtitleResolution.Disable
+        return onlyForcedForAudio
     }
 
     val signature = context.trackSignature
-    signature?.let { sig -> playable.firstOrNull { it.matchesSignature(sig) } }
-        ?.let { return AutoSubtitleResolution.Select(it) }
+    signature?.let(playable::matching)?.let { return AutoSubtitleResolution.Select(it) }
 
     val preferred = context.preferredLanguage
-    if (preferred != null && preferred.isBlank()) return AutoSubtitleResolution.Disable
-
     val targetLanguage = autoSubtitleLanguageKey(preferred)
     if (targetLanguage == null) {
-        if (mode != "always") return AutoSubtitleResolution.NoChange
-        return bestAutoSubtitleCandidate(playable, null, signature)
-            ?.let(AutoSubtitleResolution::Select)
-            ?: AutoSubtitleResolution.NoChange
+        // There is no language to choose by, so no full track starts, and one
+        // the server's plan or the file's default flag turned on goes off.
+        return onlyForcedForAudio
     }
 
     val audioLanguage = autoSubtitleLanguageKey(context.audioLanguage)
     if (mode == "auto" && audioLanguage != null && audioLanguage == targetLanguage) {
         if (context.showForced) {
-            bestForcedAutoSubtitleCandidate(playable, targetLanguage)
+            bestForcedAutoSubtitleCandidate(playable, preferred)
                 // Idempotent re-select even when this track is already on:
                 // NoChange is reserved for "no track should be on", so a
                 // launch-time consumer can map it to an explicit disable
@@ -184,67 +191,103 @@ fun resolveAutoSubtitle(
         return AutoSubtitleResolution.Disable
     }
 
-    val target = bestAutoSubtitleCandidate(playable, targetLanguage, signature)
-        ?: if (context.showForced) {
-            playable.filter { it.forced }.minWithOrNull(autoSubtitlePreferenceOrder)
-        } else {
-            null
-        }
-    return target?.let(AutoSubtitleResolution::Select) ?: AutoSubtitleResolution.NoChange
+    val fallbackLanguage = autoSubtitleLanguageKey(context.fallbackLanguage)?.takeIf { it != targetLanguage }
+    val audioInFallback = mode == "auto" && fallbackLanguage != null && audioLanguage == fallbackLanguage
+    // Null while the fallback isn't used: none is set, or the audio is in it.
+    val fallbackTracks = context.fallbackLanguage
+        ?.takeIf { fallbackLanguage != null && !audioInFallback }
+        ?.let(playable::inLanguage)
+    val preferredTracks = playable.inLanguage(preferred)
+    if (preferredTracks.isNotEmpty()) {
+        // Every track, not the best one: a remembered forced track can outrank a full one.
+        val fullFallback = fallbackTracks?.filterNot { it.forced }?.takeIf { preferredTracks.all { track -> track.forced } }
+        val best = fullFallback?.let { bestAutoSubtitleCandidate(it, context.fallbackLanguage, signature) }
+            ?: bestAutoSubtitleCandidate(preferredTracks, preferred, signature)
+        if (best != null) return AutoSubtitleResolution.Select(best)
+    }
+    fallbackTracks?.let { bestAutoSubtitleCandidate(it, context.fallbackLanguage, signature) }
+        ?.let { return AutoSubtitleResolution.Select(it) }
+
+    return when {
+        forcedForAudio != null -> AutoSubtitleResolution.Select(forcedForAudio)
+        audioInFallback -> AutoSubtitleResolution.Disable
+        else -> AutoSubtitleResolution.NoChange
+    }
 }
 
 /**
- * Preference order between tracks that already match the wanted language.
+ * Preference order between tracks that already match [language], the wanted
+ * one.
  * Each tier only breaks ties in the one before it (server/web parity,
  * silo-server #1849):
- * 1. a track this device renders itself beats one the server must burn in;
- * 2. full dialogue beats forced, and plain beats SDH, so a file's own forced
+ * 1. any other track beats a commentary track, which transcribes a commentary
+ *    rather than the film; it still wins as the only track in the language;
+ * 2. a track this device renders itself beats one the server must burn in;
+ * 3. full dialogue beats forced, and plain beats SDH, so a file's own forced
  *    or SDH track never displaces the full track the viewer asked for;
- * 3. embedded beats external beats downloaded. External sidecars are the ones
+ * 4. the wanted regional variant beats another one, as on Apple: `pt-BR`
+ *    before `pt-PT`. Any variant still wins over none;
+ * 5. embedded beats external beats downloaded. External sidecars are the ones
  *    that drift out of sync.
  * Use with [minWithOrNull], which keeps the caller's order for full ties.
  */
-val autoSubtitlePreferenceOrder: Comparator<AutoSubtitleCandidate> = compareBy(
+private fun autoSubtitlePreferenceOrder(language: String?): Comparator<AutoSubtitleCandidate> = compareBy(
+    { it.isCommentary() },
     { it.requiresBurnIn() },
     { it.forced },
     { it.isHearingImpaired() },
+    { !isSameLanguageVariant(it.language, language) },
     { it.source?.ordinal ?: 0 },
 )
 
 private fun bestAutoSubtitleCandidate(
     candidates: List<AutoSubtitleCandidate>,
-    targetLanguage: String?,
+    language: String?,
     signature: SubtitleTrackSignature? = null,
 ): AutoSubtitleCandidate? {
-    val pool = if (targetLanguage == null) {
-        candidates
-    } else {
-        candidates.filter { autoSubtitleLanguageKey(it.language) == targetLanguage }
-    }
+    val pool = candidates.inLanguage(language)
     // The remembered track's traits rank first within the language (web
     // parity), so a series that was watched with SDH keeps SDH when the exact
-    // track is not in this episode.
+    // track is not in this episode. Its role leads them: a series watched with
+    // the film's subtitles never moves to a commentary, nor the reverse.
+    val preference = autoSubtitlePreferenceOrder(language)
     val order = if (signature == null) {
-        autoSubtitlePreferenceOrder
+        preference
     } else {
-        compareByDescending<AutoSubtitleCandidate> { it.signatureScore(signature) }
-            .then(autoSubtitlePreferenceOrder)
+        val commentary = subtitleLabelIndicatesCommentary(signature.label)
+        compareBy<AutoSubtitleCandidate> { it.isCommentary() != commentary }
+            .thenByDescending { it.signatureScore(signature) }
+            .then(preference)
     }
     return pool.minWithOrNull(order)
 }
 
 private fun bestForcedAutoSubtitleCandidate(
     candidates: List<AutoSubtitleCandidate>,
-    targetLanguage: String?,
+    language: String?,
 ): AutoSubtitleCandidate? =
     candidates
-        .filter { targetLanguage == null || autoSubtitleLanguageKey(it.language) == targetLanguage }
+        .inLanguage(language)
         .filter { it.forced }
-        .minWithOrNull(autoSubtitlePreferenceOrder)
+        .minWithOrNull(autoSubtitlePreferenceOrder(language))
+
+/** The candidates in any variant of [language]; none when it is unknown. */
+private fun List<AutoSubtitleCandidate>.inLanguage(language: String?): List<AutoSubtitleCandidate> {
+    val key = autoSubtitleLanguageKey(language) ?: return emptyList()
+    return filter { autoSubtitleLanguageKey(it.language) == key }
+}
 
 /** The ONE SDH predicate: an explicit signal, or the track's own title. */
 fun AutoSubtitleCandidate.isHearingImpaired(): Boolean =
     hearingImpaired || subtitleLabelIndicatesHearingImpaired(title)
+
+/** [AutoSubtitleCandidate.isHearingImpaired] for a catalog track. */
+fun SubtitleTrack.isHearingImpaired(): Boolean =
+    hearingImpaired || subtitleLabelIndicatesHearingImpaired(title)
+
+/** A commentary track by its title or listed label. */
+fun AutoSubtitleCandidate.isCommentary(): Boolean =
+    subtitleLabelIndicatesCommentary(title) || subtitleLabelIndicatesCommentary(label)
 
 /**
  * Whether this track ranks as a burn-in: the caller's answer for this device,

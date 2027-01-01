@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
@@ -37,12 +38,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -94,10 +99,12 @@ import org.siloserver.silo.viewmodel.DevicePairingViewModel
  * unique only per server, so the code is looked up on one chosen server (the
  * active one preselected), never on every saved server.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DevicePairingScreen(
     token: String?,
     code: String?,
+    onBack: () -> Unit,
     onDone: () -> Unit,
     /**
      * "Sign in" after the chosen server answered 401: sign in on [serverId]'s
@@ -111,13 +118,19 @@ fun DevicePairingScreen(
      */
     lockServer: Boolean = false,
     /**
-     * "Not you?": approve with another saved account on [serverId]'s server
+     * "Not you?" with an account that can't approve where it is: open the
+     * saved account on [serverId]'s server that needs signing in again
      * (`accountId`), or add one (`accountId` null), keeping [code] for
      * afterwards; the phone's current account stays signed in. `startSignIn`
      * is true when adding one asks the provider to offer another account, so
      * the login screen starts that sign-in by itself.
      */
     onSwitchAccount: (serverId: String?, code: String?, accountId: String?, startSignIn: Boolean) -> Unit,
+    /**
+     * "Sign in" for the account chosen under "Not you?" (`accountId`), which
+     * `serverId`'s server turned down, keeping `code` for afterwards.
+     */
+    onSignInAgain: (serverId: String?, code: String?, accountId: String) -> Unit,
     viewModel: DevicePairingViewModel = koinViewModel(
         parameters = { parametersOf(token to code, serverId, lockServer) },
     ),
@@ -133,7 +146,7 @@ fun DevicePairingScreen(
     val accounts by serverRegistry.accounts.collectAsState()
     val activeAccountId by serverRegistry.activeAccountId.collectAsState()
     val switchServerId = state.selectedServer?.id ?: activeEntry?.id
-    val approvingAccountId = if (switchServerId == activeEntry?.id) {
+    val approvingAccountId = state.approvingAccountId ?: if (switchServerId == activeEntry?.id) {
         activeAccountId
     } else {
         switchServerId?.let { serverRegistry.currentAccountOn(it)?.localAccountId }
@@ -146,72 +159,99 @@ fun DevicePairingScreen(
         value = ApprovalAccountSwitch.of(switchServerUrl?.let { externalSignIn.signInOptions(it) })
     }
 
+    // Sign in to the account the server refused: the one chosen under
+    // "Not you?", else the server's own.
+    val signIn = {
+        val (server, typed) = state.signInRequest()
+        val chosen = state.approvingAccountId
+        if (chosen != null) onSignInAgain(server, typed, chosen) else onSignIn(server, typed)
+    }
+
     AuthStage {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            SiloLogo()
-            Spacer(modifier = Modifier.height(18.dp))
-
-            val lookup = state.lookup
-            when {
-                state.completedStatus != null -> DecisionResult(state = state, onDone = onDone)
-                lookup != null -> ApprovalCard(
-                    lookup = lookup,
-                    state = state,
-                    onApprove = viewModel::approve,
-                    onDeny = viewModel::deny,
-                    onRetryAccount = viewModel::retryAccount,
-                    otherAccounts = otherAccounts,
-                    onSwitchAccount = { accountId ->
-                        val (server, typed) = state.signInRequest()
-                        onSwitchAccount(
-                            server,
-                            typed,
-                            accountId,
-                            accountId == null && accountSwitch == ApprovalAccountSwitch.ChooseAccount,
+        Column(modifier = Modifier.fillMaxSize()) {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(CommonR.string.common_back),
+                            tint = AuthColors.OnBackground,
                         )
-                    },
-                )
-                else -> CodeEntry(
-                    state = state,
-                    onCodeChanged = viewModel::onCodeChanged,
-                    onLookup = viewModel::lookup,
-                    onSelectServer = viewModel::selectServer,
-                )
-            }
-
-            state.error?.let { error ->
-                Spacer(modifier = Modifier.height(18.dp))
-                AuthErrorBanner(
-                    message = error.message(),
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-                if (error == DevicePairingError.SignInFirst) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = {
-                            val (server, typed) = state.signInRequest()
-                            onSignIn(server, typed)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(CommonR.string.signInTv_signInFirst))
                     }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                SiloLogo()
+                Spacer(modifier = Modifier.height(18.dp))
+
+                val lookup = state.lookup
+                when {
+                    state.completedStatus != null -> DecisionResult(state = state, onDone = onDone)
+                    lookup != null -> ApprovalCard(
+                        lookup = lookup,
+                        state = state,
+                        onApprove = viewModel::approve,
+                        onDeny = viewModel::deny,
+                        onRetryAccount = viewModel::retryAccount,
+                        onSignIn = signIn,
+                        otherAccounts = otherAccounts,
+                        onSwitchAccount = { accountId ->
+                            val signedIn = otherAccounts.any { it.localAccountId == accountId && !it.needsSignIn }
+                            if (accountId != null && signedIn && state.canUseOtherAccount) {
+                                viewModel.useAccount(accountId)
+                            } else {
+                                val (server, typed) = state.signInRequest()
+                                onSwitchAccount(
+                                    server,
+                                    typed,
+                                    accountId,
+                                    accountId == null && accountSwitch == ApprovalAccountSwitch.ChooseAccount,
+                                )
+                            }
+                        },
+                    )
+                    else -> CodeEntry(
+                        state = state,
+                        onCodeChanged = viewModel::onCodeChanged,
+                        onLookup = viewModel::lookup,
+                        onSelectServer = viewModel::selectServer,
+                    )
                 }
-                if (state.notFound) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    state.otherServers.forEach { server ->
-                        TextButton(
-                            onClick = { viewModel.selectServer(server.id) },
+
+                state.error?.let { error ->
+                    Spacer(modifier = Modifier.height(18.dp))
+                    AuthErrorBanner(
+                        message = error.message(),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                    if (error == DevicePairingError.SignInFirst) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = signIn,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text(stringResource(CommonR.string.signInTv_tryServer, server.displayName))
+                            Text(stringResource(CommonR.string.signInTv_signInFirst))
+                        }
+                    }
+                    if (state.notFound) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        state.otherServers.forEach { server ->
+                            TextButton(
+                                onClick = { viewModel.selectServer(server.id) },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(stringResource(CommonR.string.signInTv_tryServer, server.displayName))
+                            }
                         }
                     }
                 }
@@ -358,6 +398,7 @@ private fun ApprovalCard(
     onApprove: () -> Unit,
     onDeny: () -> Unit,
     onRetryAccount: () -> Unit,
+    onSignIn: () -> Unit,
     otherAccounts: List<AccountEntry>,
     onSwitchAccount: (accountId: String?) -> Unit,
 ) {
@@ -446,8 +487,10 @@ private fun ApprovalCard(
                     color = Color(0xFFFFC107),
                     textAlign = TextAlign.Center,
                 )
-                TextButton(onClick = onRetryAccount) {
-                    Text(stringResource(CommonR.string.common_tryAgain))
+                // Trying again can't help an account the server refused.
+                val refused = state.accountError == DevicePairingError.SignInFirst
+                TextButton(onClick = if (refused) onSignIn else onRetryAccount) {
+                    Text(stringResource(if (refused) CommonR.string.signInTv_signInFirst else CommonR.string.common_tryAgain))
                 }
             }
             TextButton(onClick = { confirmsSwitchAccount = true }, enabled = !state.isSubmitting) {

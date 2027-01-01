@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -102,6 +105,7 @@ private fun ExternalReadingPanel(
     onToggleChrome: () -> Unit,
 ) {
     val context = LocalContext.current
+    val strings = LocalResources.current
     val target = remember(state.localUri, state.localDisplayName, state.format) {
         DownloadOpenTarget.from(
             isComplete = !state.localUri.isNullOrBlank(),
@@ -113,6 +117,7 @@ private fun ExternalReadingPanel(
     val formatLabel = state.formatDisplayName.ifBlank { state.format.displayName.text() }
     val thisFileLabel = stringResource(CommonR.string.reader_external_thisFile)
     val titleLabel = state.title.ifBlank { target?.displayName ?: thisFileLabel }
+    val contentColor = LocalContentColor.current
 
     Column(
         modifier = Modifier
@@ -131,23 +136,27 @@ private fun ExternalReadingPanel(
         Text(
             text = formatLabel,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = contentColor.copy(alpha = 0.72f),
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp),
         )
         Text(
             text = state.errorText() ?: stringResource(CommonR.string.reader_external_hint),
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = contentColor.copy(alpha = 0.72f),
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 12.dp, bottom = 24.dp),
         )
         Button(
             enabled = target != null,
+            colors = ButtonDefaults.buttonColors(
+                disabledContainerColor = contentColor.copy(alpha = 0.12f),
+                disabledContentColor = contentColor.copy(alpha = 0.38f),
+            ),
             onClick = {
                 val openTarget = target ?: return@Button
                 if (!openDownloadTargetInExternalApp(context, openTarget)) {
-                    Toast.makeText(context, context.getString(CommonR.string.reader_external_noApp), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, strings.getString(CommonR.string.reader_external_noApp), Toast.LENGTH_LONG).show()
                 }
             },
         ) {
@@ -157,7 +166,7 @@ private fun ExternalReadingPanel(
 }
 
 /** The error to show: translated when the view model wrote it, else the
- *  server or exception text as is. */
+ *  server's text as is. */
 @Composable
 private fun ReaderUiState.errorText(): String? {
     val error = error ?: return null

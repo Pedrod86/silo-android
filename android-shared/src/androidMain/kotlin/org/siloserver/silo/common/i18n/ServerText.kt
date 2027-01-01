@@ -7,6 +7,7 @@ import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import org.siloserver.silo.model.section.ProfileSectionSetting
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.network.apiv2.Problem
 import org.siloserver.silo.network.apiv2.ProblemText
@@ -22,6 +23,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object ServerText {
     private const val SECTION_KEYS = "home.section."
+    private const val PRESET_KEYS = "home.recipe."
     private const val PLACEHOLDER = "%1\$s"
 
     /**
@@ -41,7 +43,7 @@ object ServerText {
         rtl: Boolean,
         template: (String) -> String?,
     ): String {
-        if (key == null || !key.startsWith(SECTION_KEYS)) return title
+        if (key == null || !(key.startsWith(SECTION_KEYS) || key.startsWith(PRESET_KEYS))) return title
         val text = template(key) ?: return title
         val slots = PLACEHOLDER_SPEC.findAll(text).map { it.value }.toList()
         val values = args.orEmpty().values
@@ -107,6 +109,26 @@ fun sectionTitle(section: ResolvedSection): String {
     val context = LocalContext.current
     val rtl = isRightToLeftText()
     return context.sectionTitle(section, rtl)
+}
+
+/** [ProfileSectionSetting.title] in the Home Sections editors, translated as [sectionTitle] does. */
+@Composable
+fun sectionTitle(setting: ProfileSectionSetting): String {
+    LocalConfiguration.current // recompose on a language change
+    val context = LocalContext.current
+    val rtl = isRightToLeftText()
+    return ServerText.sectionTitle(setting.title, setting.titleKey, setting.titleArgs, rtl) { key ->
+        ServerText.id(context, key)?.let(context.resources::getString)
+    }
+}
+
+/** A row recipe's own [text], translated when this build has the message its [key] names. */
+@Composable
+fun serverText(text: String, key: String?): String {
+    LocalConfiguration.current // recompose on a language change
+    val context = LocalContext.current
+    if (key == null || (!key.startsWith("home.recipe.") && !key.startsWith("home.section."))) return text
+    return ServerText.id(context, key)?.let(context.resources::getString) ?: text
 }
 
 /** [ResolvedSection.title] for code outside composition; see [sectionTitle]. */

@@ -44,7 +44,8 @@ fun formatSubtitleTrackDisplayLabel(
     isForced: Boolean,
     index: Int,
 ): String {
-    // English throughout: players match tracks by this label (D44).
+    // English throughout: players match tracks by this label (D44). For the
+    // same reason it says SDH only when the track's own label does.
     val label = subtitleTrackLabelParts(rawLabel, language, codecOrMime, isForced, Locale.US)
     val parts = buildList {
         label.languageName?.let { add(it) }
@@ -121,15 +122,16 @@ fun subtitleTrackLabelParts(
     codecOrMime: String?,
     isForced: Boolean,
     languageLocale: Locale,
+    isHearingImpaired: Boolean = false,
 ): SubtitleTrackLabelParts {
     val cleanRaw = rawLabel?.trim().takeUnless { it.isNullOrBlank() }
-    val labelWithoutProvider = cleanRaw?.replace(providerSuffix, "")?.trim()
+    val labelWithoutProvider = cleanRaw?.let(::subtitleLabelWithoutProvider)
     val inferredLanguage = languageCodeFor(language) ?: inferLanguageCode(labelWithoutProvider)
     val languageName = languageDisplayName(inferredLanguage, languageLocale)
     // Server labels name the language in English ("English SDH").
     val languageNames = listOfNotNull(languageName, languageDisplayName(inferredLanguage)).distinct()
     val forced = isForced || labelWithoutProvider?.let { forcedToken.containsMatchIn(it) } == true
-    val sdh = labelWithoutProvider?.let { sdhToken.containsMatchIn(it) } == true
+    val sdh = isHearingImpaired || labelWithoutProvider?.let { sdhToken.containsMatchIn(it) } == true
     val aiKind = aiSubtitleKind(cleanRaw)
     val aiGenerated = aiKind != null
     return SubtitleTrackLabelParts(
@@ -152,6 +154,36 @@ fun subtitleTrackLabelParts(
         provider = providerDisplayName(cleanRaw).takeUnless { aiGenerated },
     )
 }
+
+// With a leading "for (the)", so "English for Hearing Impaired" leaves "English".
+private val sdhWords =
+    Regex("""(?i)(?<![\p{L}\p{N}])(?:for\s+(?:the\s+)?)?(?:sdh|hearing[ -]?impaired)(?![\p{L}\p{N}])""")
+private val emptyBrackets = Regex("""\(\s*\)|\[\s*]""")
+
+/**
+ * [title] without "SDH" or "hearing impaired", for a row that marks SDH on its
+ * own: "English (SDH)" reads "English". Null when nothing else is left. "CC"
+ * stays, since it names a different kind of track.
+ */
+fun titleWithoutSdhWords(title: String?): String? =
+    title
+        ?.replace(sdhWords, " ")
+        ?.replace(emptyBrackets, " ")
+        ?.replace(Regex("""\s+"""), " ")
+        // "speaker names (SDH)." must not become "speaker names ."
+        ?.replace(Regex(""" (?=\.)"""), "")
+        ?.trim(' ', '-', '·', ',', '/', '|', ':')
+        ?.takeIf { it.isNotEmpty() }
+
+/**
+ * Whether a server label names a subtitle that a user uploaded. The server
+ * gives uploads the same "downloaded" source as provider downloads, so only
+ * the "(upload)" that ends the label tells them apart.
+ */
+fun isUploadedSubtitleLabel(rawLabel: String?): Boolean = providerIdentifier(rawLabel) == "upload"
+
+/** A server label without the provider that ends it: "Fansub (upload)" reads "Fansub". */
+fun subtitleLabelWithoutProvider(rawLabel: String): String = rawLabel.replace(providerSuffix, "").trim()
 
 private fun providerIdentifier(rawLabel: String?): String? =
     rawLabel?.let { providerSuffix.find(it)?.groupValues?.getOrNull(1) }
@@ -215,6 +247,22 @@ private fun meaningfulDescriptor(
         (sdh && namesLower.any { semanticLower == "$it sdh" })
 
     return normalized.takeUnless { redundant }
+}
+
+/**
+ * Whether a subtitle's own [title] is a file or release name, which says
+ * nothing about the track: a sidecar's title is often its file name, and a
+ * download's is its release name with the provider behind it
+ * ("Show.S01E02.HDTV-GRP (opensubtitles)"). Length and brackets are no sign
+ * of one, so "Spanish [Latinoamericano] (Forced)" is a title.
+ */
+fun isSubtitleReleaseName(title: String): Boolean {
+    val name = subtitleLabelWithoutProvider(title)
+    return looksLikeReleaseName(title) ||
+        looksLikeReleaseName(name) ||
+        fileLikeSubtitleExtensions.containsMatchIn(title) ||
+        releaseNoiseTokens.containsMatchIn(name) ||
+        name.none(Char::isWhitespace) && name.count { it == '.' } >= 2
 }
 
 private fun isFileLikeSubtitleLabel(label: String): Boolean {

@@ -2,6 +2,9 @@ package org.siloserver.silo.android.ui.screens.player
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -16,6 +19,7 @@ import org.siloserver.silo.common.player.PlayerStatsSnapshot
 import org.siloserver.silo.common.player.SleepTimerState
 import org.siloserver.silo.common.settings.LetterboxExpansion
 import org.siloserver.silo.domain.player.IntroSkipMode
+import org.siloserver.silo.model.settings.PlaybackSpeedOptions
 
 /**
  * Where the settings menu currently is. [Root] is one grouped list — Picture,
@@ -36,7 +40,7 @@ private enum class SettingsRoute {
 @Composable
 private fun SettingsRoute.title(): String = stringResource(
     when (this) {
-        SettingsRoute.Root -> CommonR.string.player_settings_title
+        SettingsRoute.Root -> CommonR.string.player_hud_playback
         SettingsRoute.Speed -> CommonR.string.player_settings_speed
         SettingsRoute.PictureSize -> CommonR.string.player_settings_pictureSize
         SettingsRoute.FillScreen -> CommonR.string.player_settings_fillScreen
@@ -66,7 +70,7 @@ fun PlayerSettingsSheet(
     onSetDolbyVisionEnabled: (Boolean) -> Unit,
     // False in a Watch Party: speed is a session-only 1x.
     showPlaybackSpeed: Boolean = true,
-    // Shown whenever there is a playback plan, in a Watch Party too.
+    // The server must offer a choice, in a Watch Party too.
     showQuality: Boolean = true,
     // Shown for a title with several files, except in a Watch Party, which
     // plays exactly the room's file.
@@ -75,13 +79,17 @@ fun PlayerSettingsSheet(
     onOpenQuality: () -> Unit = {},
     versionLabel: String = "",
     onOpenVersion: () -> Unit = {},
-    audioLabel: String = "",
-    subtitleLabel: String = "",
+    chapterLabel: String? = null,
+    onOpenChapters: () -> Unit = {},
+    rotateLabel: String? = null,
+    onRotate: () -> Unit = {},
+    onLockTouches: () -> Unit,
     subtitleStyleLabel: String = "",
-    onOpenTracks: (TracksTab) -> Unit = {},
     onOpenSubtitleStyle: () -> Unit = {},
     onOpenSleepTimer: () -> Unit = {},
     stats: PlayerStatsSnapshot = PlayerStatsSnapshot(),
+    /** How the title reaches this device: "Direct play". */
+    playMethod: String? = null,
     onOpenPlaybackStats: () -> Unit = {},
     audioDelayMs: Int = 0,
     audioDelayEnabled: Boolean = true,
@@ -96,7 +104,9 @@ fun PlayerSettingsSheet(
 
     val controller = rememberPlayerMenuController(onDismiss)
     var routeOrdinal by rememberSaveable { mutableIntStateOf(SettingsRoute.Root.ordinal) }
-    val route = SettingsRoute.entries[routeOrdinal]
+    // The active player may join a group while the speed menu is open.
+    val route = SettingsRoute.entries[routeOrdinal].takeUnless { it == SettingsRoute.Speed && !showPlaybackSpeed }
+        ?: SettingsRoute.Root
     val toRoot = { routeOrdinal = SettingsRoute.Root.ordinal }
     val handOff = { next: () -> Unit -> controller.dismiss(then = next) }
 
@@ -110,32 +120,66 @@ fun PlayerSettingsSheet(
         PlayerMenuScrollColumn(horizontalPadding = 12.dp) {
             when (route) {
                 SettingsRoute.Root -> {
-                    PlayerSectionHeader(stringResource(CommonR.string.player_settings_sectionPicture))
                     PlayerGroup {
-                        if (showQuality) {
-                            PlayerValueRow(stringResource(CommonR.string.options_quality), qualityLabel, onClick = { handOff(onOpenQuality) })
-                        }
-                        if (showVersion) {
-                            PlayerValueRow(
-                                label = stringResource(CommonR.string.detail_version),
-                                value = versionLabel,
-                                onClick = { handOff(onOpenVersion) },
-                                separator = showQuality,
-                            )
-                        }
                         if (showPlaybackSpeed) {
                             PlayerValueRow(
                                 label = stringResource(CommonR.string.player_settings_speed),
                                 value = speedLabel(playbackSpeed),
                                 onClick = { routeOrdinal = SettingsRoute.Speed.ordinal },
-                                separator = showQuality || showVersion,
+                            )
+                        }
+                        if (showQuality) {
+                            PlayerValueRow(
+                                label = stringResource(CommonR.string.options_quality),
+                                value = qualityLabel,
+                                onClick = { handOff(onOpenQuality) },
+                                separator = showPlaybackSpeed,
+                            )
+                        }
+                        if (chapterLabel != null) {
+                            PlayerValueRow(
+                                label = stringResource(CommonR.string.options_chapters),
+                                value = chapterLabel,
+                                onClick = { handOff(onOpenChapters) },
+                                separator = showPlaybackSpeed || showQuality,
+                            )
+                        }
+                        PlayerValueRow(
+                            label = stringResource(CommonR.string.player_sleepTimer_title),
+                            value = formatSleepTimerSubtitle(sleepTimerState),
+                            onClick = { handOff(onOpenSleepTimer) },
+                            separator = showPlaybackSpeed || showQuality || chapterLabel != null,
+                        )
+                        if (rotateLabel != null) {
+                            PlayerActionRow(
+                                icon = Icons.Rounded.ScreenRotation,
+                                label = rotateLabel,
+                                onClick = { handOff(onRotate) },
+                                separator = true,
+                            )
+                        }
+                        PlayerActionRow(
+                            icon = Icons.Rounded.Lock,
+                            label = stringResource(CommonR.string.player_controls_lockTouches),
+                            onClick = { handOff(onLockTouches) },
+                            separator = true,
+                        )
+                    }
+
+                    PlayerSectionHeader(stringResource(CommonR.string.player_settings_sectionPicture))
+                    PlayerGroup {
+                        if (showVersion) {
+                            PlayerValueRow(
+                                label = stringResource(CommonR.string.detail_version),
+                                value = versionLabel,
+                                onClick = { handOff(onOpenVersion) },
                             )
                         }
                         PlayerValueRow(
                             label = stringResource(CommonR.string.player_settings_pictureSize),
                             value = pictureSizeLabel(videoGravity),
                             onClick = { routeOrdinal = SettingsRoute.PictureSize.ordinal },
-                            separator = showQuality || showVersion || showPlaybackSpeed,
+                            separator = showVersion,
                         )
                         PlayerValueRow(
                             label = stringResource(CommonR.string.player_settings_fillScreen),
@@ -147,18 +191,10 @@ fun PlayerSettingsSheet(
 
                     PlayerSectionHeader(stringResource(CommonR.string.player_settings_sectionTracks))
                     PlayerGroup {
-                        PlayerValueRow(stringResource(CommonR.string.player_tracks_subtitles), subtitleLabel, onClick = { handOff { onOpenTracks(TracksTab.Subtitles) } })
-                        PlayerValueRow(
-                            label = stringResource(CommonR.string.player_tracks_audio),
-                            value = audioLabel,
-                            onClick = { handOff { onOpenTracks(TracksTab.Audio) } },
-                            separator = true,
-                        )
                         PlayerValueRow(
                             label = stringResource(CommonR.string.player_subtitles_style_title),
                             value = subtitleStyleLabel,
                             onClick = { handOff(onOpenSubtitleStyle) },
-                            separator = true,
                         )
                         PlayerValueRow(
                             label = stringResource(CommonR.string.player_settings_sync),
@@ -181,12 +217,6 @@ fun PlayerSettingsSheet(
                             onCheckedChange = onSetAutoPlayNext,
                             separator = true,
                         )
-                        PlayerValueRow(
-                            label = stringResource(CommonR.string.player_sleepTimer_title),
-                            value = formatSleepTimerSubtitle(sleepTimerState),
-                            onClick = { handOff(onOpenSleepTimer) },
-                            separator = true,
-                        )
                     }
 
                     PlayerSectionHeader(stringResource(CommonR.string.player_settings_sectionAdvanced))
@@ -200,7 +230,7 @@ fun PlayerSettingsSheet(
                         )
                         PlayerValueRow(
                             label = stringResource(CommonR.string.player_stats_title),
-                            value = stats.summaryLabel(),
+                            value = stats.summaryLabel(playMethod),
                             onClick = { handOff(onOpenPlaybackStats) },
                             separator = true,
                         )
@@ -210,11 +240,14 @@ fun PlayerSettingsSheet(
                 SettingsRoute.Speed -> if (showPlaybackSpeed) {
                     val normalSpeed = stringResource(CommonR.string.player_settings_speedNormal)
                     ChoiceGroup(
-                        options = SPEEDS,
+                        options = PlaybackSpeedOptions.presets,
                         isSelected = { isSameSpeed(it, playbackSpeed) },
                         label = { speedLabel(it) },
                         detail = { if (it == 1.0) normalSpeed else null },
-                        onSelect = onSetPlaybackSpeed,
+                        onSelect = { value ->
+                            onSetPlaybackSpeed(value)
+                            controller.dismiss()
+                        },
                     )
                 }
 
@@ -320,8 +353,6 @@ private fun <T> ChoiceGroup(
     }
 }
 
-private val SPEEDS = listOf(0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0)
-
 private fun speedLabel(speed: Double): String = "${formatPlaybackSpeed(speed)}×"
 
 @Composable
@@ -351,18 +382,16 @@ private fun formatSleepTimerSubtitle(state: SleepTimerState): String = when (sta
 }
 
 @Composable
-private fun PlayerStatsSnapshot.summaryLabel(): String {
-    val route = backendRoute ?: backendDisplayName
+private fun PlayerStatsSnapshot.summaryLabel(playMethod: String?): String {
     val waiting = stringResource(CommonR.string.player_stats_waiting)
-    return listOfNotNull(resolution, route, bitrateBps?.let(::formatStatsBitrate))
-        .take(2)
+    return listOfNotNull(playMethod, resolution)
         .joinToString(" · ")
         .ifBlank { waiting }
 }
 
 private fun isSameSpeed(a: Double, b: Double): Boolean = kotlin.math.abs(a - b) < 0.001
 
-private fun formatDelayMs(ms: Int): String = when {
+internal fun formatDelayMs(ms: Int): String = when {
     ms == 0 -> "0 ms"
     ms > 0 -> "+$ms ms"
     else -> "−${-ms} ms"

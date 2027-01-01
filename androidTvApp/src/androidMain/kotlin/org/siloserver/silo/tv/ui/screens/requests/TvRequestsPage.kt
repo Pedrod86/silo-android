@@ -88,6 +88,8 @@ import org.siloserver.silo.tv.ui.components.TvErrorScreen
 import org.siloserver.silo.tv.ui.components.TvFocusMarquee
 import org.siloserver.silo.tv.ui.components.TvHeroFactToken
 import org.siloserver.silo.tv.ui.components.TvMarqueeContent
+import org.siloserver.silo.tv.ui.components.TvMarqueeCopy
+import org.siloserver.silo.tv.ui.components.TvPosterCoverAspect
 import org.siloserver.silo.tv.ui.components.TvRootHeroBackdrop
 import org.siloserver.silo.tv.ui.components.TvSectionHeader
 import org.siloserver.silo.tv.ui.components.LocalAmbientBackdropTint
@@ -453,9 +455,9 @@ private fun TvRequestsFeed(
             val trailingPadding = (bandHeight - TvSkylineRowBandBottomInset).coerceAtLeast(0.dp)
             val previews = remember(rows) { mutableMapOf<String, TvRequestPreview>() }
 
-            TvRootHeroBackdrop(content = preview?.content, modifier = Modifier.fillMaxSize())
+            TvRootHeroBackdrop(content = { preview?.content }, modifier = Modifier.fillMaxSize())
             TvFocusMarquee(
-                content = preview?.content,
+                copy = { preview?.content?.let { TvMarqueeCopy(it) } },
                 startPadding = TvSkyline.safeAreaX,
                 topPadding = TvSkyline.barTopInset + TvSkyline.barHeight,
                 bottomPadding = bandHeight + TvSkylineMarqueeBottomGap,
@@ -619,6 +621,8 @@ internal data class TvRequestPreview(
                     posterUrl = posterUrl,
                     backdropUrl = backdropUrl,
                 ),
+                // Without a backdrop the hero frames the poster whole.
+                coverAspect = TvPosterCoverAspect.takeIf { backdropUrl == null && posterUrl != null },
             )
             return TvRequestPreview(content, progress, statusText)
         }

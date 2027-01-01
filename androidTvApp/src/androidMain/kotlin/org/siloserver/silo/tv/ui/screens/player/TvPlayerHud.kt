@@ -1,20 +1,29 @@
 package org.siloserver.silo.tv.ui.screens.player
 
+import org.siloserver.silo.common.player.sections
+import org.siloserver.silo.common.player.audioFormatShortName
+import org.siloserver.silo.common.player.playMethodLabel
+import org.siloserver.silo.common.player.PlaybackStatsSection
+import org.siloserver.silo.common.player.PlaybackStatsContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.ui.AbsoluteAlignment
 import org.siloserver.silo.common.i18n.UiText
 import org.siloserver.silo.common.i18n.displayUppercase
 import org.siloserver.silo.common.i18n.text
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.ScrollableState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -34,10 +43,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -46,9 +51,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -69,7 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -79,34 +85,44 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.setOutline
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,20 +132,20 @@ import kotlinx.coroutines.launch
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.i18n.LocaleFormat
 import org.siloserver.silo.common.player.ArabicSubtitleTypeface
-import org.siloserver.silo.common.player.AudioOutputPath
+import org.siloserver.silo.common.ui.withSubtitleBrightness
 import org.siloserver.silo.common.player.PlayerStatsSnapshot
 import org.siloserver.silo.common.player.SleepTimerState
 import org.siloserver.silo.domain.player.IntroSkipMode
+import org.siloserver.silo.model.settings.SubtitleBrightness
+import org.siloserver.silo.model.settings.SubtitleDynamicRange
+import org.siloserver.silo.model.settings.PlaybackSpeedOptions
 import org.siloserver.silo.model.settings.QualityChoices
-import org.siloserver.silo.model.catalog.VersionChapter
 import org.siloserver.silo.model.playback.PLAYBACK_QUALITY_AUTO
 import org.siloserver.silo.model.playback.PlaybackExecutionPlan
-import org.siloserver.silo.model.playback.PlayerSubtitleInfo
 import org.siloserver.silo.model.playback.SubtitleIdentity
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.model.settings.SubtitleBackgroundStylePreset
 import org.siloserver.silo.playback.SubtitleTimingActions
-import org.siloserver.silo.tv.ui.components.tvDialogSurface
 import org.siloserver.silo.tv.ui.focus.TvContentInitialFocusMaxAttempts
 import org.siloserver.silo.tv.ui.focus.TvFocusLog
 import org.siloserver.silo.tv.ui.focus.TvFrameRelocationMaxAttempts
@@ -137,82 +153,85 @@ import org.siloserver.silo.tv.ui.focus.rememberTvContentInitialFocus
 import org.siloserver.silo.tv.ui.focus.requestFocusUntilObserved
 import org.siloserver.silo.common.i18n.text
 import org.siloserver.silo.common.i18n.currentNumberLocale
+import org.siloserver.silo.common.ui.components.RoomsIcon
 import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.EpisodeCodeStyle
 
-// Geometry follows the options mockup on a 960×540dp screen: a capsule tab
-// rail 24dp from the top, and a smoked panel 10dp under it, 780dp (81%) wide
-// with a 22dp radius. The panel stays wide and short, as tvOS TVPlayerInfoHUD
-// does, so it sits above faces rather than on them.
-private val HudWidthFraction = 0.8125f
-private val HudMaxWidth = 780.dp
-/**
- * Card height wraps the pane between these bounds. A fixed height left Audio
- * (two rows) and Stats (nine) as the same mostly-empty slab; wrapping lets a
- * two-row pane be a two-row card. The max keeps long panes scrolling inside
- * the card rather than growing it down over the picture.
- */
-private val HudCardMinHeight = 156.dp
-private val HudCardMaxHeight = 336.dp
-private val HudPanelCorner = 22.dp
-private val HudPanelPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 18.dp)
-private val HudRailTop = 24.dp
-private val HudTabCardGap = 10.dp
-private val HudTabHeight = 32.dp
+// Geometry on a 960×540dp screen, following tvOS TVPlayerInfoHUD: the
+// Audio, Subtitles and Playback menus stand over their button, just above the
+// timeline, so the picture and the transport stay in view; Info sits at the
+// top centre on its own.
+private val HudMenuWidth = 320.dp
+/** Above a menu as tall as it gets; a longer one scrolls. */
+private val HudMenuTopInset = 24.dp
+
+/** Where the open menu's button starts, from the left edge of the screen. */
+internal val LocalHudMenuAnchor = staticCompositionLocalOf { TvPlayerChrome.SideInset }
+
+/** Room for a panel [width] wide that starts above its button, or as near as the screen allows. */
+@Composable
+internal fun Modifier.hudMenuInsets(width: Dp): Modifier {
+    val screen = LocalConfiguration.current
+    val farthest = screen.screenWidthDp.dp - TvPlayerChrome.SideInset - width
+    return absolutePadding(
+        left = LocalHudMenuAnchor.current.coerceAtMost(farthest).coerceAtLeast(TvPlayerChrome.SideInset),
+        top = (screen.screenHeightDp.dp - TvPlayerMetrics.MenuBottom - TvPlayerMetrics.MenuMaxHeight).coerceAtLeast(HudMenuTopInset),
+        bottom = TvPlayerMetrics.MenuBottom,
+    )
+}
+private val HudMenuPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
+internal val HudPickerWidth = 360.dp
+private val HudStatsWidth = 520.dp
+private val HudStatsPadding = PaddingValues(14.dp)
+private val HudInfoWidth = 800.dp
+private val HudInfoPadding = PaddingValues(horizontal = 30.dp, vertical = 24.dp)
+/** With its padding. More than that scrolls. */
+private val HudInfoMaxHeight = 398.dp
+private val HudPanelCorner = 16.dp
 private val HudRowHeight = 34.dp
-private val HudRowCorner = 10.dp
+private val HudRowCorner = 6.dp
 private val HudRowPadding = 10.dp
 private val HudCheckColumn = 20.dp
-private val HudPaneColumnGap = 26.dp
 private val HudSectionGap = 12.dp
-
-/** The left column of a two-column pane takes 330 of 736dp, as in the mockup. */
-private const val HudLeftColumnWeight = 33f
-private const val HudRightColumnWeight = 38f
 
 /**
  * Lets a [HudFocusedSettingRow] register its own focus requester as the row that
  * opened the shared picker dialog, so the HUD can return focus to it when the
- * picker closes (instead of snapping focus back to the tab pill). Provided by
- * [TvPlayerHud]; null when a row is used outside the HUD.
+ * picker closes. Provided by [TvPlayerHud]; null when a row is used outside it.
  */
-private val LocalHudPickerReturnFocus =
+internal val LocalHudPickerReturnFocus =
     compositionLocalOf<((FocusRequester) -> Unit)?> { null }
 
 /**
- * Floating top-center player HUD mirroring `iosApp/.../tvOS/TVPlayerInfoHUD.swift`.
+ * The player menus, mirroring `iosApp/.../tvOS/TVPlayerInfoHUD.swift`.
  *
- * A frosted/opaque dark card with adaptive Android TV bounds drops on top of
- * the video with NO full-screen dim so playback stays visible. A
- * horizontal pill TAB BAR sits at the top of the card; the selected pane renders
- * below it.
+ * [menu] names the menu open: Subtitles, Audio and Playback stand above their
+ * buttons; Info opens from its row and has everything about what plays, with
+ * its stats. Playback opens Stats in its own place ([playbackDetail]); Back
+ * returns to the row that opened it.
  *
- * Tab set: Info · Stats · Video · Audio · Subtitles · Chapters. Info / Video are
- * always present; Stats / Audio / Subtitles / Chapters are hidden when their
- * backing data is empty (Infuse hides rather than disables, keeping the bar
- * tidy). The Subtitles tab folds in what used to be the separate subtitle drawer
- * + style dialog: track list, delay, appearance, plus the Android-only Search /
- * AI-Translate rows.
- *
- * Option controls follow the tvOS row→picker-dialog model: each editable option
- * renders as a [HudFocusedSettingRow] (label + current value + chevron, inverted
- * capsule focus). Activating a row opens a centered [HudPickerDialog] whose
- * scrollable option list shows a checkmark on the selected option, auto-focuses
- * + scrolls to the selection, commits on Select and closes, and dismisses on
- * Back.
+ * Each editable option is a row that opens a picker in the menu's place, as
+ * on tvOS. Choosing an option from a menu's own rows closes the HUD; choosing
+ * one on a subtitle style page returns to the page. Toggles flip in place.
  */
-@OptIn(ExperimentalComposeUiApi::class) // focusProperties enter/exit
+@OptIn(ExperimentalComposeUiApi::class) // focusProperties exit
 @Composable
 internal fun TvPlayerHud(
+    menu: TvPlayerMenu,
+    /** Where [menu]'s button starts, from the left edge of the screen. */
+    menuAnchor: Dp,
+    playbackDetail: TvPlaybackDetail?,
+    onPlaybackDetailChange: (TvPlaybackDetail?) -> Unit,
     title: String,
-    positionSec: Double,
+    seriesTitle: String?,
+    year: Int?,
+    overview: String?,
     durationSec: Double,
     seasonNumber: Int?,
     episodeNumber: Int?,
     /** The series' `episode_labels`; "air_date" (sports) shows [airDate] in place of the numbers. */
     episodeLabels: String? = null,
     airDate: String? = null,
-    audioTracks: List<PlayerTrackEntry>,
     videoQualities: List<VideoQualityOption>,
     /** The session's quality preference, named when no row is lit. */
     videoQualityPreference: String? = null,
@@ -221,10 +240,11 @@ internal fun TvPlayerHud(
     fileVersions: List<org.siloserver.silo.model.catalog.FileVersion> = emptyList(),
     selectedFileId: Int? = null,
     onSelectFileVersion: (Int) -> Unit = {},
-    subtitleTracks: List<PlayerTrackEntry>,
-    subtitleUrls: List<PlayerSubtitleInfo> = emptyList(),
     subtitlePresentation: TvSubtitleHudPresentation,
+    secondarySubtitles: List<TvSecondarySubtitleOption> = emptyList(),
     stats: PlayerStatsSnapshot,
+    /** What the stats need besides the analytics and what this HUD already knows. */
+    statsContext: PlaybackStatsContext = PlaybackStatsContext(),
     playbackPlan: PlaybackExecutionPlan? = null,
     desiredAudioOrdinal: Int? = null,
     desiredAudioConfirmed: Boolean = false,
@@ -241,18 +261,23 @@ internal fun TvPlayerHud(
     onIntroSkipModeChanged: (IntroSkipMode) -> Unit,
     autoPlayNext: Boolean,
     onAutoPlayNextChanged: (Boolean) -> Unit,
+    /** Opens the picker of the screens that play. Null while there is no other one. */
+    onOpenDevices: (() -> Unit)?,
     audioDelayMs: Int,
     audioDelayEnabled: Boolean,
-    /** What the sink is doing with the track; null until an AudioTrack exists. */
-    audioOutputPath: AudioOutputPath?,
     onAudioDelayChanged: (Int) -> Unit,
+    /** Without an Audio menu the delay is in Playback. */
+    hasAudioMenu: Boolean,
     subtitleDelayMs: Int,
     subtitleDelayEnabled: Boolean,
     onSubtitleDelayChanged: (Int) -> Unit,
     subtitleAppearance: SubtitleAppearance,
-    onSubtitleAppearanceChanged: (SubtitleAppearance) -> Unit,
+    onEditSubtitleAppearance: ((SubtitleAppearance) -> SubtitleAppearance) -> Unit,
+    subtitlesFollowSystemCaptions: Boolean,
     /** False when the server is known to discard subtitle text opacity. */
     subtitleTextOpacitySupported: Boolean = true,
+    /** Null hides the brightness rows (a server older than revision 32). */
+    subtitleBrightness: TvHudSubtitleBrightness? = null,
     onSubtitlesPaneShown: () -> Unit,
     onSearchSubtitles: (() -> Unit)?,
     onTranslateWithAi: (() -> Unit)?,
@@ -265,103 +290,48 @@ internal fun TvPlayerHud(
     onDolbyVisionEnabledChanged: (Boolean) -> Unit,
     /** True while a DV toggle's in-place session restart is still pending. */
     dolbyVisionSwitchInFlight: Boolean = false,
-    chapters: List<VersionChapter>,
-    onSelectChapter: (Int) -> Unit,
     onDismiss: () -> Unit,
-    initialTab: HudTab = HudTab.Info,
     /**
      * False in a Watch Party: the room plays one exact file at 1x, so the
      * version picker and the speed row are hidden. Quality stays (it is the
      * same file's ladder).
      */
     versionAndSpeedControlsVisible: Boolean = true,
+    speedControlsVisible: Boolean = versionAndSpeedControlsVisible,
     modifier: Modifier = Modifier,
 ) {
-    val tabs = visibleHudTabs(
-        stats = stats,
-        audioTracks = audioTracks,
-        subtitleTracks = subtitleTracks,
-        chapters = chapters,
-    )
-    var selectedTab by remember {
-        mutableStateOf(initialTab.takeIf { it in tabs } ?: tabs.first())
-    }
-
-    // The active picker dialog, shared by every pane. Null = no dialog. While a
-    // dialog is open the panes dim + disable so focus stays inside the modal,
-    // matching the tvOS HUDPickerDialog presentation.
+    // The active picker, shared by every menu. Null = none. It takes the
+    // menu's place; the menu stays composed underneath, out of sight and
+    // focus, so focus can return to the row that opened it.
     var activePicker by remember { mutableStateOf<HudPickerPresentation?>(null) }
-
-    // The setting row that opened the active picker. On picker close we return
-    // focus here — not to the tab pill — so the user resumes on the row they were
-    // editing instead of re-traversing the whole pane from the tab bar.
     val pickerReturnFocus = remember { mutableStateOf<FocusRequester?>(null) }
     val registerPickerReturnFocus = remember {
         { requester: FocusRequester -> pickerReturnFocus.value = requester }
     }
-
-    val tabFocusRequesters = remember(tabs) { tabs.associateWith { FocusRequester() } }
-
-    // The pane's entry point: each pane attaches this to its first focusable
-    // row, and the card's custom `enter` sends a Down from the rail there.
-    // Only one pane is composed at a time, so one requester serves them all.
-    val paneEntryFocus = remember { FocusRequester() }
-    val activeVersion = fileVersions.firstOrNull { it.fileId == selectedFileId }
-        ?: fileVersions.firstOrNull()
-    // Whether the selected pane has a row the entry requester is attached to.
-    // Redirecting `enter` to an unattached requester cancels the move (and logs
-    // a Compose warning), so read-only panes and an all-disabled Audio pane
-    // fall back to the default search instead.
-    val paneEntryAvailable = when (selectedTab) {
-        HudTab.Video, HudTab.Subtitles -> true
-        HudTab.Audio -> activeVersion?.audioTracks.orEmpty().size > 1 || audioDelayEnabled
-        HudTab.Chapters -> chapters.isNotEmpty()
-        HudTab.Info, HudTab.Stats -> false
-    }
-
-    // Preserve the user's current tab when the visible-tabs list changes (Stats /
-    // Audio / Chapters arriving asynchronously): only re-seed from initialTab when
-    // the caller actually requests a different tab, or when the currently-selected
-    // tab is no longer present. Re-seeding on every membership change would yank
-    // the user off the tab they navigated to and snap focus back to the Info pill.
-    var lastInitialTab by remember { mutableStateOf(initialTab) }
-    LaunchedEffect(initialTab, tabs) {
-        selectedTab = when {
-            initialTab != lastInitialTab -> initialTab.takeIf { it in tabs } ?: tabs.first()
-            selectedTab in tabs -> selectedTab
-            else -> initialTab.takeIf { it in tabs } ?: tabs.first()
-        }
-        lastInitialTab = initialTab
-    }
-
     var hudHasFocus by remember { mutableStateOf(false) }
 
-    // Seed focus on the active tab pill when the HUD first appears.
-    LaunchedEffect(Unit) {
-        tabFocusRequesters[selectedTab]?.let { requester ->
-            val claimed = requestFocusUntilObserved(
-                maxAttempts = TvContentInitialFocusMaxAttempts,
-                awaitAttempt = { withFrameNanos { } },
-                requestFocus = requester::requestFocus,
-                isFocused = { hudHasFocus },
-            )
-            TvFocusLog.d { "hud initial focus claim tab=$selectedTab claimed=$claimed" }
-        }
-    }
-    LaunchedEffect(hudHasFocus) {
-        TvFocusLog.d { "hud hasFocus=$hudHasFocus" }
+    // Each menu attaches this to its first focusable row; only one menu is
+    // composed at a time, so one requester serves them all.
+    val menuEntryFocus = remember { FocusRequester() }
+    var menuEntryFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(menu) {
+        // Info is a single panel that claims its own focus.
+        if (menu == TvPlayerMenu.Info) return@LaunchedEffect
+        val claimed = requestFocusUntilObserved(
+            maxAttempts = TvContentInitialFocusMaxAttempts,
+            awaitAttempt = { withFrameNanos { } },
+            requestFocus = menuEntryFocus::requestFocus,
+            isFocused = { menuEntryFocused || hudHasFocus },
+        )
+        TvFocusLog.d { "hud initial focus menu=$menu claimed=$claimed" }
     }
 
-    // When a picker closes, return focus to the setting row that opened it rather
-    // than the tab pill, so the user doesn't have to re-traverse the pane after
-    // every picker interaction. Falls back to the tab pill if no row was recorded.
+    // When a picker closes, return focus to the row that opened it.
     LaunchedEffect(activePicker) {
         if (activePicker == null) {
             val target = pickerReturnFocus.value
             if (target != null) {
                 pickerReturnFocus.value = null
-                // Relocation: the picker has closed and focus is coming back to
-                // the row that opened it, which is being recomposed underneath.
                 requestFocusUntilObserved(
                     maxAttempts = TvFrameRelocationMaxAttempts,
                     awaitAttempt = { withFrameNanos { } },
@@ -372,57 +342,53 @@ internal fun TvPlayerHud(
         }
     }
 
-    // The Subtitles pane's right column drills into Appearance and Timing in
-    // place. Owned here so Back can step out of a page before it closes the
-    // HUD, and reset when the viewer moves to another tab.
+    // Subtitles opens its track list and style pages in place. Owned here so
+    // Back can step out of a page before it closes the HUD.
     var subtitlePage by remember { mutableStateOf(HudSubtitlePage.Root) }
-    LaunchedEffect(selectedTab) {
-        if (selectedTab != HudTab.Subtitles) subtitlePage = HudSubtitlePage.Root
+
+    // Playback's Stats row: Back from the stats returns to it.
+    val statsRowFocus = remember { FocusRequester() }
+    var statsRowFocused by remember { mutableStateOf(false) }
+    var lastPlaybackDetail by remember { mutableStateOf(playbackDetail) }
+    LaunchedEffect(playbackDetail) {
+        val previous = lastPlaybackDetail
+        lastPlaybackDetail = playbackDetail
+        if (playbackDetail != null || previous == null) return@LaunchedEffect
+        requestFocusUntilObserved(
+            maxAttempts = TvFrameRelocationMaxAttempts,
+            awaitAttempt = { withFrameNanos { } },
+            requestFocus = statsRowFocus::requestFocus,
+            isFocused = { statsRowFocused },
+        )
     }
 
-    // Every picker names the tab it came from above its title.
-    val selectedTabLabel = stringResource(selectedTab.labelRes)
+    // Every picker names the menu it came from above its title.
+    val menuLabel = stringResource(menu.labelRes)
     val presentPicker: (HudPickerPresentation) -> Unit = { picker ->
-        activePicker = if (picker.eyebrow == null) picker.copy(eyebrow = selectedTabLabel) else picker
+        activePicker = if (picker.eyebrow == null) picker.copy(eyebrow = menuLabel) else picker
     }
     val closePicker: () -> Unit = { activePicker = null }
 
-    // Android 16 no longer dispatches KEYCODE_BACK to target-36 apps. Register
-    // the picker and the subtitle page as the most specific callbacks; when
-    // both are closed, the player screen's callback dismisses the HUD itself.
+    // Back steps out one level: picker, subtitle page, Playback's detail, then
+    // the HUD. Android 16 no longer dispatches KEYCODE_BACK to target-36 apps,
+    // so these callbacks are the main path; when all are closed, the player
+    // screen's callback closes the HUD.
+    BackHandler(enabled = activePicker == null && subtitlePage == HudSubtitlePage.Root && playbackDetail != null) {
+        onPlaybackDetailChange(null)
+    }
     BackHandler(enabled = activePicker == null && subtitlePage != HudSubtitlePage.Root) {
         subtitlePage = HudSubtitlePage.Root
     }
     BackHandler(enabled = activePicker != null) { closePicker() }
 
+    // Where the menus stood when Back went down.
+    var backLevel by remember { mutableStateOf<List<Any?>?>(null) }
     val pickerOpen = activePicker != null
-    val chromeAlpha by animateFloatAsState(
-        targetValue = if (pickerOpen) 0.3f else 1f,
-        animationSpec = tween(160),
-        label = "hudChromeAlpha",
-    )
+    val menuEnabled = !pickerOpen
 
-    // Full screen, so the scrim and a picker can use the whole picture. The
-    // scrim is light while the panel is up (the picture stays watchable and
-    // the rail reads over bright frames) and deepens behind a picker.
     Box(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind {
-                if (pickerOpen) {
-                    drawRect(Color.Black.copy(alpha = 0.55f))
-                } else {
-                    drawRect(Color.Black.copy(alpha = 0.10f))
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.60f),
-                            1f to Color.Black.copy(alpha = 0.30f),
-                            endY = 300.dp.toPx(),
-                            tileMode = TileMode.Clamp,
-                        ),
-                    )
-                }
-            }
             .onFocusChanged { hudHasFocus = it.hasFocus }
             .onPreviewKeyEvent { ev ->
                 if (ev.key != Key.Back && ev.key != Key.Escape) return@onPreviewKeyEvent false
@@ -432,18 +398,21 @@ internal fun TvPlayerHud(
                     // unconsumed Back/Escape KeyDown to FocusDirection.Exit
                     // (FocusInteropUtils.toFocusDirection) and the root
                     // AndroidComposeView runs a focus search on it — which
-                    // moves focus out of the HUD before the UP arrives. Key
-                    // events only route to the focused subtree, so the UP then
-                    // never reached this handler: the panel stayed up with no
-                    // focused pill, and it took a second press (unconsumed →
-                    // onBackPressed → BackHandler) to close it.
-                    KeyEventType.KeyDown -> true
-                    KeyEventType.KeyUp -> {
+                    // moves focus out of the HUD before the UP arrives, so the
+                    // UP never reaches this handler.
+                    KeyEventType.KeyDown -> {
+                        if (ev.nativeKeyEvent.repeatCount == 0) backLevel = listOf(activePicker, subtitlePage, playbackDetail)
+                        true
+                    }
+                    // The system may have answered this press already and
+                    // stepped out a level; the release must not take another.
+                    KeyEventType.KeyUp -> if (backLevel != listOf(activePicker, subtitlePage, playbackDetail)) true else {
                         // Pre-Android-16 remote and keyboard fallback. System
                         // Back uses the callbacks above and on TvPlayerScreen.
                         when {
                             activePicker != null -> activePicker = null
                             subtitlePage != HudSubtitlePage.Root -> subtitlePage = HudSubtitlePage.Root
+                            playbackDetail != null -> onPlaybackDetailChange(null)
                             else -> {
                                 TvFocusLog.d { "hud key BACK -> onDismiss" }
                                 onDismiss()
@@ -455,202 +424,86 @@ internal fun TvPlayerHud(
                 }
             },
     ) {
-        CompositionLocalProvider(LocalHudPickerReturnFocus provides registerPickerReturnFocus) {
-        // fillMaxWidth BEFORE widthIn. Chained the other way round, fillMaxWidth
-        // sees the already-capped max and takes its fraction of THAT, which
-        // clipped the tab rail and cramped every two-column pane.
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = HudRailTop)
-                .fillMaxWidth(HudWidthFraction)
-                .widthIn(max = HudMaxWidth)
-                .graphicsLayer { alpha = chromeAlpha },
-            verticalArrangement = Arrangement.spacedBy(HudTabCardGap),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        CompositionLocalProvider(
+            LocalHudPickerReturnFocus provides registerPickerReturnFocus,
+            LocalHudMenuAnchor provides menuAnchor,
         ) {
-            // Floating capsule rail. The scroll is a safety net for very long
-            // localised labels; the six English tabs fit with room.
-            Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(HudRailFill)
-                    .border(1.dp, TvPlayerChrome.PanelStroke, CircleShape)
-                    .padding(4.dp)
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                tabs.forEach { tab ->
-                    HudTabPill(
-                        label = stringResource(tab.labelRes),
-                        isSelected = tab == selectedTab,
-                        enabled = activePicker == null,
-                        focusRequester = tabFocusRequesters[tab]
-                            ?: remember(tab) { FocusRequester() },
-                        onFocused = {
-                            // Focus-driven selection — no Select press required.
-                            selectedTab = tab
-                        },
+            val activeVersion = fileVersions.firstOrNull { it.fileId == selectedFileId }
+                ?: fileVersions.firstOrNull()
+            val statsSections: @Composable () -> List<PlaybackStatsSection> = {
+                val subtitles = subtitlePresentation.rows
+                    .firstOrNull { row -> row.checked }
+                    ?.let { row -> tvSubtitleRowParts(row.label).title }
+                    ?: stringResource(CommonR.string.player_tracks_subtitlesOff)
+                val secondary = secondarySubtitles
+                    .firstOrNull { it.row.checked && it.row.identity != SubtitleIdentity.Off }
+                    ?.let { tvSubtitleRowParts(it.row.label).title }
+                stats.sections(
+                    statsContext.copy(
+                        plan = playbackPlan,
+                        subtitles = secondary
+                            ?.let { stringResource(CommonR.string.player_stats_subtitlesWithSecondary, subtitles, it) }
+                            ?: subtitles,
+                        speed = playbackSpeed,
+                    ),
+                    LocalResources.current,
+                    tv = true,
+                )
+            }
+            val entryTracker = Modifier.onFocusChanged { menuEntryFocused = it.isFocused }
+
+            when (menu) {
+                TvPlayerMenu.Info -> {
+                    val code = if (seasonNumber == null || episodeNumber == null) null
+                    else EpisodeLabel.text(seasonNumber, episodeNumber, episodeLabels, airDate, EpisodeCodeStyle.Spaced).text()
+                    val runtime = (durationSec / 60).toInt().takeIf { it > 0 }?.let { hoursMinutesLabel(it) }
+                    HudInfoPanel(
+                        title = title,
+                        facts = listOf(
+                            listOf(seriesTitle, code),
+                            listOf(year?.let { LocaleFormat.integer(it, currentNumberLocale()) }, runtime),
+                        ),
+                        overview = overview,
+                        stats = statsSections,
+                        onSelect = onDismiss,
                     )
                 }
-            }
-
-            // The card: wraps its pane between the height bounds, so a
-            // two-row Audio pane is a two-row card and a nine-row Stats pane
-            // scrolls inside a full one. Shadow sits outside the clip.
-            val panelWindow = remember { HudPanelWindow() }
-            val panelShape = RoundedCornerShape(HudPanelCorner)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = HudCardMinHeight, max = HudCardMaxHeight)
-                    .animateContentSize(animationSpec = tween(160))
-                    // The card is a focus group so the rail↔pane hand-offs are
-                    // deliberate rather than geometric. Compose picks a 2D
-                    // candidate first and only then consults these on the
-                    // groups being entered/left, so both redirects apply to
-                    // every row regardless of which control was "nearest".
-                    .focusProperties {
-                        // Down from a pill lands on the pane's entry row, not
-                        // whichever swatch or row happens to sit under that pill.
-                        enter = { direction ->
-                            if (direction == FocusDirection.Down && paneEntryAvailable) {
-                                paneEntryFocus
-                            } else {
-                                FocusRequester.Default
-                            }
-                        }
-                        // Up out of the pane returns to the SELECTED pill. With
-                        // focus-driven selection, the nearest pill would switch
-                        // panes as a side effect of leaving (tvOS: defaultFocus
-                        // on activeTab, for the same reason).
-                        exit = { direction ->
-                            if (direction == FocusDirection.Up) {
-                                tabFocusRequesters[selectedTab] ?: FocusRequester.Default
-                            } else {
-                                FocusRequester.Default
-                            }
-                        }
-                    }
-                    .focusGroup()
-                    .shadow(
-                        elevation = 24.dp,
-                        shape = panelShape,
-                        ambientColor = Color.Black.copy(alpha = 0.6f),
-                        spotColor = Color.Black.copy(alpha = 0.6f),
-                    )
-                    .clip(panelShape)
-                    .onPlaced { panelWindow.panel = it }
-                    // Smoked at 95.5%: the picture shows AROUND the card, not
-                    // through it, because this is a settings surface people
-                    // read from the sofa. The one exception is the subtitle
-                    // sample, which cuts a window so it sits on the real frame.
-                    .drawBehind {
-                        val corner = CornerRadius(HudPanelCorner.toPx())
-                        val outline = Path().apply { addRoundRect(RoundRect(size.toRect(), corner)) }
-                        val window = panelWindow.bounds
-                        if (window == null) {
-                            drawPath(outline, TvPlayerChrome.Smoke)
-                        } else {
-                            val hole = Path().apply {
-                                addRoundRect(RoundRect(window, CornerRadius(HudPreviewCorner.toPx())))
-                            }
-                            drawPath(Path.combine(PathOperation.Difference, outline, hole), TvPlayerChrome.Smoke)
-                        }
-                    }
-                    .border(width = 1.dp, color = TvPlayerChrome.PanelStroke, shape = panelShape)
-                    .padding(HudPanelPadding),
-            ) {
-                CompositionLocalProvider(LocalHudPanelWindow provides panelWindow) {
-                when (selectedTab) {
-                    // Info scrolls per column, so it must not sit inside the
-                    // single-column viewport: nested vertical scrolls throw.
-                    HudTab.Info -> HudInfoPane(
-                        title = title,
-                        positionSec = positionSec,
-                        durationSec = durationSec,
-                        seasonNumber = seasonNumber,
-                        episodeNumber = episodeNumber,
-                        episodeLabels = episodeLabels,
-                        airDate = airDate,
-                        stats = stats,
-                        playbackPlan = playbackPlan,
-                        subtitleLabel = subtitlePresentation.rows
-                            .firstOrNull { row -> row.checked }
-                            ?.let { row -> tvSubtitleRowParts(row.label).title }
-                            ?: stringResource(CommonR.string.player_tracks_subtitlesOff),
-                        chapters = chapters,
-                    )
-                    HudTab.Stats -> HudPaneViewport { HudStatsPane(stats) }
-                    HudTab.Video -> HudVideoPane(
-                        videoQualities = if (autoQualityLimited) {
-                            val limitedAuto = stringResource(CommonR.string.bufferingQuality_autoLimited)
-                            videoQualities.map { option ->
-                                if (option.id == PLAYBACK_QUALITY_AUTO) option.copy(label = limitedAuto) else option
-                            }
-                        } else {
-                            videoQualities
-                        },
-                        videoQualityPreference = videoQualityPreference,
-                        onSelectVideoQuality = onSelectVideoQuality,
-                        fileVersions = if (versionAndSpeedControlsVisible) fileVersions else emptyList(),
-                        selectedFileId = selectedFileId,
-                        onSelectFileVersion = onSelectFileVersion,
-                        hdrEnabled = hdrEnabled,
-                        onHdrEnabledChanged = onHdrEnabledChanged,
-                        dolbyVisionEnabled = dolbyVisionEnabled,
-                        onDolbyVisionEnabledChanged = onDolbyVisionEnabledChanged,
-                        dolbyVisionSwitchInFlight = dolbyVisionSwitchInFlight,
-                        fillMode = videoFillMode,
-                        onFillModeChanged = onVideoFillModeChanged,
-                        playbackSpeed = playbackSpeed,
-                        onPlaybackSpeedChanged = onPlaybackSpeedChanged,
-                        speedRowVisible = versionAndSpeedControlsVisible,
-                        sleepTimerState = sleepTimerState,
-                        onStartSleepTimer = onStartSleepTimer,
-                        onCancelSleepTimer = onCancelSleepTimer,
-                        introSkipMode = introSkipMode,
-                        onIntroSkipModeChanged = onIntroSkipModeChanged,
-                        autoPlayNext = autoPlayNext,
-                        onAutoPlayNextChanged = onAutoPlayNextChanged,
-                        entryFocusRequester = paneEntryFocus,
-                        enabled = activePicker == null,
-                        onPresentPicker = presentPicker,
-                    )
-                    HudTab.Audio -> HudAudioPane(
-                        audioTracks = audioTracks,
-                        // The catalog decides WHICH tracks exist. Media3 only
-                        // shows what this stream delivered, which a transcode
-                        // collapses to one -- that disabled the row outright and
-                        // made audio unswitchable for the whole session.
+                TvPlayerMenu.Audio -> HudMenuPanel(hidden = pickerOpen) {
+                    HudAudioMenu(
                         activeVersion = activeVersion,
                         // A locally-confirmed choice is the viewer's answer;
                         // the plan only names what the server last delivered.
-                        planAudioOrdinal = desiredAudioOrdinal
-                            ?: playbackPlan?.selectedTracks?.audioIndex,
+                        planAudioOrdinal = desiredAudioOrdinal ?: playbackPlan?.selectedTracks?.audioIndex,
                         // Only an unconfirmed intent renders as pending.
-                        pendingLocalAudioOrdinal = desiredAudioOrdinal
-                            ?.takeUnless { desiredAudioConfirmed },
-                        onSelectAudio = onSelectAudio,
+                        pendingLocalAudioOrdinal = desiredAudioOrdinal?.takeUnless { desiredAudioConfirmed },
+                        onSelectAudio = { ordinal ->
+                            onSelectAudio(ordinal)
+                            onDismiss()
+                        },
                         audioDelayMs = audioDelayMs,
                         audioDelayEnabled = audioDelayEnabled,
-                        audioOutputPath = audioOutputPath,
                         onAudioDelayChanged = onAudioDelayChanged,
-                        stats = stats,
-                        entryFocusRequester = paneEntryFocus,
-                        enabled = activePicker == null,
+                        entryFocusRequester = menuEntryFocus,
+                        entryModifier = entryTracker,
+                        enabled = menuEnabled,
                         onPresentPicker = presentPicker,
                     )
-                    HudTab.Subtitles -> HudSubtitlesPane(
+                }
+                TvPlayerMenu.Subtitles -> HudMenuPanel(hidden = pickerOpen) {
+                    HudSubtitlesMenu(
                         presentation = subtitlePresentation,
+                        secondary = secondarySubtitles,
                         page = subtitlePage,
                         onPageChange = { subtitlePage = it },
+                        onTrackChosen = onDismiss,
                         subtitleDelayMs = subtitleDelayMs,
                         subtitleDelayEnabled = subtitleDelayEnabled,
                         onSubtitleDelayChanged = onSubtitleDelayChanged,
                         appearance = subtitleAppearance,
-                        onAppearanceChanged = onSubtitleAppearanceChanged,
+                        onEditAppearance = onEditSubtitleAppearance,
+                        followsSystemCaptions = subtitlesFollowSystemCaptions,
                         showTextOpacity = subtitleTextOpacitySupported,
+                        brightness = subtitleBrightness,
                         onPaneShown = onSubtitlesPaneShown,
                         onSearchSubtitles = onSearchSubtitles,
                         onTranslateWithAi = onTranslateWithAi,
@@ -658,46 +511,107 @@ internal fun TvPlayerHud(
                         syncStatus = subtitleSync::statusFor,
                         onSyncSubtitle = onSyncSubtitle,
                         onResetTiming = onResetSubtitleTiming,
-                        entryFocusRequester = paneEntryFocus,
-                        enabled = activePicker == null,
+                        entryFocusRequester = menuEntryFocus,
+                        entryModifier = entryTracker,
+                        enabled = menuEnabled,
                         onPresentPicker = presentPicker,
                     )
-                    HudTab.Chapters -> HudChaptersPane(
-                        chapters = chapters,
-                        positionSec = positionSec,
-                        durationSec = durationSec,
-                        onSelectChapter = onSelectChapter,
-                        entryFocusRequester = paneEntryFocus,
-                    )
                 }
+                TvPlayerMenu.Playback -> {
+                    HudMenuPanel(hidden = pickerOpen || playbackDetail != null) {
+                        HudPlaybackMenu(
+                            onOpenDetail = onPlaybackDetailChange,
+                            statsRowModifier = Modifier.onFocusChanged { statsRowFocused = it.isFocused },
+                            statsRowFocus = statsRowFocus,
+                            videoQualities = if (autoQualityLimited) {
+                                val limitedAuto = stringResource(CommonR.string.bufferingQuality_autoLimited)
+                                videoQualities.map { option ->
+                                    if (option.id == PLAYBACK_QUALITY_AUTO) option.copy(label = limitedAuto) else option
+                                }
+                            } else {
+                                videoQualities
+                            },
+                            videoQualityPreference = videoQualityPreference,
+                            onSelectVideoQuality = onSelectVideoQuality,
+                            fileVersions = if (versionAndSpeedControlsVisible) fileVersions else emptyList(),
+                            selectedFileId = selectedFileId,
+                            onSelectFileVersion = onSelectFileVersion,
+                            hdrEnabled = hdrEnabled,
+                            onHdrEnabledChanged = onHdrEnabledChanged,
+                            dolbyVisionEnabled = dolbyVisionEnabled,
+                            onDolbyVisionEnabledChanged = onDolbyVisionEnabledChanged,
+                            dolbyVisionSwitchInFlight = dolbyVisionSwitchInFlight,
+                            fillMode = videoFillMode,
+                            onFillModeChanged = onVideoFillModeChanged,
+                            playbackSpeed = playbackSpeed,
+                            onPlaybackSpeedChanged = onPlaybackSpeedChanged,
+                            speedRowVisible = speedControlsVisible,
+                            sleepTimerState = sleepTimerState,
+                            onStartSleepTimer = onStartSleepTimer,
+                            onCancelSleepTimer = onCancelSleepTimer,
+                            introSkipMode = introSkipMode,
+                            onIntroSkipModeChanged = onIntroSkipModeChanged,
+                            autoPlayNext = autoPlayNext,
+                            onAutoPlayNextChanged = onAutoPlayNextChanged,
+                            onOpenDevices = onOpenDevices,
+                            audioDelayRow = {
+                                if (audioDelayEnabled && !hasAudioMenu) {
+                                    HudAudioDelayRow(audioDelayMs, true, onAudioDelayChanged, menuEnabled && playbackDetail == null, presentPicker)
+                                }
+                            },
+                            entryFocusRequester = menuEntryFocus,
+                            entryModifier = entryTracker,
+                            enabled = menuEnabled && playbackDetail == null,
+                            onPresentPicker = presentPicker,
+                        )
+                    }
+                    when (playbackDetail) {
+                        TvPlaybackDetail.Stats -> HudStatsPanel(statsSections())
+                        null -> Unit
+                    }
                 }
             }
-        }
-        }
 
-        // Centered modal picker, drawn over the dimmed rail and card.
-        val picker = activePicker
-        if (picker != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(vertical = 24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                HudPickerDialog(
-                    presentation = picker,
-                    onClose = closePicker,
-                )
+            // The picker takes the menu's place.
+            val picker = activePicker
+            if (picker != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .hudMenuInsets(HudPickerWidth),
+                    contentAlignment = AbsoluteAlignment.BottomLeft,
+                ) {
+                    HudPickerDialog(
+                        presentation = picker,
+                        onClose = closePicker,
+                        // A choice from the menu's own rows is the change the
+                        // viewer came for, so the HUD closes (tvOS onCommit).
+                        onCommit = if (picker.dismissesHud) onDismiss else null,
+                    )
+                }
             }
         }
     }
 }
 
-/** Where the Subtitles pane's right column is: its root, or a drill-in page. */
-internal enum class HudSubtitlePage { Root, Appearance, Timing }
+/** Where Subtitles is: its menu, the track list, or a style page. */
+internal enum class HudSubtitlePage { Root, Tracks, SecondaryTracks, Appearance, Brightness }
 
-/** The rail floats on the picture, so it carries its own smoked ground. */
-private val HudRailFill = TvPlayerChrome.Smoke.copy(alpha = 0.78f)
+/**
+ * The HUD's subtitle brightness: the stored per-range values, the range on
+ * screen, the brightness the layer draws at, and this setting's own "Only on
+ * This Device". [enabled] is false while captions follow the system style.
+ */
+internal data class TvHudSubtitleBrightness(
+    val brightness: SubtitleBrightness,
+    val activeRange: SubtitleDynamicRange,
+    val effectivePercent: Int,
+    val deviceOverride: Boolean,
+    val enabled: Boolean,
+    val onChange: (SubtitleDynamicRange, Int) -> Unit,
+    val onDeviceOverrideChanged: (Boolean) -> Unit,
+)
+
 private val HudPreviewCorner = 12.dp
 
 /**
@@ -722,415 +636,353 @@ private class HudPanelWindow {
 
 private val LocalHudPanelWindow = staticCompositionLocalOf<HudPanelWindow?> { null }
 
-enum class HudTab(@StringRes val labelRes: Int) {
-    Info(CommonR.string.options_tabInfo),
-    Stats(CommonR.string.options_tabStats),
-    Video(CommonR.string.options_tabVideo),
-    Audio(CommonR.string.options_tabAudio),
-    Subtitles(CommonR.string.options_tabSubtitles),
-    Chapters(CommonR.string.options_tabChapters),
+/**
+ * The glass every HUD panel shares, with a hairline and a shadow outside the
+ * clip. The subtitle sample cuts a window in it.
+ */
+private fun Modifier.hudPanel(window: HudPanelWindow? = null): Modifier {
+    val shape = RoundedCornerShape(HudPanelCorner)
+    return outerShadow(shape)
+        .clip(shape)
+        .then(if (window != null) Modifier.onPlaced { window.panel = it } else Modifier)
+        .drawBehind {
+            val corner = CornerRadius(HudPanelCorner.toPx())
+            val outline = Path().apply { addRoundRect(RoundRect(size.toRect(), corner)) }
+            val hole = window?.bounds
+            if (hole == null) {
+                drawPath(outline, TvPlayerChrome.PanelGlass)
+            } else {
+                val cut = Path().apply { addRoundRect(RoundRect(hole, CornerRadius(HudPreviewCorner.toPx()))) }
+                drawPath(Path.combine(PathOperation.Difference, outline, cut), TvPlayerChrome.PanelGlass)
+            }
+        }
+        .border(width = 1.dp, color = TvPlayerChrome.GlassStroke, shape = shape)
+}
+
+/** A shadow drawn only around [shape]: under see-through glass it would show as a darker frame. */
+internal fun Modifier.outerShadow(shape: Shape): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val panel = Path().apply { addOutline(outline) }
+    val shadow = obtainGraphicsLayer().apply {
+        record {}
+        setOutline(outline)
+        shadowElevation = 24.dp.toPx()
+        ambientShadowColor = Color.Black.copy(alpha = 0.6f)
+        spotShadowColor = Color.Black.copy(alpha = 0.6f)
+    }
+    onDrawBehind {
+        clipPath(panel, ClipOp.Difference) { drawLayer(shadow) }
+    }
 }
 
 /**
- * Tabs shown for the current session. Info + Video are always present; Stats,
- * Audio, Subtitles, Chapters appear only when their backing data exists, in a
- * stable order matching tvOS (Info · Stats · Video · Audio · Subtitles ·
- * Chapters).
+ * A menu above its button. It wraps its rows up to the
+ * room above the timeline and scrolls past that. [hidden] keeps it composed
+ * but out of sight while a picker or one of Playback's details has its place.
  */
-internal fun visibleHudTabs(
-    stats: PlayerStatsSnapshot,
-    audioTracks: List<PlayerTrackEntry>,
-    subtitleTracks: List<PlayerTrackEntry>,
-    chapters: List<VersionChapter>,
-): List<HudTab> = buildList {
-    add(HudTab.Info)
-    if (stats.hasHudRows()) add(HudTab.Stats)
-    add(HudTab.Video)
-    if (audioTracks.isNotEmpty()) add(HudTab.Audio)
-    // Subtitles is always available (unlike tvOS, which hides it when empty):
-    // the pane hosts Android-only Search-subtitles / AI-Translate / style
-    // controls that must stay reachable even when a title carries no tracks —
-    // there is no longer a separate subtitles button to reach them.
-    add(HudTab.Subtitles)
-    if (chapters.isNotEmpty()) add(HudTab.Chapters)
-}
-
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun HudTabPill(
-    label: String,
-    isSelected: Boolean,
-    enabled: Boolean,
-    focusRequester: FocusRequester,
-    onFocused: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-
-    LaunchedEffect(isFocused) {
-        if (isFocused) onFocused()
-    }
-
-    // The rail carries the ground, so an idle tab is just its label. Selection
-    // follows focus, so a focused tab is always the selected one; a selected
-    // tab that is NOT focused means focus is down in the pane, and it keeps a
-    // white-16% marker so the one Paper element on screen is the control
-    // you're on. Focus is an inversion, never a scale.
-    val bg = when {
-        isFocused -> TvPlayerChrome.Paper
-        isSelected -> Color.White.copy(alpha = 0.16f)
-        else -> Color.Transparent
-    }
-    val fg = when {
-        isFocused -> TvPlayerChrome.Ink
-        isSelected -> TvPlayerChrome.Paper
-        else -> TvPlayerChrome.Graphite
-    }
-
-    Box(
-        modifier = Modifier
-            .height(HudTabHeight)
-            .clip(CircleShape)
-            .background(bg)
-            .focusRequester(focusRequester)
-            .focusable(enabled = enabled, interactionSource = interactionSource)
-            .padding(horizontal = 15.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text = label, style = TvPlayerType.Tab, color = fg, maxLines = 1)
-    }
-}
-
-@Composable
-private fun HudPaneViewport(
-    modifier: Modifier = Modifier,
+internal fun HudMenuPanel(
+    hidden: Boolean,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val window = remember { HudPanelWindow() }
     val scroll = rememberScrollState()
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .hudFadingEdges(scroll)
-            .verticalScroll(scroll),
-        content = content,
-    )
-}
-
-/**
- * The pane grid every two-column tab shares: 330 of 736dp on the left, a
- * 26dp gutter, the rest on the right. Each column scrolls on its own and
- * fades at the edge it scrolls past rather than cutting a row in half.
- */
-@Composable
-private fun HudColumns(
-    modifier: Modifier = Modifier,
-    /** Pinned above the left column's scroll, so a long list keeps its label. */
-    leftHeader: (@Composable () -> Unit)? = null,
-    left: @Composable ColumnScope.() -> Unit,
-    right: @Composable ColumnScope.() -> Unit,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(HudPaneColumnGap),
-    ) {
-        val leftScroll = rememberScrollState()
-        val rightScroll = rememberScrollState()
-        Column(modifier = Modifier.weight(HudLeftColumnWeight)) {
-            leftHeader?.invoke()
-            Column(
-                modifier = Modifier
-                    .hudFadingEdges(leftScroll)
-                    .verticalScroll(leftScroll),
-                content = left,
-            )
-        }
-        Column(
-            modifier = Modifier
-                .weight(HudRightColumnWeight)
-                .hudFadingEdges(rightScroll)
-                .verticalScroll(rightScroll),
-            content = right,
-        )
-    }
-}
-
-/**
- * Info pane — two-column Title + Stream layout mirroring tvOS. The Android
- * player state exposes far less metadata than the Apple PlayerViewModel, so we
- * omit rows we don't have (series eyebrow, year, overview, audio layout) rather
- * than invent data: Title = title + episode tag + runtime; Stream = HDR/route/
- * codec badges, current subtitle, current chapter.
- */
-@Composable
-private fun HudInfoPane(
-    title: String,
-    positionSec: Double,
-    durationSec: Double,
-    seasonNumber: Int?,
-    episodeNumber: Int?,
-    /** The series' `episode_labels`; "air_date" (sports) shows [airDate] in place of the numbers. */
-    episodeLabels: String? = null,
-    airDate: String? = null,
-    stats: PlayerStatsSnapshot,
-    playbackPlan: PlaybackExecutionPlan?,
-    subtitleLabel: String,
-    chapters: List<VersionChapter>,
-) {
-    val episodeTag = if (seasonNumber != null && episodeNumber != null) {
-        EpisodeLabel.text(seasonNumber, episodeNumber, episodeLabels, airDate, EpisodeCodeStyle.Spaced).text()
-    } else {
-        null
-    }
-    val routeLabel = stringResource(CommonR.string.player_hud_route)
-    val sourceLabel = stringResource(CommonR.string.player_hud_source)
-    val alternateVersion = stringResource(CommonR.string.player_hud_alternateVersion)
-    val videoLabel = stringResource(CommonR.string.player_hud_video)
-    val audioLabel = stringResource(CommonR.string.player_hud_audio)
-    val subtitlesLabel = stringResource(CommonR.string.player_hud_subtitles)
-    val chapterLabel = stringResource(CommonR.string.player_hud_chapter)
-    val currentChapter = currentChapterTitle(chapters, positionSec)
-    val streamRows = buildList<Pair<String, String>> {
-        stats.backendRoute?.let { add(routeLabel to it) }
-        playbackPlan?.takeIf {
-            it.requestedMediaFileId != null &&
-                it.effectiveMediaFileId != null &&
-                it.requestedMediaFileId != it.effectiveMediaFileId
-        }?.let { add(sourceLabel to alternateVersion) }
-        // Names people know, not shouted mimes: "H.264" rather than
-        // "AVC1.640029", "DTS-HD" rather than "AUDIO/VND.DTS.HD". Stats keeps
-        // the raw strings for anyone who needs them.
-        videoCodecShortName(stats.videoCodec)?.let { add(videoLabel to it) }
-        audioFormatShortName(stats.audioCodec)?.let { add(audioLabel to it) }
-        // The adapter's COMMITTED identity, exactly as the Subtitles tab reads
-        // it. This used to ask Media3 which text track was selected, which is a
-        // different authority — so the two tabs could and did disagree.
-        add(subtitlesLabel to subtitleLabel)
-        currentChapter?.let { add(chapterLabel to it) }
-    }
-    val badges = buildList {
-        playbackPlan.validatedHdrBadge()?.let { add(it) }
-        stats.resolution?.let { add(it) }
-    }
-
-    HudColumns(
-        left = {
-            HudEyebrow(stringResource(CommonR.string.player_hud_title))
-            Column(
-                modifier = Modifier.padding(horizontal = HudRowPadding),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (episodeTag != null) {
-                    Text(text = episodeTag.displayUppercase(), style = TvPlayerType.Eyebrow)
-                }
-                Text(
-                    text = title.ifBlank { stringResource(CommonR.string.player_hud_nowPlaying) },
-                    style = TvPlayerType.DialogTitle,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (durationSec > 0) {
-                    Text(text = formatTime(durationSec), style = TvPlayerType.Figures)
-                }
-                if (badges.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        badges.forEach { badge -> HudChip(badge) }
-                    }
-                }
-            }
-        },
-        right = {
-            HudEyebrow(stringResource(CommonR.string.player_hud_stream))
-            streamRows.forEach { (label, value) ->
-                HudReadOnlyRow(label = label, value = value)
-            }
-        },
-    )
-}
-
-/** Media3 video codec ids / mimes → the short names users know. */
-private fun videoCodecShortName(codecOrMime: String?): String? {
-    val raw = codecOrMime?.trim()?.lowercase(java.util.Locale.US)?.takeIf { it.isNotBlank() } ?: return null
-    val id = raw.substringAfterLast('/')
-    return when {
-        id.startsWith("avc") || id == "h264" -> "H.264"
-        id.startsWith("hev") || id.startsWith("hvc") || id == "hevc" || id == "h265" -> "HEVC"
-        id.startsWith("dvh") || id.startsWith("dva") -> "Dolby Vision"
-        id.startsWith("av01") || id == "av1" -> "AV1"
-        id.startsWith("vp09") || id == "vp9" || id == "x-vnd.on2.vp9" -> "VP9"
-        id.startsWith("vp08") || id == "vp8" -> "VP8"
-        id.startsWith("mp4v") || id == "mpeg4" -> "MPEG-4"
-        id == "mpeg2" || id == "mpeg2video" -> "MPEG-2"
-        else -> id.substringBefore('.').uppercase(java.util.Locale.US).take(12)
-    }
-}
-
-private fun PlaybackExecutionPlan?.validatedHdrBadge(): String? {
-    val claims = this?.claims?.video ?: return null
-    return when {
-        claims.dolbyVision -> "Dolby Vision"
-        claims.hdr10Plus -> "HDR10+"
-        claims.hdr10 -> "HDR10"
-        claims.hlg -> "HLG"
-        else -> null
-    }
-}
-
-@Composable
-private fun currentChapterTitle(chapters: List<VersionChapter>, positionSec: Double): String? {
-    if (chapters.isEmpty()) return null
-    val current = chapters.lastOrNull { it.startSeconds <= positionSec } ?: return null
-    return chapterTitle(current)
-}
-
-/** A section label inside a pane, inset to line up with row text. */
-@Composable
-private fun HudEyebrow(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = HudRowPadding, end = HudRowPadding, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text.displayUppercase(),
-            style = TvPlayerType.Eyebrow,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        if (trailing != null) {
-            Text(text = trailing, style = TvPlayerType.Figures, maxLines = 1)
-        }
-    }
-}
-
-/** Space between two sections in one column. */
-@Composable
-private fun HudSectionSpacer() {
-    Spacer(modifier = Modifier.height(HudSectionGap))
-}
-
-/** A small uppercase tag: SDH, FORCED, a resolution, an HDR format. */
-@Composable
-private fun HudChip(text: String, onPaper: Boolean = false) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (onPaper) TvPlayerChrome.Ink.copy(alpha = 0.10f) else TvPlayerChrome.Chip)
-            .padding(horizontal = 5.dp, vertical = 2.dp),
+            .fillMaxSize()
+            .hudMenuInsets(HudMenuWidth),
+        contentAlignment = AbsoluteAlignment.BottomLeft,
     ) {
-        Text(
-            text = text.uppercase(),
-            style = TvPlayerType.Chip,
-            color = if (onPaper) TvPlayerChrome.InkMuted else TvPlayerType.Chip.color,
-            maxLines = 1,
-        )
+        Column(
+            modifier = Modifier
+                .width(HudMenuWidth)
+                .graphicsLayer { alpha = if (hidden) 0f else 1f }
+                // Out of sight is out of TalkBack's path too.
+                .then(if (hidden) Modifier.clearAndSetSemantics {} else Modifier)
+                // Focus stays in the menu; the transport under it is out of the graph.
+                .focusGroup()
+                .focusProperties { exit = { FocusRequester.Cancel } }
+                // Outside the resize animation, which clips to its bounds and would square off the shadow.
+                .hudPanel(window)
+                .animateContentSize(animationSpec = tween(160))
+                .hudFadingEdges(scroll)
+                .verticalScroll(scroll)
+                .padding(HudMenuPadding),
+            verticalArrangement = Arrangement.spacedBy(HudSectionGap),
+        ) {
+            CompositionLocalProvider(LocalHudPanelWindow provides window) {
+                content()
+            }
+        }
     }
 }
 
 /**
- * Stats pane — renders the live [PlayerStatsSnapshot] populated by
- * [PlaybackAnalyticsListener] events. Fields populate as events arrive
- * (format change, decoder init, bandwidth estimate); the pane shows only
- * non-null rows.
+ * A read-only panel that holds focus, so Back and the remote have somewhere to
+ * land; Up and Down page a [scroll] when there is one.
  */
 @Composable
-private fun HudStatsPane(stats: PlayerStatsSnapshot, modifier: Modifier = Modifier) {
-    val rows = stats.hudRows()
-
-    if (rows.isEmpty()) {
-        HudEmptyStatePane(stringResource(CommonR.string.player_hud_statsUnavailable), modifier)
-        return
-    }
-
-    // Two columns, filled top-to-bottom then across, so nine rows read as a
-    // 5+4 grid instead of a single column stretched over the full card width
-    // with each value 500dp from its label.
-    val split = (rows.size + 1) / 2
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(HudPaneColumnGap),
+private fun HudReadOnlyPanel(
+    focusRequester: FocusRequester,
+    onFocusedChange: (Boolean) -> Unit,
+    padding: PaddingValues,
+    modifier: Modifier = Modifier,
+    scroll: androidx.compose.foundation.ScrollState? = null,
+    /** OK leads back too, where nothing in the panel can be chosen. */
+    onSelect: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var selectDown by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .hudPanel()
+            .focusRequester(focusRequester)
+            .onFocusChanged { onFocusedChange(it.isFocused) }
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                // Every direction stays here: nothing beside the panel takes
+                // focus while it is open, and a search must not wander off.
+                val step = (scroll?.viewportSize ?: 0) * 0.85f
+                when (event.key) {
+                    Key.DirectionUp, Key.DirectionDown -> {
+                        if (scroll != null && event.type == KeyEventType.KeyDown) {
+                            scope.launch { scroll.animateScrollBy(if (event.key == Key.DirectionUp) -step else step) }
+                        }
+                        true
+                    }
+                    Key.DirectionLeft, Key.DirectionRight -> true
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (onSelect == null) false else {
+                        // The press that opened the panel ends in it.
+                        if (event.type == KeyEventType.KeyDown) selectDown = true
+                        else if (event.type == KeyEventType.KeyUp && selectDown) onSelect()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .then(if (scroll != null) Modifier.hudFadingEdges(scroll).verticalScroll(scroll) else Modifier)
+            .padding(padding),
     ) {
-        listOf(rows.take(split), rows.drop(split)).forEach { column ->
-            Column(modifier = Modifier.weight(1f)) {
-                column.forEach { row ->
-                    HudReadOnlyRow(
-                        label = stringResource(row.label),
-                        value = row.valueRes?.let { stringResource(it) } ?: row.value,
+        content()
+    }
+}
+
+/** A read-only panel's focus, claimed when the panel appears. */
+private class HudPanelFocus {
+    val requester = FocusRequester()
+    var focused by mutableStateOf(false)
+        private set
+
+    fun onFocusedChange(value: Boolean) {
+        focused = value
+    }
+}
+
+@Composable
+private fun rememberHudPanelFocus(name: String): HudPanelFocus {
+    val focus = remember { HudPanelFocus() }
+    LaunchedEffect(Unit) {
+        val claimed = requestFocusUntilObserved(
+            maxAttempts = TvContentInitialFocusMaxAttempts,
+            awaitAttempt = { withFrameNanos { } },
+            requestFocus = focus.requester::requestFocus,
+            isFocused = { focus.focused },
+        )
+        TvFocusLog.d { "hud initial focus panel=$name claimed=$claimed" }
+    }
+    return focus
+}
+
+/** Everything about what plays, in the controls' place: Apple TV's `TVPlayerDetailsSheet`. */
+@Composable
+internal fun HudInfoPanel(
+    title: String,
+    /** What stands under the title, a line each. What isn't known is left out. */
+    facts: List<List<String?>>,
+    overview: String?,
+    stats: @Composable () -> List<PlaybackStatsSection>,
+    onSelect: () -> Unit,
+) {
+    val focus = rememberHudPanelFocus("info")
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            // It stands alone over the picture, under an even shade.
+            .background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        HudReadOnlyPanel(
+            focusRequester = focus.requester,
+            onFocusedChange = focus::onFocusedChange,
+            padding = HudInfoPadding,
+            modifier = Modifier.width(HudInfoWidth).heightIn(max = HudInfoMaxHeight),
+            onSelect = onSelect,
+            // A long synopsis runs past the screen; Up and Down page it.
+            scroll = rememberScrollState(),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(
+                        text = title,
+                        style = TvPlayerType.HeaderTitle.copy(color = Color.White, fontSize = 26.7.sp, lineHeight = 32.sp),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    facts.map { line -> line.filterNot { it.isNullOrBlank() }.joinToString(" · ") }.filter { it.isNotEmpty() }.forEach {
+                        Text(text = it, style = TvPlayerType.CardName.copy(color = Color.White.copy(alpha = 0.72f), fontWeight = FontWeight.Normal))
+                    }
+                    if (!overview.isNullOrBlank()) {
+                        Text(
+                            text = overview,
+                            style = TvPlayerType.Body.copy(color = Color.White, fontSize = 16.3.sp, lineHeight = 24.sp),
+                            modifier = Modifier.padding(top = 9.dp),
+                        )
+                    }
+                }
+                Box(modifier = Modifier.width(320.dp)) { HudStatsGrid(stats()) }
+            }
+        }
+    }
+}
+
+/** Stats in Playback's place, wide enough for its two columns. */
+@Composable
+internal fun HudStatsPanel(sections: List<PlaybackStatsSection>) {
+    val focus = rememberHudPanelFocus("stats")
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .hudMenuInsets(HudStatsWidth),
+        contentAlignment = AbsoluteAlignment.BottomLeft,
+    ) {
+        HudReadOnlyPanel(
+            focusRequester = focus.requester,
+            onFocusedChange = focus::onFocusedChange,
+            padding = HudStatsPadding,
+            modifier = Modifier.width(HudStatsWidth),
+            scroll = rememberScrollState(),
+        ) {
+            HudStatsPane(sections)
+        }
+    }
+}
+
+/** A labelled group of rows in a menu: "VIDEO", "TIMING". */
+@Composable
+internal fun HudMenuSection(
+    header: String?,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        header?.let { HudEyebrow(it) }
+        content()
+    }
+}
+
+/**
+ * Audio: the title's tracks, one press to switch (which closes the HUD), and
+ * the delay when the output decodes to PCM.
+ */
+@Composable
+private fun HudAudioMenu(
+    activeVersion: org.siloserver.silo.model.catalog.FileVersion?,
+    planAudioOrdinal: Int?,
+    pendingLocalAudioOrdinal: Int?,
+    onSelectAudio: (Int) -> Unit,
+    audioDelayMs: Int,
+    audioDelayEnabled: Boolean,
+    onAudioDelayChanged: (Int) -> Unit,
+    entryFocusRequester: FocusRequester,
+    entryModifier: Modifier,
+    enabled: Boolean,
+    onPresentPicker: (HudPickerPresentation) -> Unit,
+) {
+    val playbackText = org.siloserver.silo.tv.ui.screens.detail.rememberTvPlaybackText()
+    val formatting = org.siloserver.silo.tv.ui.screens.detail.TvPlaybackFormatting
+    // The catalog decides WHICH tracks exist. Media3 only shows what this
+    // stream delivered, which a transcode collapses to one.
+    val catalogAudio = activeVersion?.audioTracks.orEmpty()
+    val effectiveOrdinal = formatting.effectiveAudioOrdinal(
+        tracks = catalogAudio,
+        planOrdinal = planAudioOrdinal,
+        version = activeVersion,
+    )
+    val applying = stringResource(CommonR.string.player_hud_applying)
+    val hasChoice = catalogAudio.size > 1
+    val entryOrdinal = effectiveOrdinal?.takeIf { it in catalogAudio.indices } ?: 0
+
+    if (hasChoice) {
+        HudMenuSection(header = stringResource(CommonR.string.options_tabAudio)) {
+            catalogAudio.indices.forEach { ordinal ->
+                key(ordinal) {
+                    HudPickerOptionRow(
+                        option = HudPickerOption(
+                            id = ordinal.toString(),
+                            label = formatting.audioChoiceLabelForOrdinal(catalogAudio, ordinal, playbackText)
+                                ?: stringResource(CommonR.string.options_track, LocaleFormat.integer(ordinal + 1)),
+                            // A request in flight is pending, not fact.
+                            detail = applying.takeIf { ordinal == pendingLocalAudioOrdinal },
+                            enabled = enabled,
+                        ),
+                        isSelected = ordinal == effectiveOrdinal,
+                        focusRequester = entryFocusRequester.takeIf { ordinal == entryOrdinal },
+                        modifier = if (ordinal == entryOrdinal) entryModifier else Modifier,
+                        onFocused = {},
+                        onSelect = { onSelectAudio(ordinal) },
                     )
                 }
             }
         }
     }
-}
 
-/**
- * Playback-speed presets — aligned to tvOS (0.75 / 1.0 / 1.25 / 1.5 / 2.0).
- */
-private val PLAYBACK_SPEED_OPTIONS = listOf(0.75, 1.0, 1.25, 1.5, 2.0)
-
-/**
- * Locale-independent option id for a playback speed. `"%.2f".format(...)` uses
- * the default locale, which on comma-decimal locales emits "1,25" — that never
- * round-trips through `toDoubleOrNull()`, silently no-op'ing the selection.
- * Format with [Locale.ROOT] so the id always matches on commit.
- */
-private fun speedOptionId(speed: Double): String =
-    String.format(java.util.Locale.ROOT, "%.2f", speed)
-
-/**
- * 1.0 -> "1×", 1.25 -> "1.25×", 2.0 -> "2×": no trailing zero, as on the phone,
- * in the app language's digits and decimal separator. Only the label is
- * localized; [speedOptionId] stays dot-formatted for the commit.
- */
-private fun formatTvPlaybackSpeed(speed: Double): String =
-    "${LocaleFormat.decimal(speed, maxFractionDigits = 2)}×"
-
-/** Sleep-timer presets (minutes) — mirrors the phone SleepTimerSheet. */
-private val SLEEP_TIMER_PRESETS = listOf(15, 30, 45, 60, 90)
-
-@Composable
-private fun formatSleepRemaining(totalSeconds: Int): String {
-    val s = totalSeconds.coerceAtLeast(0)
-    val m = s / 60
-    val sec = LocaleFormat.integer(s % 60)
-    return if (m > 0) {
-        stringResource(CommonR.string.catalog_runtimeMinutesSeconds, LocaleFormat.integer(m), sec)
-    } else {
-        stringResource(CommonR.string.catalog_runtimeSeconds, sec)
+    HudMenuSection(header = stringResource(CommonR.string.player_tracks_timing)) {
+        HudAudioDelayRow(
+            audioDelayMs, audioDelayEnabled, onAudioDelayChanged, enabled, onPresentPicker,
+            entryFocusRequester = entryFocusRequester.takeIf { !hasChoice },
+            modifier = if (!hasChoice) entryModifier else Modifier,
+        )
     }
 }
 
+/** In Audio, or in Playback for a title with one track, which has no Audio menu. */
 @Composable
-private fun sleepPresetLabel(minutes: Int): String = when {
-    minutes >= 60 && minutes % 60 != 0 -> stringResource(
-        CommonR.string.catalog_runtimeHoursMinutes,
-        LocaleFormat.integer(minutes / 60),
-        LocaleFormat.integer(minutes % 60),
+private fun HudAudioDelayRow(
+    audioDelayMs: Int,
+    audioDelayEnabled: Boolean,
+    onAudioDelayChanged: (Int) -> Unit,
+    enabled: Boolean,
+    onPresentPicker: (HudPickerPresentation) -> Unit,
+    entryFocusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+) {
+    val title = stringResource(CommonR.string.player_settings_audioDelay)
+    HudFocusedSettingRow(
+        label = stringResource(CommonR.string.player_hud_audioDelayPcmOnly),
+        // Passthrough and offload skip the app's PCM processing, so there
+        // is nothing to delay.
+        value = if (audioDelayEnabled) delayLabel(audioDelayMs) else stringResource(CommonR.string.player_hud_unavailable),
+        enabled = enabled && audioDelayEnabled,
+        entryFocusRequester = entryFocusRequester,
+        modifier = modifier,
+        onActivate = {
+            onPresentPicker(
+                delayPicker(title = title, current = audioDelayMs, from = -1_000, to = 1_000, step = 50, onSet = onAudioDelayChanged),
+            )
+        },
     )
-    minutes >= 60 -> stringResource(CommonR.string.catalog_runtimeHours, LocaleFormat.integer(minutes / 60))
-    else -> stringResource(CommonR.string.catalog_runtimeMinutesShort, LocaleFormat.integer(minutes))
 }
-
-/** Aspect (video-gravity) option labels — mirrors tvOS VideoGravity. */
-@StringRes
-private fun fillModeLabel(mode: VideoFillMode): Int = when (mode) {
-    VideoFillMode.Fit -> CommonR.string.player_hud_aspectLetterbox
-    VideoFillMode.Zoom -> CommonR.string.player_hud_aspectZoom
-    VideoFillMode.Stretch -> CommonR.string.player_aspect_stretch
-}
-
-@Composable
-private fun onOffLabel(value: Boolean): String =
-    stringResource(if (value) CommonR.string.options_on else CommonR.string.options_off)
 
 /**
- * Video pane — drill-in setting rows opening picker dialogs: Quality, Speed,
- * Aspect, HDR (+ auto behaviors), and Sleep Timer.
+ * Playback: Chapters and Info, which open in its place; the picture rows; and
+ * what the player does on its own, with Stats last (tvOS HUDVideoPane).
  */
 @Composable
-private fun HudVideoPane(
+private fun HudPlaybackMenu(
+    onOpenDetail: (TvPlaybackDetail) -> Unit,
+    statsRowModifier: Modifier,
+    statsRowFocus: FocusRequester,
     videoQualities: List<VideoQualityOption>,
     videoQualityPreference: String?,
     onSelectVideoQuality: (String) -> Unit,
@@ -1154,468 +1006,293 @@ private fun HudVideoPane(
     onIntroSkipModeChanged: (IntroSkipMode) -> Unit,
     autoPlayNext: Boolean,
     onAutoPlayNextChanged: (Boolean) -> Unit,
+    onOpenDevices: (() -> Unit)?,
+    /** The audio delay of a title without an Audio menu. */
+    audioDelayRow: @Composable () -> Unit,
     entryFocusRequester: FocusRequester,
+    entryModifier: Modifier,
     enabled: Boolean,
     onPresentPicker: (HudPickerPresentation) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val playbackText = org.siloserver.silo.tv.ui.screens.detail.rememberTvPlaybackText()
-    // Which row carries the pane's entry requester: the first row that is
-    // actually focusable. A disabled row is not focusable, so pointing the
-    // requester at it would cancel the move in from the rail.
-    val hasVersionRow = fileVersions.size > 1
-    // The quality menu exists whenever the plan lists a rung: even a single
-    // one shows Auto + that rung.
-    val hasQualityRow = videoQualities.isNotEmpty()
-    val entryRow = when {
-        hasVersionRow -> "version"
-        hasQualityRow -> "quality"
-        speedRowVisible -> "speed"
-        else -> "aspect"
-    }
     val versionLabel = stringResource(CommonR.string.detail_version)
-    val qualityLabel = stringResource(CommonR.string.options_quality)
     val playbackSpeedTitle = stringResource(CommonR.string.player_speed_title)
     val normalSpeedLabel = stringResource(CommonR.string.player_settings_speedNormal)
-    val aspectLabel = stringResource(CommonR.string.player_hud_aspect)
-    val fillModeLabels = VideoFillMode.entries.associateWith { stringResource(fillModeLabel(it)) }
-    val sleepTimerTitle = stringResource(CommonR.string.player_sleepTimer_title)
-    val cancelTimerLabel = stringResource(CommonR.string.player_sleepTimer_cancel)
-    val sleepOffLabel = stringResource(CommonR.string.player_sleepTimer_off)
-    val sleepPresetLabels = SLEEP_TIMER_PRESETS.map { sleepPresetLabel(it) }
-    HudColumns(
-        modifier = modifier,
-        left = {
-            // Playback column — Version / Quality / Speed / Aspect.
-            HudEyebrow(stringResource(CommonR.string.player_hud_playback))
-            Column {
-                // Version — the server's file versions (4K / 1080p encodes).
-                // Switching restarts the session on that file at the current
-                // position (QA 2026-07-08 / tvOS parity).
-                if (fileVersions.size > 1) {
-                    val currentVersion = fileVersions.firstOrNull { it.fileId == selectedFileId }
-                        ?: fileVersions.firstOrNull()
-                    HudFocusedSettingRow(
-                        label = versionLabel,
-                        value = org.siloserver.silo.tv.ui.screens.detail.TvPlaybackFormatting
-                            .versionShortLabel(currentVersion, playbackText),
-                        enabled = enabled,
-                        entryFocusRequester = entryFocusRequester.takeIf { entryRow == "version" },
-                        onActivate = {
-                            onPresentPicker(
-                                HudPickerPresentation(
-                                    title = versionLabel,
-                                    // Disambiguated as a set: two 4K DV files
-                                    // otherwise render as two identical rows.
-                                    options = org.siloserver.silo.tv.ui.screens.detail
-                                        .TvPlaybackFormatting.versionPickerLabels(fileVersions, playbackText)
-                                        .mapIndexed { index, label ->
-                                            HudPickerOption(
-                                                id = fileVersions[index].fileId.toString(),
-                                                label = label,
-                                            )
-                                        },
-                                    selectedId = (currentVersion?.fileId ?: -1).toString(),
-                                    onSelect = { id ->
-                                        id.toIntOrNull()?.let(onSelectFileVersion)
-                                    },
-                                ),
-                            )
-                        },
+
+    // Focus enters at the first row there is.
+    val entersAtVersion = fileVersions.size > 1
+    val entersAtQuality = !entersAtVersion && videoQualities.isNotEmpty()
+    val entersAtAspect = !entersAtVersion && !entersAtQuality
+
+    HudMenuSection(header = stringResource(CommonR.string.options_tabVideo)) {
+        // Version — the server's file versions (4K / 1080p encodes).
+        // Switching restarts the session on that file at the current position.
+        if (fileVersions.size > 1) {
+            val currentVersion = fileVersions.firstOrNull { it.fileId == selectedFileId }
+                ?: fileVersions.firstOrNull()
+            HudFocusedSettingRow(
+                label = versionLabel,
+                entryFocusRequester = entryFocusRequester.takeIf { entersAtVersion },
+                modifier = if (entersAtVersion) entryModifier else Modifier,
+                value = org.siloserver.silo.tv.ui.screens.detail.TvPlaybackFormatting
+                    .versionShortLabel(currentVersion, playbackText),
+                enabled = enabled,
+                onActivate = {
+                    onPresentPicker(
+                        HudPickerPresentation(
+                            title = versionLabel,
+                            // Disambiguated as a set: two 4K DV files
+                            // otherwise render as two identical rows.
+                            options = org.siloserver.silo.tv.ui.screens.detail
+                                .TvPlaybackFormatting.versionPickerLabels(fileVersions, playbackText)
+                                .mapIndexed { index, label ->
+                                    HudPickerOption(id = fileVersions[index].fileId.toString(), label = label)
+                                },
+                            selectedId = (currentVersion?.fileId ?: -1).toString(),
+                            dismissesHud = true,
+                            onSelect = { id -> id.toIntOrNull()?.let(onSelectFileVersion) },
+                        ),
                     )
-                }
+                },
+            )
+        }
 
-                // Quality — the plan's quality menu: Auto, then the server's
-                // entries in its order, each re-planned on the server when
-                // picked. Hidden only when there is no plan.
-                if (hasQualityRow) {
-                    val selectedQuality = videoQualities.firstOrNull { it.isSelected }
-                    HudFocusedSettingRow(
-                        label = qualityLabel,
-                        // No row lit: a saved resolution the source plays under.
-                        value = selectedQuality?.label ?: QualityChoices.resolutionLabel(videoQualityPreference).text(),
-                        enabled = enabled,
-                        entryFocusRequester = entryFocusRequester.takeIf { entryRow == "quality" },
-                        onActivate = {
-                            onPresentPicker(
-                                HudPickerPresentation(
-                                    title = qualityLabel,
-                                    options = videoQualities.map {
-                                        HudPickerOption(id = it.id, label = it.label, trailing = it.bitrateLabel)
-                                    },
-                                    selectedId = selectedQuality?.id.orEmpty(),
-                                    onSelect = { id -> onSelectVideoQuality(id) },
-                                ),
-                            )
-                        },
-                    )
-                }
+        // Hidden only when there is no plan.
+        if (videoQualities.isNotEmpty()) {
+            HudQualityRow(
+                videoQualities, videoQualityPreference, onSelectVideoQuality, enabled, onPresentPicker,
+                entryFocusRequester = entryFocusRequester.takeIf { entersAtQuality },
+                modifier = if (entersAtQuality) entryModifier else Modifier,
+            )
+        }
 
-                if (speedRowVisible) {
-                    HudFocusedSettingRow(
-                        label = stringResource(CommonR.string.player_settings_speed),
-                        value = formatTvPlaybackSpeed(playbackSpeed),
-                        enabled = enabled,
-                        entryFocusRequester = entryFocusRequester.takeIf { entryRow == "speed" },
-                        onActivate = {
-                            onPresentPicker(
-                                HudPickerPresentation(
-                                    title = playbackSpeedTitle,
-                                    options = PLAYBACK_SPEED_OPTIONS.map {
-                                        if (it == 1.0) {
-                                            HudPickerOption(speedOptionId(it), normalSpeedLabel, trailing = formatTvPlaybackSpeed(it))
-                                        } else {
-                                            HudPickerOption(speedOptionId(it), formatTvPlaybackSpeed(it))
-                                        }
-                                    },
-                                    selectedId = speedOptionId(playbackSpeed),
-                                    onSelect = { id ->
-                                        PLAYBACK_SPEED_OPTIONS.firstOrNull { speedOptionId(it) == id }
-                                            ?.let(onPlaybackSpeedChanged)
-                                    },
-                                ),
-                            )
-                        },
-                    )
-                }
+        HudAspectRow(
+            fillMode, onFillModeChanged, enabled, onPresentPicker,
+            entryFocusRequester = entryFocusRequester.takeIf { entersAtAspect },
+            modifier = if (entersAtAspect) entryModifier else Modifier,
+        )
 
-                HudFocusedSettingRow(
-                    label = aspectLabel,
-                    value = fillModeLabels.getValue(fillMode),
-                    enabled = enabled,
-                    entryFocusRequester = entryFocusRequester.takeIf { entryRow == "aspect" },
-                    onActivate = {
-                        onPresentPicker(
-                            HudPickerPresentation(
-                                title = aspectLabel,
-                                options = VideoFillMode.entries.map {
-                                    HudPickerOption(it.name, fillModeLabels.getValue(it))
-                                },
-                                selectedId = fillMode.name,
-                                onSelect = { id ->
-                                    VideoFillMode.entries.firstOrNull { it.name == id }
-                                        ?.let(onFillModeChanged)
-                                },
-                            ),
-                        )
-                    },
-                )
-            }
-        },
-        // Right column: what the device does with the picture, then what the
-        // player does on its own. Previously the left column carried eight
-        // rows against a lone Sleep timer here — the pane scrolled while
-        // half the card sat empty.
-        right = {
-            HudEyebrow(stringResource(CommonR.string.player_hud_output))
-            Column {
-                HudFocusedSettingRow(
-                    label = stringResource(CommonR.string.player_hud_hdrPassthrough),
-                    value = onOffLabel(hdrEnabled),
-                    enabled = enabled,
-                    showsChevron = false,
-                    onActivate = { onHdrEnabledChanged(!hdrEnabled) },
-                )
+        HudFocusedSettingRow(
+            label = stringResource(CommonR.string.player_hud_hdrPassthrough),
+            value = onOffLabel(hdrEnabled),
+            enabled = enabled,
+            showsChevron = false,
+            onActivate = { onHdrEnabledChanged(!hdrEnabled) },
+        )
 
-                // Off plays DV sources as their base layer (HDR10) — some
-                // users prefer HDR10 even on DV-capable displays. Profile 5
-                // always plays as DV (no watchable base layer); applies from
-                // the next playback start. Apple parity (silo-apple e9bd775).
-                HudFocusedSettingRow(
-                    label = "Dolby Vision",
-                    // A toggle on a DV file restarts the session so the
-                    // server can re-plan the layer; say so on the row (the
-                    // subtitle track row's idiom) and swallow presses until
-                    // the replacement is playing, so a second press can't
-                    // queue a second restart behind the first. Swallow, not
-                    // disable: a disabled row is not focusable, and taking
-                    // focus off the row the viewer just pressed left the
-                    // next press landing on nothing.
-                    value = if (dolbyVisionSwitchInFlight) {
-                        "${onOffLabel(dolbyVisionEnabled)} · ${stringResource(CommonR.string.player_hud_applying)}"
-                    } else {
-                        onOffLabel(dolbyVisionEnabled)
-                    },
-                    enabled = enabled,
-                    showsChevron = false,
-                    onActivate = {
-                        if (!dolbyVisionSwitchInFlight) {
-                            onDolbyVisionEnabledChanged(!dolbyVisionEnabled)
-                        }
-                    },
-                )
-            }
-            HudSectionSpacer()
-            HudEyebrow(stringResource(CommonR.string.player_hud_automation))
-            Column {
-                // Three values, so Select cycles rather than toggles —
-                // the same one-press shape as the rows around it, without
-                // a picker sheet over the picture. Settings has the list.
-                HudFocusedSettingRow(
-                    label = stringResource(CommonR.string.settings_introSkip_title),
-                    value = stringResource(introSkipModeLabel(introSkipMode)),
-                    enabled = enabled,
-                    showsChevron = false,
-                    onActivate = { onIntroSkipModeChanged(introSkipMode.next()) },
-                )
-
-                HudFocusedSettingRow(
-                    label = stringResource(CommonR.string.options_autoplayNext),
-                    value = onOffLabel(autoPlayNext),
-                    enabled = enabled,
-                    showsChevron = false,
-                    onActivate = { onAutoPlayNextChanged(!autoPlayNext) },
-                )
-
-                val activeSleep = sleepTimerState as? SleepTimerState.Active
-                HudFocusedSettingRow(
-                    label = sleepTimerTitle,
-                    value = activeSleep?.let {
-                        stringResource(CommonR.string.player_sleepTimer_sleepingIn, formatSleepRemaining(it.remainingSeconds))
-                    } ?: sleepOffLabel,
-                    enabled = enabled,
-                    onActivate = {
-                        onPresentPicker(
-                            HudPickerPresentation(
-                                title = sleepTimerTitle,
-                                options = buildList {
-                                    if (activeSleep != null) {
-                                        add(HudPickerOption("cancel", cancelTimerLabel))
-                                    }
-                                    add(HudPickerOption("off", sleepOffLabel))
-                                    addAll(
-                                        SLEEP_TIMER_PRESETS.zip(sleepPresetLabels) { minutes, label ->
-                                            HudPickerOption(minutes.toString(), label)
-                                        },
-                                    )
-                                },
-                                selectedId = if (activeSleep != null) "cancel" else "off",
-                                onSelect = { id ->
-                                    when (id) {
-                                        "cancel", "off" -> onCancelSleepTimer()
-                                        else -> id.toIntOrNull()?.let(onStartSleepTimer)
-                                    }
-                                },
-                            ),
-                        )
-                    },
-                )
-            }
-        },
-    )
-}
-
-/**
- * Audio pane — track selection + audio delay rendered as the tvOS row→dialog
- * pattern. Both open a centered [HudPickerDialog] from a [HudFocusedSettingRow].
- */
-@Composable
-private fun HudAudioPane(
-    audioTracks: List<PlayerTrackEntry>,
-    activeVersion: org.siloserver.silo.model.catalog.FileVersion?,
-    planAudioOrdinal: Int?,
-    pendingLocalAudioOrdinal: Int?,
-    onSelectAudio: (Int) -> Unit,
-    audioDelayMs: Int,
-    audioDelayEnabled: Boolean,
-    audioOutputPath: AudioOutputPath?,
-    onAudioDelayChanged: (Int) -> Unit,
-    stats: PlayerStatsSnapshot,
-    entryFocusRequester: FocusRequester,
-    enabled: Boolean,
-    onPresentPicker: (HudPickerPresentation) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val playbackText = org.siloserver.silo.tv.ui.screens.detail.rememberTvPlaybackText()
-    // Two columns like every other pane. A lone full-width column put the
-    // value 500dp from its label — "Audio track ……… English · DTS · 5.1" —
-    // and left the card two-thirds empty. The right column is read-only
-    // output facts the viewer would otherwise have to dig out of Stats.
-    // Output — what the device is actually doing with the track, read from
-    // the AudioTrack Media3 configured, not from the server plan's claim:
-    // the sink picks passthrough from the live HDMI capabilities, so the two
-    // can disagree. Mode is the fact behind the delay row's "Unavailable":
-    // passthrough and offload both skip the app's PCM processing, so there
-    // is nothing to delay. Until the first track exists, fall back to the
-    // plan.
-    val codecLabel = stringResource(CommonR.string.player_hud_codec)
-    val modeLabel = stringResource(CommonR.string.player_hud_mode)
-    val decoderLabel = stringResource(CommonR.string.player_hud_decoder)
-    val mode = stringResource(
-        when (audioOutputPath) {
-            AudioOutputPath.Pcm -> CommonR.string.player_hud_audioDecodedPcm
-            AudioOutputPath.Passthrough -> CommonR.string.player_hud_audioPassthrough
-            AudioOutputPath.Offload -> CommonR.string.player_hud_audioOffload
-            null -> if (audioDelayEnabled) {
-                CommonR.string.player_hud_audioDecodedPcm
+        // Off plays DV sources as their base layer (HDR10) — some users prefer
+        // HDR10 even on DV-capable displays. Profile 5 always plays as DV (no
+        // watchable base layer). Apple parity (silo-apple e9bd775).
+        HudFocusedSettingRow(
+            label = "Dolby Vision",
+            // A toggle on a DV file restarts the session so the server can
+            // re-plan the layer; say so on the row and swallow presses until
+            // the replacement is playing, so a second press can't queue a
+            // second restart. Swallow, not disable: a disabled row is not
+            // focusable, and taking focus off the row the viewer just pressed
+            // left the next press landing on nothing.
+            value = if (dolbyVisionSwitchInFlight) {
+                "${onOffLabel(dolbyVisionEnabled)} · ${stringResource(CommonR.string.player_hud_applying)}"
             } else {
-                CommonR.string.player_hud_audioPassthrough
-            }
-        },
-    )
-    val outputRows = buildList<Pair<String, String>> {
-        audioFormatShortName(stats.audioCodec)?.let { add(codecLabel to it) }
-        add(modeLabel to mode)
-        stats.audioDecoderName
-            ?.takeIf { audioDelayEnabled }
-            ?.let { add(decoderLabel to it.removePrefix("OMX.").removePrefix("c2.")) }
+                onOffLabel(dolbyVisionEnabled)
+            },
+            enabled = enabled,
+            showsChevron = false,
+            onActivate = {
+                if (!dolbyVisionSwitchInFlight) onDolbyVisionEnabledChanged(!dolbyVisionEnabled)
+            },
+        )
     }
-    val audioTrackLabel = stringResource(CommonR.string.player_hud_audioTrack)
-    val defaultTrackLabel = stringResource(CommonR.string.detail_trackDefault)
-    val audioDelayTitle = stringResource(CommonR.string.player_settings_audioDelay)
-    // Picker rows are built on Select, outside composition, so the fallback names are resolved here.
-    val trackFallbackLabels = activeVersion?.audioTracks.orEmpty().indices.map { ordinal ->
-        stringResource(CommonR.string.options_track, LocaleFormat.integer(ordinal + 1))
-    }
-    HudColumns(
-        modifier = modifier,
-        left = {
-            HudEyebrow(stringResource(CommonR.string.player_hud_track))
-            Column {
-                val selectedTrack = audioTracks.firstOrNull { it.isSelected }
-                val catalogAudio = activeVersion?.audioTracks.orEmpty()
-                val formatting = org.siloserver.silo.tv.ui.screens.detail.TvPlaybackFormatting
-                val effectiveOrdinal = formatting.effectiveAudioOrdinal(
-                    tracks = catalogAudio,
-                    planOrdinal = planAudioOrdinal,
-                    version = activeVersion,
-                )
-                // Entry lands on the first row that can take focus: the track
-                // row when there is a choice, else the delay row when PCM.
-                val trackSelectable = catalogAudio.size > 1
-                HudFocusedSettingRow(
-                    label = audioTrackLabel,
-                    entryFocusRequester = entryFocusRequester.takeIf { trackSelectable },
-                    // SOURCE identity, from the catalog row the plan selected.
-                    // The mounted Media3 track is the delivered representation,
-                    // so a transcode showed "UND AAC Stereo" for what every
-                    // other surface calls "English · DTS · 5.1". Media3 is only
-                    // the fallback when there is no catalog audio metadata.
-                    //
-                    // A request in flight shows the requested track as pending
-                    // rather than as fact: the row must not claim Dutch before
-                    // the player confirms it actually switched.
-                    value = pendingLocalAudioOrdinal
-                        ?.let { pending ->
-                            formatting.audioSummaryForOrdinal(
-                                version = activeVersion,
-                                ordinal = pending,
-                                tracks = catalogAudio,
-                            )?.let { "$it …" }
-                        }
-                        ?: formatting.audioSummaryForOrdinal(
-                            version = activeVersion,
-                            ordinal = effectiveOrdinal,
-                            tracks = catalogAudio,
-                        )
-                        ?: selectedTrack?.let { audioChoiceLabel(it, audioTracks.indexOf(it), tvLabelResources()) }
-                        ?: defaultTrackLabel,
-                    // Gated on the CATALOG, not on what this stream delivered.
-                    enabled = enabled && catalogAudio.size > 1,
-                    onActivate = {
-                        onPresentPicker(
-                            HudPickerPresentation(
-                                title = audioTrackLabel,
-                                // Ids are catalog ordinals, the server's audio
-                                // contract, so an undelivered row stays
-                                // selectable and survives the round trip.
-                                options = catalogAudio.indices.map { ordinal ->
-                                    HudPickerOption(
-                                        id = ordinal.toString(),
-                                        label = formatting.audioChoiceLabelForOrdinal(catalogAudio, ordinal, playbackText)
-                                            ?: trackFallbackLabels[ordinal],
-                                    )
-                                },
-                                selectedId = effectiveOrdinal?.toString().orEmpty(),
-                                onSelect = { id -> id.toIntOrNull()?.let(onSelectAudio) },
-                            ),
-                        )
-                    },
-                )
 
-                HudFocusedSettingRow(
-                    label = stringResource(CommonR.string.player_hud_audioDelayPcmOnly),
-                    // Output → Mode says why; the row itself just says it can't.
-                    value = if (audioDelayEnabled) {
-                        delayLabel(audioDelayMs)
-                    } else {
-                        stringResource(CommonR.string.player_hud_unavailable)
-                    },
-                    enabled = enabled && audioDelayEnabled,
-                    entryFocusRequester = entryFocusRequester.takeIf { !trackSelectable && audioDelayEnabled },
-                    onActivate = {
-                        onPresentPicker(
-                            delayPicker(
-                                title = audioDelayTitle,
-                                current = audioDelayMs,
-                                from = -1_000,
-                                to = 1_000,
-                                step = 50,
-                                onSet = onAudioDelayChanged,
-                            ),
-                        )
-                    },
-                )
-            }
-        },
-        right = {
-            HudEyebrow(stringResource(CommonR.string.player_hud_output))
-            outputRows.forEach { (label, value) ->
-                // Same row metrics as the setting rows on the left, so the
-                // two columns rule up; not focusable, nothing to open.
-                HudReadOnlyRow(label = label, value = value)
-            }
-        },
-    )
-}
+    HudMenuSection(header = stringResource(CommonR.string.player_hud_playback)) {
+        if (onOpenDevices != null) {
+            HudActionRow(
+                label = stringResource(CommonR.string.remote_devices_title),
+                icon = RoomsIcon,
+                enabled = enabled,
+                onClick = onOpenDevices,
+            )
+        }
+        if (speedRowVisible) {
+            HudFocusedSettingRow(
+                label = stringResource(CommonR.string.player_settings_speed),
+                value = formatTvPlaybackSpeed(playbackSpeed),
+                enabled = enabled,
+                onActivate = {
+                    val speeds = PlaybackSpeedOptions.choices(playbackSpeed)
+                    onPresentPicker(
+                        HudPickerPresentation(
+                            title = playbackSpeedTitle,
+                            options = speeds.map {
+                                if (it == 1.0) {
+                                    HudPickerOption(speedOptionId(it), normalSpeedLabel, trailing = formatTvPlaybackSpeed(it))
+                                } else {
+                                    HudPickerOption(speedOptionId(it), formatTvPlaybackSpeed(it))
+                                }
+                            },
+                            selectedId = speedOptionId(playbackSpeed),
+                            dismissesHud = true,
+                            onSelect = { id ->
+                                speeds.firstOrNull { speedOptionId(it) == id }?.let(onPlaybackSpeedChanged)
+                            },
+                        ),
+                    )
+                },
+            )
+        }
 
-/**
- * A label/value row on the setting-row grid — same padding and type as
- * [HudFocusedSettingRow], no focus, no chevron. For facts that sit beside
- * settings and should line up with them.
- */
-@Composable
-private fun HudReadOnlyRow(label: String, value: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = HudRowHeight)
-            .padding(horizontal = HudRowPadding, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Fixed gap, weighted value: a lone weighted spacer collapses to 0dp
-        // once the two texts fill the row ("SubtitlesArabic — SRT · Exter…").
-        Text(text = label, style = TvPlayerType.Row, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = value,
-            style = TvPlayerType.Value,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
+        // Three values, so Select cycles rather than toggles — the same
+        // one-press shape as the rows around it. Settings has the list.
+        HudFocusedSettingRow(
+            label = stringResource(CommonR.string.settings_introSkip_title),
+            value = stringResource(introSkipModeLabel(introSkipMode)),
+            enabled = enabled,
+            showsChevron = false,
+            onActivate = { onIntroSkipModeChanged(introSkipMode.next()) },
+        )
+
+        HudFocusedSettingRow(
+            label = stringResource(CommonR.string.options_autoplayNext),
+            value = onOffLabel(autoPlayNext),
+            enabled = enabled,
+            showsChevron = false,
+            onActivate = { onAutoPlayNextChanged(!autoPlayNext) },
+        )
+
+        audioDelayRow()
+
+        HudSleepTimerRow(sleepTimerState, onStartSleepTimer, onCancelSleepTimer, enabled, onPresentPicker)
+
+        HudActionRow(
+            label = stringResource(CommonR.string.options_tabStats),
+            icon = Icons.Rounded.BarChart,
+            enabled = enabled,
+            focusRequester = statsRowFocus,
+            modifier = statsRowModifier,
+            onClick = { onOpenDetail(TvPlaybackDetail.Stats) },
         )
     }
 }
 
 /**
- * Subtitles pane. The left column lists every track inline, so switching
- * subtitles is one press rather than row → picker → row. The right column
- * shows a sample on the live picture, then Style (Size, Appearance, Timing)
- * and the Android-only Find more rows. Appearance and Timing drill in place:
- * [page] swaps the right column, and Back steps out (handled by the HUD).
+ * The plan's quality menu: Auto, then the server's entries in its order, each
+ * re-planned on the server when picked.
  */
 @Composable
-private fun HudSubtitlesPane(
+internal fun HudQualityRow(
+    qualities: List<VideoQualityOption>,
+    preference: String?,
+    onSelect: (String) -> Unit,
+    enabled: Boolean,
+    onPresentPicker: (HudPickerPresentation) -> Unit,
+    entryFocusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+) {
+    val title = stringResource(CommonR.string.options_quality)
+    val selected = qualities.firstOrNull { it.isSelected }
+    HudFocusedSettingRow(
+        label = title,
+        entryFocusRequester = entryFocusRequester,
+        modifier = modifier,
+        // No row lit: a saved resolution the source plays under.
+        value = selected?.label ?: QualityChoices.resolutionLabel(preference).text(),
+        enabled = enabled,
+        onActivate = {
+            onPresentPicker(
+                HudPickerPresentation(
+                    title = title,
+                    options = qualities.map { HudPickerOption(id = it.id, label = it.label, trailing = it.bitrateLabel) },
+                    selectedId = selected?.id.orEmpty(),
+                    dismissesHud = true,
+                    onSelect = onSelect,
+                ),
+            )
+        },
+    )
+}
+
+@Composable
+internal fun HudAspectRow(
+    fillMode: VideoFillMode,
+    onFillModeChanged: (VideoFillMode) -> Unit,
+    enabled: Boolean,
+    onPresentPicker: (HudPickerPresentation) -> Unit,
+    entryFocusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+) {
+    val title = stringResource(CommonR.string.player_hud_aspect)
+    val labels = VideoFillMode.entries.associateWith { stringResource(fillModeLabel(it)) }
+    HudFocusedSettingRow(
+        label = title,
+        entryFocusRequester = entryFocusRequester,
+        modifier = modifier,
+        value = labels.getValue(fillMode),
+        enabled = enabled,
+        onActivate = {
+            onPresentPicker(
+                HudPickerPresentation(
+                    title = title,
+                    options = VideoFillMode.entries.map { HudPickerOption(it.name, labels.getValue(it)) },
+                    selectedId = fillMode.name,
+                    dismissesHud = true,
+                    onSelect = { id -> VideoFillMode.entries.firstOrNull { it.name == id }?.let(onFillModeChanged) },
+                ),
+            )
+        },
+    )
+}
+
+@Composable
+internal fun HudSleepTimerRow(
+    state: SleepTimerState,
+    onStart: (Int) -> Unit,
+    onCancel: () -> Unit,
+    enabled: Boolean,
+    onPresentPicker: (HudPickerPresentation) -> Unit,
+) {
+    val title = stringResource(CommonR.string.player_sleepTimer_title)
+    val options = SLEEP_TIMER_CHOICES.map { HudPickerOption(it.toString(), sleepTimerLabel(it)) }
+    val remaining = (state as? SleepTimerState.Active)?.remainingSeconds ?: 0
+    HudFocusedSettingRow(
+        label = title,
+        icon = Icons.Rounded.Bedtime,
+        value = if (remaining > 0) formatSleepRemaining(remaining) else sleepTimerLabel(0),
+        enabled = enabled,
+        onActivate = {
+            onPresentPicker(
+                HudPickerPresentation(
+                    title = title,
+                    options = options,
+                    selectedId = sleepTimerChoice(remaining).toString(),
+                    dismissesHud = true,
+                    onSelect = { id -> id.toIntOrNull()?.let { if (it == 0) onCancel() else onStart(it) } },
+                ),
+            )
+        },
+    )
+}
+
+/**
+ * Subtitles: the track (which opens the list in place), the ways to find or
+ * make one, timing and style (tvOS HUDSubtitlesPane). The list and the style
+ * pages take the menu's place; Back steps out (handled by the HUD).
+ */
+@Composable
+internal fun HudSubtitlesMenu(
     presentation: TvSubtitleHudPresentation,
+    secondary: List<TvSecondarySubtitleOption>,
     page: HudSubtitlePage,
     onPageChange: (HudSubtitlePage) -> Unit,
+    /** A track was chosen from the list; the HUD closes. */
+    onTrackChosen: () -> Unit,
     subtitleDelayMs: Int,
     subtitleDelayEnabled: Boolean,
     onSubtitleDelayChanged: (Int) -> Unit,
     appearance: SubtitleAppearance,
-    onAppearanceChanged: (SubtitleAppearance) -> Unit,
+    onEditAppearance: ((SubtitleAppearance) -> SubtitleAppearance) -> Unit,
+    followsSystemCaptions: Boolean,
     showTextOpacity: Boolean,
+    brightness: TvHudSubtitleBrightness?,
     onPaneShown: () -> Unit,
     onSearchSubtitles: (() -> Unit)?,
     onTranslateWithAi: (() -> Unit)?,
@@ -1624,50 +1301,99 @@ private fun HudSubtitlesPane(
     onSyncSubtitle: (String) -> Unit,
     onResetTiming: (String) -> Unit,
     entryFocusRequester: FocusRequester,
+    entryModifier: Modifier,
     enabled: Boolean,
     onPresentPicker: (HudPickerPresentation) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { onPaneShown() }
 
     // Image (PGS/DVB) and burned-in tracks ignore most of the appearance block —
     // say so instead of offering rows that silently do nothing.
-    val applicability = tvSubtitleAppearanceApplicability(
-        presentation.committedIdentity,
-    )
+    val applicability = tvSubtitleAppearanceApplicability(presentation.committedIdentity)
+    // Use system captions takes everything but the font and position from the
+    // device, so those are the only two an edit here can change.
     val geometryEnabled = enabled && applicability.geometryApplies
-    val stylingEnabled = enabled && applicability.stylingApplies
+    val sizeApplies = applicability.geometryApplies && !followsSystemCaptions
+    val fontEnabled = enabled && applicability.stylingApplies
+    val stylingEnabled = fontEnabled && !followsSystemCaptions
+    val styleNote = if (followsSystemCaptions && applicability.geometryApplies) {
+        CommonR.string.player_subtitles_systemCaptionsNote
+    } else {
+        applicability.note
+    }
+    // Brightness reaches text, image and ASS tracks alike; only a burn-in and
+    // system-styled captions are out of its reach.
+    val brightnessEnabled = enabled && applicability.brightnessApplies && brightness?.enabled == true
     val labelResources = tvLabelResources()
     val fontSizes = TvSubtitleAppearanceOptions.fontSizes(labelResources)
     val fontFamilies = TvSubtitleAppearanceOptions.fontFamilies(labelResources)
     val backgroundStyles = TvSubtitleAppearanceOptions.backgroundStyles(labelResources)
     val positions = TvSubtitleAppearanceOptions.positions(labelResources)
+    val hasTracks = presentation.rows.any { row -> row.identity != SubtitleIdentity.Off }
 
-    // Moving between the root and a page removes the focused row, so focus is
+    // Moving between the menu and a page removes the focused row, so focus is
     // handed on explicitly: into a page's first row, or back to the row that
-    // opened it. Observed through the rows' own focus, not the pane's.
+    // opened it. Observed through the rows' own focus, not the panel's.
+    val tracksRowFocus = remember { FocusRequester() }
+    val secondaryRowFocus = remember { FocusRequester() }
     val appearanceRowFocus = remember { FocusRequester() }
-    val timingRowFocus = remember { FocusRequester() }
+    val brightnessRowFocus = remember { FocusRequester() }
     val pageEntryFocus = remember { FocusRequester() }
     var focusedPageRow by remember { mutableStateOf<String?>(null) }
     var lastPage by remember { mutableStateOf(page) }
-    LaunchedEffect(page) {
-        val previous = lastPage
-        lastPage = page
-        if (previous == page) return@LaunchedEffect
-        val (target, key) = when (page) {
-            HudSubtitlePage.Root -> when (previous) {
-                HudSubtitlePage.Timing -> timingRowFocus to "root:timing"
-                else -> appearanceRowFocus to "root:appearance"
-            }
-            else -> pageEntryFocus to "page:entry"
-        }
+    suspend fun moveFocusTo(target: FocusRequester, key: String) {
         requestFocusUntilObserved(
             maxAttempts = TvFrameRelocationMaxAttempts,
             awaitAttempt = { withFrameNanos { } },
             requestFocus = target::requestFocus,
             isFocused = { focusedPageRow == key },
         )
+    }
+    LaunchedEffect(page) {
+        val previous = lastPage
+        lastPage = page
+        if (previous == page) return@LaunchedEffect
+        val (target, key) = when (page) {
+            HudSubtitlePage.Root -> when (previous) {
+                // The list closes on its own when its tracks go; the Tracks
+                // row went with them, so focus takes the menu's entry row.
+                HudSubtitlePage.Tracks -> if (hasTracks) tracksRowFocus to "root:tracks" else entryFocusRequester to "root:entry"
+                HudSubtitlePage.SecondaryTracks -> when {
+                    secondary.isNotEmpty() -> secondaryRowFocus to "root:secondary"
+                    hasTracks -> tracksRowFocus to "root:tracks"
+                    else -> entryFocusRequester to "root:entry"
+                }
+                HudSubtitlePage.Brightness -> brightnessRowFocus to "root:brightness"
+                else -> appearanceRowFocus to "root:appearance"
+            }
+            else -> pageEntryFocus to "page:entry"
+        }
+        moveFocusTo(target, key)
+    }
+    // The track list can empty under the menu (a reload); step out of it.
+    LaunchedEffect(hasTracks) {
+        if (!hasTracks && page == HudSubtitlePage.Tracks) onPageChange(HudSubtitlePage.Root)
+    }
+    LaunchedEffect(secondary.isEmpty()) {
+        if (secondary.isEmpty() && page == HudSubtitlePage.SecondaryTracks) onPageChange(HudSubtitlePage.Root)
+    }
+    // The focused track can leave the open list, as an AI subtitle's live row
+    // does when the finished one replaces it. Focus then goes to the current
+    // choice; otherwise the remote would have nothing to move from.
+    val listOpen = page == HudSubtitlePage.Tracks || page == HudSubtitlePage.SecondaryTracks
+    val listedRows = if (page == HudSubtitlePage.SecondaryTracks) secondary.map { it.row } else presentation.rows
+    val trackIds = listedRows.map { row -> row.stableId }
+    var focusedTrack by remember { mutableStateOf<String?>(null) }
+    val focusedTrackLeft = focusedTrack != null && focusedTrack !in trackIds
+    LaunchedEffect(trackIds) {
+        if (focusedTrackLeft && listOpen) moveFocusTo(pageEntryFocus, "page:entry")
+    }
+    fun Modifier.trackRowFocus(stableId: String) = onFocusChanged { state ->
+        if (state.isFocused) {
+            focusedTrack = stableId
+        } else if (focusedTrack == stableId) {
+            focusedTrack = null
+        }
     }
     fun Modifier.trackPageFocus(key: String) = onFocusChanged { state ->
         if (state.isFocused) {
@@ -1677,253 +1403,65 @@ private fun HudSubtitlesPane(
         }
     }
 
-    HudColumns(
-        modifier = modifier,
-        leftHeader = {
-            val trackCount = presentation.rows.count { row -> row.identity != SubtitleIdentity.Off }
-            val tracksLabel = stringResource(CommonR.string.player_hud_tracks)
-            HudEyebrow(if (trackCount > 0) "$tracksLabel · $trackCount" else tracksLabel)
-        },
-        left = {
-            // The entry row is the checked track, so Down from the rail lands
-            // on the current choice; the first row when nothing is checked.
-            val entryRow = presentation.rows.firstOrNull { row -> row.checked && !row.unplayable }
-                ?: presentation.rows.firstOrNull()
-            presentation.rows.forEach { row ->
-                key(row.stableId) {
-                    HudSubtitleTrackRow(
-                        row = row,
-                        syncStatus = syncStatus(row.identity)?.text(),
+    when (page) {
+        HudSubtitlePage.Root -> {
+            if (hasTracks) {
+                HudMenuSection(header = stringResource(CommonR.string.player_hud_tracks)) {
+                    HudFocusedSettingRow(
+                        label = stringResource(CommonR.string.player_hud_subtitles),
+                        value = presentation.rows.firstOrNull { row -> row.checked }
+                            ?.let { row -> tvSubtitleRowParts(row.label).title }
+                            ?: stringResource(CommonR.string.player_tracks_subtitlesOff),
                         enabled = enabled,
-                        focusRequester = entryFocusRequester.takeIf { row == entryRow },
-                        onFocused = { presentation.onFocused(row.stableId) },
-                        onSelect = { presentation.onSelect(row.identity) },
+                        focusRequester = tracksRowFocus,
+                        entryFocusRequester = entryFocusRequester,
+                        modifier = Modifier.trackPageFocus("root:tracks").then(entryModifier),
+                        onActivate = { onPageChange(HudSubtitlePage.Tracks) },
                     )
+                    secondary.firstOrNull { it.row.checked }?.let { current ->
+                        HudFocusedSettingRow(
+                            label = stringResource(CommonR.string.player_tracks_secondarySubtitles),
+                            value = tvSubtitleRowParts(current.row.label).title,
+                            enabled = enabled,
+                            focusRequester = secondaryRowFocus,
+                            modifier = Modifier.trackPageFocus("root:secondary"),
+                            onActivate = { onPageChange(HudSubtitlePage.SecondaryTracks) },
+                        )
+                    }
                 }
             }
-        },
-        right = {
-            HudSubtitlePreview(appearance = appearance)
-            when (page) {
-                HudSubtitlePage.Root -> {
-                    HudEyebrow(stringResource(CommonR.string.player_hud_subtitleStyle))
-                    val subtitleSizeTitle = stringResource(CommonR.string.player_hud_subtitleSizeTitle)
-                    HudFocusedSettingRow(
-                        label = stringResource(CommonR.string.player_subtitles_style_size),
-                        value = TvSubtitleAppearanceOptions.fontSizeLabel(appearance.fontSize, labelResources),
-                        enabled = geometryEnabled,
-                        onActivate = {
-                            onPresentPicker(
-                                HudPickerPresentation(
-                                    title = subtitleSizeTitle,
-                                    options = fontSizes.map { HudPickerOption(it.first.name, it.second) },
-                                    selectedId = appearance.fontSize.name,
-                                    onSelect = { id ->
-                                        fontSizes.firstOrNull { it.first.name == id }?.let {
-                                            onAppearanceChanged(appearance.copy(fontSize = it.first))
-                                        }
-                                    },
-                                ),
-                            )
-                        },
-                    )
-                    HudFocusedSettingRow(
-                        label = stringResource(CommonR.string.player_hud_subtitleAppearance),
-                        value = subtitleAppearanceSummary(appearance),
-                        // Position is geometry, so the page is useful even
-                        // when only geometry applies (image subtitles).
-                        enabled = geometryEnabled,
-                        focusRequester = appearanceRowFocus,
-                        modifier = Modifier.trackPageFocus("root:appearance"),
-                        onActivate = { onPageChange(HudSubtitlePage.Appearance) },
-                    )
-                    HudFocusedSettingRow(
-                        label = stringResource(CommonR.string.player_tracks_timing),
-                        value = subtitleTimingSummary(subtitleDelayMs, subtitleDelayEnabled, timing),
-                        enabled = enabled && (subtitleDelayEnabled || timing != null),
-                        focusRequester = timingRowFocus,
-                        modifier = Modifier.trackPageFocus("root:timing"),
-                        onActivate = { onPageChange(HudSubtitlePage.Timing) },
-                    )
-                    applicability.note?.let { note -> HudNote(stringResource(note)) }
-                    if (onSearchSubtitles != null || onTranslateWithAi != null) {
-                        HudSectionSpacer()
-                        HudEyebrow(stringResource(CommonR.string.player_hud_findMore))
-                        if (onSearchSubtitles != null) {
-                            HudActionRow(
-                                label = stringResource(CommonR.string.player_hud_searchOnline),
-                                icon = Icons.Rounded.Search,
-                                enabled = enabled,
-                                onClick = onSearchSubtitles,
-                            )
-                        }
-                        if (onTranslateWithAi != null) {
-                            HudActionRow(
-                                label = stringResource(CommonR.string.player_aiTranslate_title),
-                                icon = Icons.Rounded.AutoAwesome,
-                                enabled = enabled,
-                                onClick = onTranslateWithAi,
-                            )
-                        }
-                    }
-                }
 
-                HudSubtitlePage.Appearance -> {
-                    HudEyebrow(stringResource(CommonR.string.player_hud_subtitleAppearance))
-                    val subtitleFontTitle = stringResource(CommonR.string.player_hud_subtitleFontTitle)
-                    HudFocusedSettingRow(
-                        label = stringResource(CommonR.string.player_subtitles_style_font),
-                        value = TvSubtitleAppearanceOptions.fontFamilyLabel(appearance.fontFamily, labelResources),
-                        enabled = stylingEnabled,
-                        // Entry is Position when styling is out (image tracks):
-                        // a disabled row cannot take focus.
-                        focusRequester = pageEntryFocus.takeIf { stylingEnabled },
-                        modifier = Modifier.trackPageFocus(if (stylingEnabled) "page:entry" else "page:font"),
-                        onActivate = {
-                            onPresentPicker(
-                                HudPickerPresentation(
-                                    title = subtitleFontTitle,
-                                    options = fontFamilies.map { HudPickerOption(it.first, it.second) },
-                                    selectedId = appearance.fontFamily,
-                                    onSelect = { id ->
-                                        fontFamilies.firstOrNull { it.first == id }?.let {
-                                            onAppearanceChanged(appearance.copy(fontFamily = it.first))
-                                        }
-                                    },
-                                ),
-                            )
-                        },
-                    )
-                    HudSwatchRow(
-                        label = stringResource(CommonR.string.player_subtitles_style_textColor),
-                        swatches = TEXT_COLOR_SWATCHES,
-                        selectedHex = appearance.fontColor,
-                        swatchLabel = { hex -> TvSubtitleAppearanceOptions.fontColorLabel(hex, labelResources) },
-                        enabled = stylingEnabled,
-                        onSelect = { hex -> onAppearanceChanged(appearance.copy(fontColor = hex)) },
-                    )
-                    if (showTextOpacity) {
-                        val textOpacityLabel = stringResource(CommonR.string.player_subtitles_style_textOpacity)
-                        HudFocusedSettingRow(
-                            label = textOpacityLabel,
-                            value = "${appearance.textOpacity}%",
-                            enabled = stylingEnabled,
-                            onActivate = {
-                                onPresentPicker(
-                                    HudPickerPresentation(
-                                        title = textOpacityLabel,
-                                        options = TvSubtitleAppearanceOptions.percentOptions(
-                                            TEXT_OPACITY_STEPS,
-                                            appearance.textOpacity,
-                                        ).map { HudPickerOption(it.toString(), "$it%") },
-                                        selectedId = appearance.textOpacity.toString(),
-                                        onSelect = { id ->
-                                            id.toIntOrNull()?.let {
-                                                onAppearanceChanged(appearance.copy(textOpacity = it))
-                                            }
-                                        },
-                                    ),
-                                )
-                            },
+            if (onSearchSubtitles != null || onTranslateWithAi != null) {
+                // Without tracks, the first of these rows is the menu's entry.
+                val translateIsEntry = !hasTracks
+                val searchIsEntry = !hasTracks && onTranslateWithAi == null
+                val entryRowModifier = entryModifier.trackPageFocus("root:entry")
+                HudMenuSection(header = stringResource(CommonR.string.player_hud_findMore)) {
+                    if (onTranslateWithAi != null) {
+                        HudActionRow(
+                            label = stringResource(CommonR.string.player_aiTranslate_title),
+                            icon = Icons.Rounded.AutoAwesome,
+                            enabled = enabled,
+                            entryFocusRequester = entryFocusRequester.takeIf { translateIsEntry },
+                            modifier = if (translateIsEntry) entryRowModifier else Modifier,
+                            onClick = onTranslateWithAi,
                         )
                     }
-                    val subtitleBackgroundTitle = stringResource(CommonR.string.player_hud_subtitleBackgroundTitle)
-                    HudFocusedSettingRow(
-                        label = stringResource(CommonR.string.player_subtitles_style_background),
-                        value = backgroundStyles.firstOrNull { it.first == appearance.backgroundStyle }?.second
-                            ?: appearance.backgroundStyle.name,
-                        enabled = stylingEnabled,
-                        onActivate = {
-                            onPresentPicker(
-                                HudPickerPresentation(
-                                    title = subtitleBackgroundTitle,
-                                    options = backgroundStyles.map { HudPickerOption(it.first.name, it.second) },
-                                    selectedId = appearance.backgroundStyle.name,
-                                    onSelect = { id ->
-                                        backgroundStyles.firstOrNull { it.first.name == id }?.let {
-                                            onAppearanceChanged(appearance.copy(backgroundStyle = it.first))
-                                        }
-                                    },
-                                ),
-                            )
-                        },
-                    )
-                    HudSwatchRow(
-                        label = stringResource(CommonR.string.player_subtitles_style_backgroundColor),
-                        swatches = BACKGROUND_COLOR_SWATCHES,
-                        selectedHex = appearance.backgroundColor,
-                        swatchLabel = { hex -> TvSubtitleAppearanceOptions.backgroundColorLabel(hex, labelResources) },
-                        enabled = stylingEnabled,
-                        onSelect = { hex -> onAppearanceChanged(appearance.copy(backgroundColor = hex)) },
-                    )
-                    val backgroundOpacityLabel = stringResource(CommonR.string.player_subtitles_style_backgroundOpacity)
-                    HudFocusedSettingRow(
-                        label = backgroundOpacityLabel,
-                        value = "${appearance.backgroundOpacity}%",
-                        enabled = stylingEnabled,
-                        onActivate = {
-                            onPresentPicker(
-                                HudPickerPresentation(
-                                    title = backgroundOpacityLabel,
-                                    options = TvSubtitleAppearanceOptions.percentOptions(
-                                        OPACITY_STEPS,
-                                        appearance.backgroundOpacity,
-                                    ).map { HudPickerOption(it.toString(), "$it%") },
-                                    selectedId = appearance.backgroundOpacity.toString(),
-                                    onSelect = { id ->
-                                        id.toIntOrNull()?.let {
-                                            onAppearanceChanged(appearance.copy(backgroundOpacity = it))
-                                        }
-                                    },
-                                ),
-                            )
-                        },
-                    )
-                    HudFocusedSettingRow(
-                        label = stringResource(CommonR.string.player_hud_subtitleOutline),
-                        value = onOffLabel(appearance.textOutline),
-                        enabled = stylingEnabled,
-                        showsChevron = false,
-                        onActivate = { onAppearanceChanged(appearance.copy(textOutline = !appearance.textOutline)) },
-                    )
-                    if (appearance.textOutline) {
-                        HudSwatchRow(
-                            label = stringResource(CommonR.string.player_subtitles_style_outlineColor),
-                            swatches = OUTLINE_COLOR_SWATCHES,
-                            selectedHex = appearance.textOutlineColor,
-                            swatchLabel = { hex -> TvSubtitleAppearanceOptions.outlineColorLabel(hex, labelResources) },
-                            enabled = stylingEnabled,
-                            onSelect = { hex -> onAppearanceChanged(appearance.copy(textOutlineColor = hex)) },
+                    if (onSearchSubtitles != null) {
+                        HudActionRow(
+                            label = stringResource(CommonR.string.player_hud_searchOnline),
+                            icon = Icons.Rounded.Search,
+                            enabled = enabled,
+                            entryFocusRequester = entryFocusRequester.takeIf { searchIsEntry },
+                            modifier = if (searchIsEntry) entryRowModifier else Modifier,
+                            onClick = onSearchSubtitles,
                         )
                     }
-                    val subtitlePositionTitle = stringResource(CommonR.string.player_hud_subtitlePositionTitle)
-                    HudFocusedSettingRow(
-                        label = stringResource(CommonR.string.player_subtitles_style_position),
-                        value = positions.firstOrNull { it.first == appearance.position }?.second
-                            ?: appearance.position.name,
-                        enabled = geometryEnabled,
-                        focusRequester = pageEntryFocus.takeIf { !stylingEnabled },
-                        modifier = Modifier.trackPageFocus(if (!stylingEnabled) "page:entry" else "page:position"),
-                        onActivate = {
-                            onPresentPicker(
-                                HudPickerPresentation(
-                                    title = subtitlePositionTitle,
-                                    options = positions.map { HudPickerOption(it.first.name, it.second) },
-                                    selectedId = appearance.position.name,
-                                    onSelect = { id ->
-                                        positions.firstOrNull { it.first.name == id }?.let {
-                                            onAppearanceChanged(appearance.copy(position = it.first))
-                                        }
-                                    },
-                                ),
-                            )
-                        },
-                    )
-                    applicability.note?.let { note -> HudNote(stringResource(note)) }
                 }
+            }
 
-                HudSubtitlePage.Timing -> {
-                    HudEyebrow(stringResource(CommonR.string.player_tracks_timing))
+            if (hasTracks) {
+                HudMenuSection(header = stringResource(CommonR.string.player_tracks_timing)) {
                     val subtitleDelayTitle = stringResource(CommonR.string.player_settings_subtitleDelay)
                     HudFocusedSettingRow(
                         label = stringResource(CommonR.string.player_hud_delay),
@@ -1933,8 +1471,6 @@ private fun HudSubtitlesPane(
                             stringResource(CommonR.string.player_hud_delayUnavailableBurnedIn)
                         },
                         enabled = enabled && subtitleDelayEnabled,
-                        focusRequester = pageEntryFocus.takeIf { subtitleDelayEnabled },
-                        modifier = Modifier.trackPageFocus(if (subtitleDelayEnabled) "page:entry" else "page:delay"),
                         onActivate = {
                             onPresentPicker(
                                 delayPicker(
@@ -1957,8 +1493,6 @@ private fun HudSubtitlesPane(
                             value = subtitleTimingValue(timing),
                             enabled = enabled,
                             showsChevron = false,
-                            focusRequester = pageEntryFocus.takeIf { !subtitleDelayEnabled },
-                            modifier = Modifier.trackPageFocus(if (!subtitleDelayEnabled) "page:entry" else "page:sync"),
                             onActivate = {
                                 if (!timing.forbidden && timing.actionsEnabled && timing.canSync) {
                                     onSyncSubtitle(timing.key)
@@ -1979,10 +1513,543 @@ private fun HudSubtitlesPane(
                         HudSubtitleTimingDetail(timing)
                     }
                 }
+
+                HudMenuSection(header = stringResource(CommonR.string.player_hud_subtitleStyle)) {
+                    HudFocusedSettingRow(
+                        label = stringResource(CommonR.string.player_hud_subtitleAppearance),
+                        value = if (followsSystemCaptions) {
+                            stringResource(CommonR.string.player_subtitles_usingDevice)
+                        } else {
+                            subtitleAppearanceSummary(appearance)
+                        },
+                        // Size and position are geometry, so the page is useful
+                        // even when only geometry applies (image subtitles).
+                        enabled = geometryEnabled,
+                        focusRequester = appearanceRowFocus,
+                        modifier = Modifier.trackPageFocus("root:appearance"),
+                        onActivate = { onPageChange(HudSubtitlePage.Appearance) },
+                    )
+                    if (brightness != null) {
+                        // One row, as on tvOS: the range on screen and its
+                        // level. The page lists every range.
+                        val activeRangeName = stringResource(hudBrightnessRangeLabel(brightness.activeRange))
+                        HudFocusedSettingRow(
+                            label = stringResource(CommonR.string.player_subtitles_brightness),
+                            value = if (followsSystemCaptions) {
+                                stringResource(CommonR.string.player_subtitles_usingDevice)
+                            } else {
+                                "$activeRangeName · ${brightness.brightness.forRange(brightness.activeRange)}%"
+                            },
+                            enabled = brightnessEnabled,
+                            focusRequester = brightnessRowFocus,
+                            modifier = Modifier.trackPageFocus("root:brightness"),
+                            onActivate = { onPageChange(HudSubtitlePage.Brightness) },
+                        )
+                    }
+                    applicability.note?.let { note -> HudNote(stringResource(note)) }
+                }
+            }
+        }
+
+        HudSubtitlePage.Tracks -> {
+            val trackCount = presentation.rows.count { row -> row.identity != SubtitleIdentity.Off }
+            val subtitlesLabel = stringResource(CommonR.string.player_hud_subtitles)
+            HudMenuSection(header = "$subtitlesLabel · ${LocaleFormat.integer(trackCount)}") {
+                // Focus lands on the current choice; the first row when nothing is checked.
+                val entryRow = presentation.rows.firstOrNull { row -> row.checked && !row.unplayable }
+                    ?: presentation.rows.firstOrNull()
+                presentation.rows.forEach { row ->
+                    key(row.stableId) {
+                        HudSubtitleTrackRow(
+                            row = row,
+                            syncStatus = syncStatus(row.identity)?.text(),
+                            enabled = enabled,
+                            focusRequester = pageEntryFocus.takeIf { row == entryRow },
+                            modifier = Modifier
+                                .then(if (row == entryRow) Modifier.trackPageFocus("page:entry") else Modifier)
+                                .trackRowFocus(row.stableId),
+                            onFocused = { presentation.onFocused(row.stableId) },
+                            onSelect = {
+                                presentation.onSelect(row.identity)
+                                onTrackChosen()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        HudSubtitlePage.SecondaryTracks -> {
+            HudMenuSection(header = stringResource(CommonR.string.player_tracks_secondarySubtitles)) {
+                secondary.forEach { option ->
+                    key(option.row.stableId) {
+                        HudSubtitleTrackRow(
+                            row = option.row,
+                            syncStatus = syncStatus(option.row.identity)?.text(),
+                            enabled = enabled,
+                            focusRequester = pageEntryFocus.takeIf { option.row.checked },
+                            modifier = Modifier
+                                .then(if (option.row.checked) Modifier.trackPageFocus("page:entry") else Modifier)
+                                .trackRowFocus(option.row.stableId),
+                            onFocused = {},
+                            onSelect = {
+                                option.select()
+                                onTrackChosen()
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        HudSubtitlePage.Appearance -> {
+            HudSubtitlePreview(appearance = appearance, brightness = brightness?.effectivePercent ?: 100)
+            HudMenuSection(header = stringResource(CommonR.string.player_hud_subtitleAppearance)) {
+                // Focus enters on the first row that can take it.
+                val entryRow = when {
+                    sizeApplies -> CommonR.string.player_subtitles_style_size
+                    applicability.stylingApplies -> CommonR.string.player_subtitles_style_font
+                    else -> CommonR.string.player_subtitles_style_position
+                }
+                fun entryFocus(row: Int) = pageEntryFocus.takeIf { row == entryRow }
+                fun entryModifier(row: Int) = if (row == entryRow) Modifier.trackPageFocus("page:entry") else Modifier
+                val subtitleSizeTitle = stringResource(CommonR.string.player_hud_subtitleSizeTitle)
+                HudFocusedSettingRow(
+                    label = stringResource(CommonR.string.player_subtitles_style_size),
+                    value = TvSubtitleAppearanceOptions.fontSizeLabel(appearance.fontSize, labelResources),
+                    enabled = enabled && sizeApplies,
+                    focusRequester = entryFocus(CommonR.string.player_subtitles_style_size),
+                    modifier = entryModifier(CommonR.string.player_subtitles_style_size),
+                    onActivate = {
+                        onPresentPicker(
+                            HudPickerPresentation(
+                                title = subtitleSizeTitle,
+                                options = fontSizes.map { HudPickerOption(it.first.name, it.second) },
+                                selectedId = appearance.fontSize.name,
+                                onSelect = { id ->
+                                    fontSizes.firstOrNull { it.first.name == id }?.let { (size) ->
+                                        onEditAppearance { it.copy(fontSize = size) }
+                                    }
+                                },
+                            ),
+                        )
+                    },
+                )
+                val subtitleFontTitle = stringResource(CommonR.string.player_hud_subtitleFontTitle)
+                HudFocusedSettingRow(
+                    label = stringResource(CommonR.string.player_subtitles_style_font),
+                    value = TvSubtitleAppearanceOptions.fontFamilyLabel(appearance.fontFamily, labelResources),
+                    enabled = fontEnabled,
+                    focusRequester = entryFocus(CommonR.string.player_subtitles_style_font),
+                    modifier = entryModifier(CommonR.string.player_subtitles_style_font),
+                    onActivate = {
+                        onPresentPicker(
+                            HudPickerPresentation(
+                                title = subtitleFontTitle,
+                                options = fontFamilies.map { HudPickerOption(it.first, it.second) },
+                                selectedId = appearance.fontFamily,
+                                onSelect = { id ->
+                                    fontFamilies.firstOrNull { it.first == id }?.let { (family) ->
+                                        onEditAppearance { it.copy(fontFamily = family) }
+                                    }
+                                },
+                            ),
+                        )
+                    },
+                )
+                HudSwatchRow(
+                    label = stringResource(CommonR.string.player_subtitles_style_textColor),
+                    swatches = TEXT_COLOR_SWATCHES,
+                    selectedHex = appearance.fontColor,
+                    swatchLabel = { hex -> TvSubtitleAppearanceOptions.fontColorLabel(hex, labelResources) },
+                    enabled = stylingEnabled,
+                    onSelect = { hex -> onEditAppearance { it.copy(fontColor = hex) } },
+                )
+                if (showTextOpacity) {
+                    val textOpacityLabel = stringResource(CommonR.string.player_subtitles_style_textOpacity)
+                    HudFocusedSettingRow(
+                        label = textOpacityLabel,
+                        value = "${appearance.textOpacity}%",
+                        enabled = stylingEnabled,
+                        onActivate = {
+                            onPresentPicker(
+                                HudPickerPresentation(
+                                    title = textOpacityLabel,
+                                    options = TvSubtitleAppearanceOptions.percentOptions(
+                                        TEXT_OPACITY_STEPS,
+                                        appearance.textOpacity,
+                                    ).map { HudPickerOption(it.toString(), "$it%") },
+                                    selectedId = appearance.textOpacity.toString(),
+                                    onSelect = { id ->
+                                        id.toIntOrNull()?.let { percent -> onEditAppearance { it.copy(textOpacity = percent) } }
+                                    },
+                                ),
+                            )
+                        },
+                    )
+                }
+                val subtitleBackgroundTitle = stringResource(CommonR.string.player_hud_subtitleBackgroundTitle)
+                HudFocusedSettingRow(
+                    label = stringResource(CommonR.string.player_subtitles_style_background),
+                    value = backgroundStyles.firstOrNull { it.first == appearance.backgroundStyle }?.second
+                        ?: appearance.backgroundStyle.name,
+                    enabled = stylingEnabled,
+                    onActivate = {
+                        onPresentPicker(
+                            HudPickerPresentation(
+                                title = subtitleBackgroundTitle,
+                                options = backgroundStyles.map { HudPickerOption(it.first.name, it.second) },
+                                selectedId = appearance.backgroundStyle.name,
+                                onSelect = { id ->
+                                    backgroundStyles.firstOrNull { it.first.name == id }?.let { (style) ->
+                                        onEditAppearance { it.copy(backgroundStyle = style) }
+                                    }
+                                },
+                            ),
+                        )
+                    },
+                )
+                HudSwatchRow(
+                    label = stringResource(CommonR.string.player_subtitles_style_backgroundColor),
+                    swatches = BACKGROUND_COLOR_SWATCHES,
+                    selectedHex = appearance.backgroundColor,
+                    swatchLabel = { hex -> TvSubtitleAppearanceOptions.backgroundColorLabel(hex, labelResources) },
+                    enabled = stylingEnabled,
+                    onSelect = { hex -> onEditAppearance { it.copy(backgroundColor = hex) } },
+                )
+                val backgroundOpacityLabel = stringResource(CommonR.string.player_subtitles_style_backgroundOpacity)
+                HudFocusedSettingRow(
+                    label = backgroundOpacityLabel,
+                    value = "${appearance.backgroundOpacity}%",
+                    enabled = stylingEnabled,
+                    onActivate = {
+                        onPresentPicker(
+                            HudPickerPresentation(
+                                title = backgroundOpacityLabel,
+                                options = TvSubtitleAppearanceOptions.percentOptions(
+                                    OPACITY_STEPS,
+                                    appearance.backgroundOpacity,
+                                ).map { HudPickerOption(it.toString(), "$it%") },
+                                selectedId = appearance.backgroundOpacity.toString(),
+                                onSelect = { id ->
+                                    id.toIntOrNull()?.let { percent -> onEditAppearance { it.copy(backgroundOpacity = percent) } }
+                                },
+                            ),
+                        )
+                    },
+                )
+                HudFocusedSettingRow(
+                    label = stringResource(CommonR.string.player_hud_subtitleOutline),
+                    value = onOffLabel(appearance.textOutline),
+                    enabled = stylingEnabled,
+                    showsChevron = false,
+                    onActivate = { onEditAppearance { it.copy(textOutline = !it.textOutline) } },
+                )
+                if (appearance.textOutline) {
+                    HudSwatchRow(
+                        label = stringResource(CommonR.string.player_subtitles_style_outlineColor),
+                        swatches = OUTLINE_COLOR_SWATCHES,
+                        selectedHex = appearance.textOutlineColor,
+                        swatchLabel = { hex -> TvSubtitleAppearanceOptions.outlineColorLabel(hex, labelResources) },
+                        enabled = stylingEnabled,
+                        onSelect = { hex -> onEditAppearance { it.copy(textOutlineColor = hex) } },
+                    )
+                }
+                val subtitlePositionTitle = stringResource(CommonR.string.player_hud_subtitlePositionTitle)
+                HudFocusedSettingRow(
+                    label = stringResource(CommonR.string.player_subtitles_style_position),
+                    value = positions.firstOrNull { it.first == appearance.position }?.second
+                        ?: appearance.position.name,
+                    enabled = geometryEnabled,
+                    focusRequester = entryFocus(CommonR.string.player_subtitles_style_position),
+                    modifier = entryModifier(CommonR.string.player_subtitles_style_position),
+                    onActivate = {
+                        onPresentPicker(
+                            HudPickerPresentation(
+                                title = subtitlePositionTitle,
+                                options = positions.map { HudPickerOption(it.first.name, it.second) },
+                                selectedId = appearance.position.name,
+                                onSelect = { id ->
+                                    positions.firstOrNull { it.first.name == id }?.let { (position) ->
+                                        onEditAppearance { it.copy(position = position) }
+                                    }
+                                },
+                            ),
+                        )
+                    },
+                )
+                styleNote?.let { note -> HudNote(stringResource(note)) }
+            }
+        }
+
+        HudSubtitlePage.Brightness -> if (brightness != null) {
+            HudSubtitlePreview(appearance = appearance, brightness = brightness.effectivePercent)
+            HudMenuSection(header = stringResource(CommonR.string.player_subtitles_brightness)) {
+                // The range on screen first, as on the menu.
+                val ranges = listOf(brightness.activeRange) +
+                    SubtitleDynamicRange.entries.filter { it != brightness.activeRange }
+                ranges.forEachIndexed { index, range ->
+                    // Keyed by range so focus stays on the range the user is
+                    // on when the active range changes and rows reorder.
+                    key(range) {
+                        HudBrightnessRow(
+                            // "Dolby Vision Brightness" for the range on
+                            // screen, "SDR Brightness" for the others (tvOS).
+                            label = if (range == brightness.activeRange) {
+                                stringResource(
+                                    CommonR.string.player_subtitles_brightnessActiveRange,
+                                    stringResource(hudBrightnessRangeLabel(range)),
+                                )
+                            } else {
+                                stringResource(hudBrightnessSettingsLabel(range))
+                            },
+                            range = range,
+                            brightness = brightness,
+                            enabled = brightnessEnabled,
+                            focusRequester = pageEntryFocus.takeIf { index == 0 },
+                            modifier = if (index == 0) Modifier.trackPageFocus("page:entry") else Modifier,
+                            onPresentPicker = onPresentPicker,
+                        )
+                    }
+                }
+                HudFocusedSettingRow(
+                    label = stringResource(CommonR.string.settings_subtitles_thisDeviceOnly),
+                    value = onOffLabel(brightness.deviceOverride),
+                    enabled = brightnessEnabled,
+                    showsChevron = false,
+                    onActivate = { brightness.onDeviceOverrideChanged(!brightness.deviceOverride) },
+                )
+                HudNote(
+                    stringResource(
+                        if (brightness.deviceOverride) CommonR.string.settings_subtitles_thisDeviceOnlyOnCaption
+                        else CommonR.string.settings_subtitles_thisDeviceOnlyOffCaption,
+                    ),
+                )
+                HudNote(stringResource(CommonR.string.player_subtitles_brightnessNote))
+            }
+        }
+    }
+}
+
+
+/** What reaches the screen in a few words, a row each. The exact figures are in Stats. */
+@Composable
+internal fun tvPlayingFacts(
+    stats: PlayerStatsSnapshot,
+    playbackPlan: PlaybackExecutionPlan?,
+    audioLabel: String?,
+    subtitleLabel: String,
+): List<Pair<String, String>> {
+    val videoLabel = stringResource(CommonR.string.player_hud_video)
+    val audioRowLabel = stringResource(CommonR.string.player_hud_audio)
+    val subtitlesLabel = stringResource(CommonR.string.player_hud_subtitles)
+    val playbackLabel = stringResource(CommonR.string.player_hud_playback)
+    val playMethod = playMethodLabel(playbackPlan, isOffline = false, LocalResources.current)
+    return buildList {
+        listOfNotNull(tvResolutionClass(stats.videoWidth, stats.videoHeight), playbackPlan.validatedHdrBadge())
+            .takeIf { it.isNotEmpty() }?.let { add(videoLabel to it.joinToString(" · ")) }
+        (audioLabel ?: audioFormatShortName(stats.audioCodec))?.let { add(audioRowLabel to it) }
+        // The adapter's COMMITTED identity, exactly as the Subtitles menu reads it.
+        add(subtitlesLabel to subtitleLabel)
+        playMethod?.let { add(playbackLabel to it) }
+    }
+}
+
+/**
+ * "4K", "1080p" and so on. Either side reaching a class's size is enough: a
+ * scope crop of a 1080p master (1920×800) and a 4:3 picture (1440×1080) are
+ * both 1080p.
+ */
+internal fun tvResolutionClass(width: Int?, height: Int?): String? = when {
+    width == null || height == null -> null
+    width >= 3_800 || height >= 2_100 -> "4K"
+    width >= 2_500 || height >= 1_400 -> "1440p"
+    width >= 1_900 || height >= 1_060 -> "1080p"
+    width >= 1_260 || height >= 700 -> "720p"
+    else -> "${height}p"
+}
+
+private fun PlaybackExecutionPlan?.validatedHdrBadge(): String? {
+    val claims = this?.claims?.video ?: return null
+    return when {
+        claims.dolbyVision -> "Dolby Vision"
+        claims.hdr10Plus -> "HDR10+"
+        claims.hdr10 -> "HDR10"
+        claims.hlg -> "HLG"
+        else -> null
+    }
+}
+
+/** A section label inside a pane, inset to line up with row text. */
+@Composable
+private fun HudEyebrow(text: String, modifier: Modifier = Modifier, trailing: String? = null) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = HudRowPadding, end = HudRowPadding, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text.displayUppercase(),
+            style = TvPlayerType.Eyebrow,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            Text(text = trailing, style = TvPlayerType.Figures, maxLines = 1)
+        }
+    }
+}
+
+/** A small uppercase tag: SDH, FORCED, a resolution, an HDR format. */
+@Composable
+private fun HudChip(text: String, onPaper: Boolean = false) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (onPaper) TvPlayerChrome.Ink.copy(alpha = 0.10f) else TvPlayerChrome.Chip)
+            .padding(horizontal = 5.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = text.uppercase(),
+            style = TvPlayerType.Chip,
+            color = if (onPaper) TvPlayerChrome.InkMuted else TvPlayerType.Chip.color,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Stats pane: what is playing on the left, whether it is keeping up and the
+ * player's internals on the right. Two columns, so each value stays near its
+ * label on a wide screen.
+ */
+@Composable
+internal fun HudStatsPane(sections: List<PlaybackStatsSection>, modifier: Modifier = Modifier) {
+    if (sections.isEmpty()) {
+        HudEmptyStatePane(stringResource(CommonR.string.player_hud_statsUnavailable), modifier)
+        return
+    }
+    Row(
+        modifier = modifier.fillMaxWidth().drawBehind {
+            drawRect(Color.White.copy(alpha = 0.12f), Offset(center.x, 0f), Size(0.5.dp.toPx(), size.height))
+        },
+        horizontalArrangement = Arrangement.spacedBy(34.dp),
+    ) {
+        HudStatsGrid(sections.take(1), Modifier.weight(1f))
+        HudStatsGrid(sections.drop(1), Modifier.weight(1f))
+    }
+}
+
+/**
+ * Labels that end where the values begin, as in Apple TV's stats. The first
+ * column is as wide as its longest label, and a value that takes a second line
+ * keeps its label beside the first.
+ */
+@Composable
+private fun HudStatsGrid(sections: List<PlaybackStatsSection>, modifier: Modifier = Modifier) {
+    val text = TvPlayerType.CardDetail.copy(fontSize = 11.6.sp, lineHeight = 14.sp)
+    val heading = text.copy(
+        color = Color.White.copy(alpha = 0.52f), fontSize = 7.6.sp, lineHeight = 9.sp, fontWeight = FontWeight.SemiBold,
+    )
+    val label = text.copy(color = Color.White.copy(alpha = 0.74f))
+    val value = text.copy(color = Color.White, fontWeight = FontWeight.Normal)
+    Layout(
+        content = {
+            sections.forEach { section ->
+                Text(text = section.title.displayUppercase(), style = heading, maxLines = 1)
+                Text(text = "", style = heading)
+                section.rows.forEach { row ->
+                    Text(text = row.label, style = label, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(text = row.value, style = value, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
         },
-    )
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val gap = 12.dp.roundToPx()
+        val lines = measurables.chunked(2)
+        val labels = lines.map { (label) -> label.measure(Constraints(maxWidth = constraints.maxWidth / 2)) }
+        val start = (labels.maxOfOrNull { it.width } ?: 0) + gap
+        val values = lines.map { (_, value) -> value.measure(Constraints(maxWidth = (constraints.maxWidth - start).coerceAtLeast(0))) }
+        var height = 0
+        val tops = labels.zip(values) { label, value ->
+            val baseline = maxOf(label[FirstBaseline], value[FirstBaseline])
+            val top = height
+            val labelTop = top + baseline - label[FirstBaseline]
+            val valueTop = top + baseline - value[FirstBaseline]
+            height = maxOf(labelTop + label.height, valueTop + value.height) + 5.dp.roundToPx()
+            labelTop to valueTop
+        }
+        layout(constraints.maxWidth, (height - 5.dp.roundToPx()).coerceAtLeast(0)) {
+            tops.forEachIndexed { index, (labelTop, valueTop) ->
+                labels[index].placeRelative(start - gap - labels[index].width, labelTop)
+                values[index].placeRelative(start, valueTop)
+            }
+        }
+    }
 }
+
+/**
+ * Locale-independent option id for a playback speed. `"%.2f".format(...)` uses
+ * the default locale, which on comma-decimal locales emits "1,25" — that never
+ * round-trips through `toDoubleOrNull()`, silently no-op'ing the selection.
+ * Format with [Locale.ROOT] so the id always matches on commit.
+ */
+private fun speedOptionId(speed: Double): String =
+    String.format(java.util.Locale.ROOT, "%.2f", speed)
+
+/**
+ * 1.0 -> "1×", 1.25 -> "1.25×", 2.0 -> "2×": no trailing zero, as on the phone,
+ * in the app language's digits and decimal separator. Only the label is
+ * localized; [speedOptionId] stays dot-formatted for the commit.
+ */
+private fun formatTvPlaybackSpeed(speed: Double): String =
+    "${LocaleFormat.decimal(speed, maxFractionDigits = 2)}×"
+
+/** What the sleep timer offers, in minutes, as on tvOS. 0 is Off. */
+private val SLEEP_TIMER_CHOICES = listOf(0, 5, 15, 30, 45, 60, 120)
+
+/** The choice a running timer is checked at: the shortest that covers what is left. */
+internal fun sleepTimerChoice(remainingSeconds: Int): Int {
+    val minutes = (remainingSeconds + 59) / 60
+    return SLEEP_TIMER_CHOICES.firstOrNull { it >= minutes } ?: SLEEP_TIMER_CHOICES.last()
+}
+
+@Composable
+private fun sleepTimerLabel(minutes: Int): String = when {
+    minutes == 0 -> stringResource(CommonR.string.player_sleepTimer_off)
+    minutes < 60 -> pluralStringResource(CommonR.plurals.player_sleepTimer_minutes, minutes, minutes)
+    else -> pluralStringResource(CommonR.plurals.player_sleepTimer_hours, minutes / 60, minutes / 60)
+}
+
+/** "14:59", and more than an hour in minutes too. */
+internal fun formatSleepRemaining(totalSeconds: Int): String =
+    totalSeconds.coerceAtLeast(0).let { LocaleFormat.clock(0, it / 60, it % 60) }
+
+/** "1h 4m", "48m", and "1h" for a full hour, or "1h 0m" with [showZeroMinutes]. */
+@Composable
+internal fun hoursMinutesLabel(minutes: Int, showZeroMinutes: Boolean = false): String = when {
+    minutes >= 60 && (showZeroMinutes || minutes % 60 != 0) -> stringResource(
+        CommonR.string.catalog_runtimeHoursMinutes,
+        LocaleFormat.integer(minutes / 60),
+        LocaleFormat.integer(minutes % 60),
+    )
+    minutes >= 60 -> stringResource(CommonR.string.catalog_runtimeHours, LocaleFormat.integer(minutes / 60))
+    else -> stringResource(CommonR.string.catalog_runtimeMinutesShort, LocaleFormat.integer(minutes))
+}
+
+/** Aspect (video-gravity) option labels — mirrors tvOS VideoGravity. */
+@StringRes
+internal fun fillModeLabel(mode: VideoFillMode): Int = when (mode) {
+    VideoFillMode.Fit -> CommonR.string.player_aspect_fit
+    VideoFillMode.Zoom -> CommonR.string.player_aspect_fill
+    VideoFillMode.Stretch -> CommonR.string.player_aspect_stretch
+}
+
+@Composable
+private fun onOffLabel(value: Boolean): String =
+    stringResource(if (value) CommonR.string.options_on else CommonR.string.options_off)
 
 /** "White · Box": the two appearance facts a viewer recognizes at a glance. */
 @Composable
@@ -2042,10 +2109,14 @@ internal data class TvSubtitleRowParts(
 
 /**
  * Splits a [subtitleChoiceLabel] into its title, chips and detail. The label
- * writes "Forced" in the app language, so the caller passes that word
- * ([forcedLabel]) to find the chip in any language.
+ * writes "Forced" and "SDH" in the app language, so the caller passes those
+ * words ([forcedLabel], [sdhLabel]) to find the chips in any language.
  */
-internal fun tvSubtitleRowParts(label: String, forcedLabel: String = "Forced"): TvSubtitleRowParts {
+internal fun tvSubtitleRowParts(
+    label: String,
+    forcedLabel: String = "Forced",
+    sdhLabel: String = "SDH",
+): TvSubtitleRowParts {
     val separator = listOf(" — ", " • ").firstOrNull { it in label }
     val title = separator?.let { label.substringBefore(it) } ?: label
     val facts = separator
@@ -2055,7 +2126,11 @@ internal fun tvSubtitleRowParts(label: String, forcedLabel: String = "Forced"): 
         ?.filter(String::isNotEmpty)
         .orEmpty()
     fun chipName(fact: String): String? =
-        TvSubtitleChipNames[fact.lowercase(java.util.Locale.US)] ?: "Forced".takeIf { fact == forcedLabel }
+        TvSubtitleChipNames[fact.lowercase(java.util.Locale.US)] ?: when (fact) {
+            forcedLabel -> "Forced"
+            sdhLabel -> "SDH"
+            else -> null
+        }
     val chips = facts.mapNotNull(::chipName)
     val aiKind = facts.firstNotNullOfOrNull { fact -> TvSubtitleAiKinds[fact.lowercase(java.util.Locale.US)] }
     val detail = facts
@@ -2096,6 +2171,7 @@ private val TvSubtitleAiKindLabels = mapOf(
  * One inline subtitle track: a check column, the language with its chips,
  * and the format and source on the right. Select switches to it at once.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HudSubtitleTrackRow(
     row: TvSubtitleHudRow,
@@ -2104,6 +2180,7 @@ private fun HudSubtitleTrackRow(
     focusRequester: FocusRequester?,
     onFocused: () -> Unit,
     onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
@@ -2111,10 +2188,10 @@ private fun HudSubtitleTrackRow(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val colors = hudRowColors(focused = isFocused, current = row.checked)
     val forcedLabel = stringResource(CommonR.string.detail_trackForced)
-    val parts = remember(row.label, forcedLabel) { tvSubtitleRowParts(row.label, forcedLabel) }
+    val sdhLabel = stringResource(CommonR.string.detail_trackSdh)
+    val parts = remember(row.label, forcedLabel, sdhLabel) { tvSubtitleRowParts(row.label, forcedLabel, sdhLabel) }
     val unsupportedFormat = stringResource(CommonR.string.subtitle_trackUnsupportedFormat)
     val aiKind = parts.aiKind?.let { kind -> TvSubtitleAiKindLabels[kind]?.let { stringResource(it) } ?: kind }
-    // The AI kind leads so it survives the detail's ellipsis.
     val detail = listOfNotNull(
         aiKind,
         row.status ?: unsupportedFormat.takeIf { row.unplayable } ?: syncStatus,
@@ -2128,7 +2205,7 @@ private fun HudSubtitleTrackRow(
     LaunchedEffect(Unit) { if (row.checked) bringIntoViewRequester.bringIntoView() }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .bringIntoViewRequester(bringIntoViewRequester)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
@@ -2146,37 +2223,39 @@ private fun HudSubtitleTrackRow(
                 indication = null,
             ) { onSelect() }
             .semantics { selected = row.checked }
-            .padding(horizontal = HudRowPadding, vertical = 4.dp),
+            .padding(horizontal = HudRowPadding, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         HudCheckSlot(checked = row.checked, tint = colors.content)
-        // The title side takes what the detail leaves; the detail is short
-        // ("SRT · External") and capped, so a long name ellipsizes first.
-        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = parts.title,
-                style = TvPlayerType.Row,
-                color = colors.content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            parts.chips.forEach { chip ->
-                Spacer(modifier = Modifier.width(6.dp))
-                HudChip(TvSubtitleChipLabels[chip]?.let { stringResource(it) } ?: chip, onPaper = isFocused)
+        // The detail sits at the end of the row ("SRT · External"). One that
+        // carries the track's own title and doesn't fit there moves to a
+        // second line, as on Apple TV, so the title is never cut short.
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = parts.title,
+                    style = TvPlayerType.Row,
+                    color = colors.content,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                parts.chips.forEach { chip ->
+                    Spacer(modifier = Modifier.width(6.dp))
+                    HudChip(TvSubtitleChipLabels[chip]?.let { stringResource(it) } ?: chip, onPaper = isFocused)
+                }
+                Spacer(modifier = Modifier.width(12.dp))
             }
-        }
-        if (detail != null) {
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = detail,
-                style = TvPlayerType.RowDetail,
-                color = colors.detail,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.widthIn(max = 168.dp),
-            )
+            if (detail != null) {
+                Text(
+                    text = detail,
+                    style = TvPlayerType.RowDetail,
+                    color = colors.detail,
+                )
+            }
         }
     }
 }
@@ -2190,6 +2269,8 @@ private fun HudSubtitleTrackRow(
 private fun HudSubtitlePreview(
     appearance: SubtitleAppearance,
     modifier: Modifier = Modifier,
+    /** Percent; the sample dims the way the player dims the cue. */
+    brightness: Int = 100,
 ) {
     val safe = appearance.sanitized()
     val decoration = TvSubtitleAppearanceOptions.previewDecoration(safe)
@@ -2198,15 +2279,15 @@ private fun HudSubtitlePreview(
     val fontFamily = ArabicSubtitleTypeface.previewFontFamily(LocalContext.current, safe.fontFamily, previewText)
     val foreground = hexToColor(safe.fontColor).copy(
         alpha = TvSubtitleAppearanceOptions.previewOpacityAlpha(safe.textOpacity, floor = 1),
-    )
-    val outline = hexToColor(safe.textOutlineColor)
+    ).withSubtitleBrightness(brightness)
+    val outline = hexToColor(safe.textOutlineColor).withSubtitleBrightness(brightness)
     val backgroundColor = hexToColor(safe.backgroundColor).copy(
         alpha = if (safe.backgroundStyle == SubtitleBackgroundStylePreset.Box) {
             TvSubtitleAppearanceOptions.previewOpacityAlpha(safe.backgroundOpacity, floor = 0)
         } else {
             0f
         },
-    )
+    ).withSubtitleBrightness(brightness)
     val textStyle = TvPlayerType.Row.copy(
         fontSize = fontSize,
         lineHeight = fontSize * 1.18f,
@@ -2365,6 +2446,48 @@ private fun StyleColorSwatch(
     }
 }
 
+/** One range's brightness; Select opens a 10–100% picker. */
+@Composable
+private fun HudBrightnessRow(
+    label: String,
+    range: SubtitleDynamicRange,
+    brightness: TvHudSubtitleBrightness,
+    enabled: Boolean,
+    onPresentPicker: (HudPickerPresentation) -> Unit,
+    focusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
+) {
+    val current = brightness.brightness.forRange(range)
+    HudFocusedSettingRow(
+        label = label,
+        value = "$current%",
+        enabled = enabled,
+        focusRequester = focusRequester,
+        modifier = modifier,
+        onActivate = {
+            onPresentPicker(
+                HudPickerPresentation(
+                    title = label,
+                    options = TvSubtitleAppearanceOptions.percentOptions(
+                        TvSubtitleAppearanceOptions.BRIGHTNESS_PERCENT_STEPS,
+                        current,
+                    ).reversed().map { HudPickerOption(it.toString(), "$it%") },
+                    selectedId = current.toString(),
+                    onSelect = { id -> id.toIntOrNull()?.let { brightness.onChange(range, it) } },
+                ),
+            )
+        },
+    )
+}
+
+private fun hudBrightnessRangeLabel(range: SubtitleDynamicRange): Int =
+    TvSubtitleAppearanceOptions.BRIGHTNESS_RANGES.first { it.first == range }.third
+
+/** "SDR Brightness": a range's own setting name. */
+@StringRes
+private fun hudBrightnessSettingsLabel(range: SubtitleDynamicRange): Int =
+    TvSubtitleAppearanceOptions.BRIGHTNESS_RANGES.first { it.first == range }.second
+
 /** A line of explanation under the rows it qualifies. Never takes focus. */
 @Composable
 private fun HudNote(text: String) {
@@ -2414,26 +2537,33 @@ private fun delayLabel(valueMs: Int): String =
  * would fire dialogs during plain traversal).
  */
 @Composable
-private fun HudActionRow(
+internal fun HudActionRow(
     label: String,
     icon: ImageVector,
     enabled: Boolean = true,
+    focusRequester: FocusRequester? = null,
+    /** The menu's entry point, when this row is its first. */
+    entryFocusRequester: FocusRequester? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val colors = hudRowColors(focused = isFocused)
+    val rowAlpha = if (enabled) 1f else 0.35f
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .then(if (entryFocusRequester != null) Modifier.focusRequester(entryFocusRequester) else Modifier)
+            .graphicsLayer { alpha = rowAlpha }
             .hudRow(colors.background)
             .clickable(enabled = enabled, interactionSource = interactionSource, indication = null) { onClick() }
             .padding(horizontal = HudRowPadding, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = colors.content, modifier = Modifier.size(19.dp))
-        Spacer(modifier = Modifier.width(9.dp))
+        HudRowIcon(icon, colors.content)
         Text(
             text = label,
             style = TvPlayerType.Row,
@@ -2475,7 +2605,7 @@ private fun hudRowColors(focused: Boolean, current: Boolean = false): HudRowColo
     )
 }
 
-/** The shared row ground: 34dp tall, a 10dp radius, filled by state. */
+/** The shared row ground, filled by state. */
 private fun Modifier.hudRow(background: Color): Modifier =
     heightIn(min = HudRowHeight)
         .clip(RoundedCornerShape(HudRowCorner))
@@ -2497,9 +2627,14 @@ private fun HudCheckSlot(checked: Boolean, tint: Color) {
 }
 
 @Composable
+private fun HudRowIcon(icon: ImageVector, tint: Color) {
+    Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.padding(end = 9.dp).size(19.dp))
+}
+
+@Composable
 private fun HudChevron(tint: Color) {
     Icon(
-        imageVector = Icons.Rounded.ChevronRight,
+        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
         contentDescription = null,
         tint = tint,
         modifier = Modifier
@@ -2543,50 +2678,6 @@ private fun Modifier.hudFadingEdges(
         }
     }
 
-private fun PlayerStatsSnapshot.hasHudRows(): Boolean = hudRows().isNotEmpty()
-
-/** A Stats row: [label] and [valueRes] are catalog text, [value] is shown when [valueRes] is null. */
-private data class HudStatRow(@StringRes val label: Int, val value: String, @StringRes val valueRes: Int? = null)
-
-private fun PlayerStatsSnapshot.hudRows(): List<HudStatRow> = buildList {
-    backendDisplayName?.let { add(HudStatRow(CommonR.string.player_stats_backend, it)) }
-    backendRoute?.let { add(HudStatRow(CommonR.string.player_hud_route, it)) }
-    subtitleRendering?.let { add(HudStatRow(CommonR.string.player_stats_subtitles, it)) }
-    // The ViewModel records "Yes"/"No"; shown in the interface language.
-    hardContainers?.let {
-        val valueRes = when (it) {
-            "Yes" -> CommonR.string.player_stats_yes
-            "No" -> CommonR.string.player_stats_no
-            else -> null
-        }
-        add(HudStatRow(CommonR.string.player_stats_hardContainers, it, valueRes))
-    }
-    videoCodec?.let { add(HudStatRow(CommonR.string.player_stats_videoCodec, it)) }
-    resolution?.let { add(HudStatRow(CommonR.string.player_stats_resolution, it)) }
-    frameRate?.let {
-        add(HudStatRow(CommonR.string.player_stats_frameRate, String.format(java.util.Locale.ROOT, "%.3f fps", it)))
-    }
-    hdrMode?.let { add(HudStatRow(CommonR.string.player_stats_hdrMode, it)) }
-    videoDecoderName?.let { add(HudStatRow(CommonR.string.player_stats_videoDecoder, it)) }
-    audioCodec?.let { add(HudStatRow(CommonR.string.player_stats_audioCodec, it)) }
-    audioDecoderName?.let { add(HudStatRow(CommonR.string.player_stats_audioDecoder, it)) }
-    // NOT the media bitrate: this is Media3's onBandwidthEstimate value, i.e.
-    // measured network throughput. Labelling it "Bitrate" read as a ~19 Mbps
-    // stream reporting 151.3 Mbps on a fast LAN, which is actively misleading
-    // in a panel whose whole job is diagnosing playback.
-    bitrateBps?.let { add(HudStatRow(CommonR.string.player_stats_estimatedBandwidth, formatBitrate(it))) }
-    if (droppedFrames > 0) add(HudStatRow(CommonR.string.player_stats_droppedFrames, droppedFrames.toString()))
-    if (audioUnderruns > 0) add(HudStatRow(CommonR.string.player_stats_audioUnderruns, audioUnderruns.toString()))
-}
-
-private fun formatBitrate(bps: Long): String = when {
-    // Locale.ROOT so the decimal separator is a dot everywhere, consistent with
-    // the rest of the HUD's formatted numbers on comma-decimal locales.
-    bps >= 1_000_000 -> String.format(java.util.Locale.ROOT, "%.1f Mbps", bps / 1_000_000.0)
-    bps >= 1_000 -> String.format(java.util.Locale.ROOT, "%.0f Kbps", bps / 1_000.0)
-    else -> "$bps bps"
-}
-
 /**
  * Empty pane used only for tabs that remain useful when their optional picker
  * data is empty, or for transient Stats rendering if analytics data disappears
@@ -2602,182 +2693,6 @@ private fun HudEmptyStatePane(message: String, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Text(text = message, style = TvPlayerType.Body)
-    }
-}
-
-/**
- * Chapters pane — the active FileVersion's chapters as a table: number,
- * title, start, length. The current chapter carries a play glyph, a tint and
- * a progress line, and the list opens on it with focus there, so the chapters
- * around "now" are one press away. Selecting a chapter seeks to its start.
- */
-@Composable
-private fun HudChaptersPane(
-    chapters: List<VersionChapter>,
-    positionSec: Double,
-    durationSec: Double,
-    onSelectChapter: (Int) -> Unit,
-    entryFocusRequester: FocusRequester,
-    modifier: Modifier = Modifier,
-) {
-    if (chapters.isEmpty()) {
-        HudEmptyStatePane(stringResource(CommonR.string.player_chapters_noneInTitle), modifier)
-        return
-    }
-    val currentIndex = chapters.indexOfLast { it.startSeconds <= positionSec }.coerceAtLeast(0)
-    val current = chapters[currentIndex]
-    val currentEnd = chapterEndSeconds(chapters, currentIndex, durationSec)
-    // Three chapters of context above the current one, as in the mockup.
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (currentIndex - 3).coerceAtLeast(0))
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        HudEyebrow(
-            text = pluralStringResource(CommonR.plurals.player_chapters_count, chapters.size, chapters.size),
-            trailing = if (currentEnd > positionSec) {
-                "${chapterTitle(current)} · ${
-                    stringResource(CommonR.string.player_chapters_timeLeft, formatTime(currentEnd - positionSec))
-                }"
-            } else {
-                null
-            },
-        )
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .hudFadingEdges(listState, top = 30.dp, bottom = 40.dp),
-        ) {
-            itemsIndexed(
-                chapters,
-                key = { _, chapter -> "${chapter.index}:${chapter.startSeconds}:${chapter.title}" },
-                contentType = { _, _ -> "hud-chapter" },
-            ) { idx, ch ->
-                val end = chapterEndSeconds(chapters, idx, durationSec)
-                HudChapterRow(
-                    number = idx + 1,
-                    chapter = ch,
-                    lengthSec = (end - ch.startSeconds).coerceAtLeast(0.0),
-                    progress = if (idx == currentIndex && end > ch.startSeconds) {
-                        ((positionSec - ch.startSeconds) / (end - ch.startSeconds)).toFloat().coerceIn(0f, 1f)
-                    } else {
-                        null
-                    },
-                    onSelect = { onSelectChapter(idx) },
-                    focusRequester = entryFocusRequester.takeIf { idx == currentIndex },
-                )
-            }
-        }
-    }
-}
-
-/** A chapter's end: its own end time, else the next start, else the runtime. */
-private fun chapterEndSeconds(chapters: List<VersionChapter>, index: Int, durationSec: Double): Double {
-    val chapter = chapters[index]
-    return when {
-        chapter.endSeconds > chapter.startSeconds -> chapter.endSeconds
-        index + 1 < chapters.size -> chapters[index + 1].startSeconds
-        else -> durationSec
-    }
-}
-
-@Composable
-private fun chapterTitle(chapter: VersionChapter): String =
-    chapter.title.ifBlank {
-        stringResource(CommonR.string.options_chapterNumbered, LocaleFormat.integer(chapter.index + 1))
-    }
-
-@Composable
-private fun HudChapterRow(
-    number: Int,
-    chapter: VersionChapter,
-    lengthSec: Double,
-    /** Set on the current chapter only: how far into it playback is. */
-    progress: Float?,
-    onSelect: () -> Unit,
-    focusRequester: FocusRequester? = null,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isFocused by interactionSource.collectIsFocusedAsState()
-    val isCurrent = progress != null
-    val colors = hudRowColors(focused = isFocused, current = isCurrent)
-    val numberColor = if (isFocused) TvPlayerChrome.InkMuted else TvPlayerChrome.Graphite
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
-            .heightIn(min = 35.dp)
-            .clip(RoundedCornerShape(HudRowCorner))
-            .background(colors.background)
-            .clickable(enabled = true, interactionSource = interactionSource, indication = null) { onSelect() }
-            .semantics { selected = isCurrent },
-    ) {
-        Row(
-            modifier = Modifier
-                .matchParentSize()
-                .padding(horizontal = HudRowPadding),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(modifier = Modifier.width(42.dp)) {
-                if (isCurrent && !isFocused) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(CommonR.string.player_chapters_nowPlaying),
-                        tint = TvPlayerChrome.Paper,
-                        modifier = Modifier.size(18.dp),
-                    )
-                } else {
-                    Text(
-                        text = LocaleFormat.integer(number, currentNumberLocale(), minDigits = 2),
-                        style = TvPlayerType.Figures.copy(fontWeight = FontWeight.SemiBold),
-                        color = numberColor,
-                    )
-                }
-            }
-            Text(
-                text = chapterTitle(chapter),
-                style = TvPlayerType.Row.copy(fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium),
-                color = colors.content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = formatTime(chapter.startSeconds),
-                style = TvPlayerType.Figures,
-                color = colors.detail,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                modifier = Modifier.width(70.dp),
-            )
-            Text(
-                text = formatTime(lengthSec),
-                style = TvPlayerType.Figures,
-                color = colors.detail,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                modifier = Modifier.width(62.dp),
-            )
-        }
-        if (progress != null) {
-            // Under the title column only, so it reads as the chapter's own bar.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = HudRowPadding + 42.dp, end = HudRowPadding + 140.dp, bottom = 3.dp)
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(if (isFocused) TvPlayerChrome.Ink.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.14f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progress)
-                        .height(2.dp)
-                        .background(if (isFocused) TvPlayerChrome.Ink else TvPlayerChrome.Paper),
-                )
-            }
-        }
     }
 }
 
@@ -2799,17 +2714,19 @@ internal data class HudPickerOption(
 )
 
 /**
- * A request to present a centered picker dialog. Built by a pane row and handed
- * to the HUD, which owns the single active-dialog slot.
+ * A request to present a picker in a menu's place. Built by a menu row and
+ * handed to the HUD, which owns the single active-picker slot.
  */
 internal data class HudPickerPresentation(
     val title: String,
-    /** Names where the picker came from ("Video"); the HUD fills in its tab. */
+    /** Names where the picker came from ("Playback"); the HUD fills in its menu. */
     val eyebrow: String? = null,
     val options: List<HudPickerOption>,
     val selectedId: String,
     val focusedId: String = selectedId,
     val closeOnSelect: Boolean = true,
+    /** Choosing closes the whole HUD: set for a menu's own rows, not a style page's. */
+    val dismissesHud: Boolean = false,
     val onFocused: (String) -> Unit = {},
     val onSelect: (String) -> Unit,
 )
@@ -2861,6 +2778,7 @@ private fun HudTimingText(text: String, color: Color? = null, modifier: Modifier
     )
 }
 
+/** A delay picker, opened from a menu's own row, so a choice closes the HUD. */
 private fun delayPicker(
     title: String,
     current: Int,
@@ -2875,6 +2793,7 @@ private fun delayPicker(
         title = title,
         options = values.map { HudPickerOption(it.toString(), delayLabel(it)) },
         selectedId = current.toString(),
+        dismissesHud = true,
         onSelect = { id -> id.toIntOrNull()?.let(onSet) },
     )
 }
@@ -2889,6 +2808,7 @@ internal fun HudFocusedSettingRow(
     label: String,
     value: String,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
     colorHex: String? = null,
     focusRequester: FocusRequester? = null,
     /**
@@ -2935,6 +2855,7 @@ internal fun HudFocusedSettingRow(
             .padding(horizontal = HudRowPadding, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        icon?.let { HudRowIcon(it, colors.content) }
         // A single weighted spacer used to be the only thing between label and
         // value. Compose measures unweighted children first, so once the two
         // texts filled the row that spacer resolved to 0dp and they abutted
@@ -2983,14 +2904,14 @@ internal fun HudFocusedSettingRow(
 }
 
 /**
- * Centered modal option list mirroring tvOS `HUDPickerDialog`: an opaque card
- * with an eyebrow naming where it came from, a title, and the options, each
- * with a leading check column so the check stays visible on a focused row.
- * The card sizes to its options up to the screen, and scrolls past that.
+ * Modal option list mirroring tvOS `HUDPickerDialog`: an opaque card with an
+ * eyebrow naming where it came from, a title, and the options, each with a
+ * leading check column so the check stays visible on a focused row. The card
+ * sizes to its options up to the room it is given, and scrolls past that.
  * Focus auto-lands on the selected option and scrolls it into view, Select
- * commits the option and closes, and Back closes (handled by the HUD's key
- * handler). Options commit on explicit Select, not focus, so D-pad traversal
- * doesn't change the value.
+ * commits the option and closes (or runs [onCommit]), and Back closes
+ * (handled by the HUD's key handler). Options commit on explicit Select, not
+ * focus, so D-pad traversal doesn't change the value.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -2998,6 +2919,8 @@ internal fun HudPickerDialog(
     presentation: HudPickerPresentation,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Runs instead of [onClose] after a choice; the HUD passes its own close. */
+    onCommit: (() -> Unit)? = null,
 ) {
     val options = presentation.options
     // An action menu has no current choice, so nothing is marked selected.
@@ -3018,9 +2941,9 @@ internal fun HudPickerDialog(
     Box(
         modifier = modifier
             .then(optionFocusModifier)
-            .width(360.dp)
+            .width(HudPickerWidth)
             .heightIn(max = 470.dp)
-            .tvDialogSurface(RoundedCornerShape(HudPanelCorner))
+            .hudPanel()
             .focusGroup()
             .focusProperties { exit = { FocusRequester.Cancel } }
             .padding(start = 14.dp, end = 14.dp, top = 20.dp, bottom = 14.dp),
@@ -3054,7 +2977,7 @@ internal fun HudPickerDialog(
                             onFocused = { presentation.onFocused(option.id) },
                             onSelect = {
                                 presentation.onSelect(option.id)
-                                if (presentation.closeOnSelect) onClose()
+                                if (presentation.closeOnSelect) (onCommit ?: onClose)()
                             },
                         )
                     }
@@ -3065,12 +2988,13 @@ internal fun HudPickerDialog(
 }
 
 @Composable
-private fun HudPickerOptionRow(
+internal fun HudPickerOptionRow(
     option: HudPickerOption,
     isSelected: Boolean,
     focusRequester: FocusRequester?,
     onFocused: () -> Unit,
     onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val bringIntoViewRequester = remember { BringIntoViewRequester() }
@@ -3080,7 +3004,7 @@ private fun HudPickerOptionRow(
     val rowAlpha = if (option.enabled) 1f else 0.35f
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = rowAlpha }
             .hudRow(colors.background)
@@ -3137,15 +3061,6 @@ private fun HudPickerOptionRow(
             )
         }
     }
-}
-
-private fun formatTime(seconds: Double): String {
-    if (seconds <= 0 || seconds.isNaN()) return LocaleFormat.clock(0, 0, 0)
-    val total = seconds.toInt()
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return LocaleFormat.clock(h, m, s)
 }
 
 /** The label each intro-skip mode is offered under; the copy is contract-fixed. */

@@ -185,6 +185,15 @@ interface TokenManager {
      */
     val temporarySessionExpired: SharedFlow<String> get() = NoTemporarySessionExpiry
 
+    /**
+     * Signals an applied [saveTokens] or [saveTokensForScope], including a
+     * temporary refresh. Rejected saves and clears stay silent. Signals may
+     * coalesce, so a gateway route reads its own scope's latest bearer after
+     * registering and on each signal. Implementations without external bearer
+     * copies never emit.
+     */
+    val tokensSaved: SharedFlow<Unit> get() = NoTokensSaved
+
     suspend fun getProfileId(): String?
     suspend fun setProfileId(profileId: String?)
     suspend fun getProfileToken(): String?
@@ -229,6 +238,19 @@ interface TokenManager {
     suspend fun setProfileIdentity(profileId: String?, profileToken: String?) {
         setProfileId(profileId)
         setProfileToken(profileToken)
+    }
+
+    /**
+     * Closes the profile [scope] was captured under, with its PIN proof, on
+     * the account it was captured from, even if another account is active by
+     * now. Saved before it returns, so the end of the process can't bring the
+     * profile back. A different profile opened there since stays. Returns
+     * whether that profile was the one open now.
+     */
+    suspend fun closeProfile(scope: AuthScopeSnapshot): Boolean {
+        if (getProfileId() != scope.profileId) return false
+        setProfileIdentity(null, null)
+        return true
     }
     suspend fun getServerUrl(): String
     suspend fun setServerUrl(url: String)
@@ -390,3 +412,4 @@ interface TokenManager {
 }
 
 private val NoTemporarySessionExpiry: SharedFlow<String> = MutableSharedFlow<String>().asSharedFlow()
+private val NoTokensSaved: SharedFlow<Unit> = MutableSharedFlow<Unit>().asSharedFlow()

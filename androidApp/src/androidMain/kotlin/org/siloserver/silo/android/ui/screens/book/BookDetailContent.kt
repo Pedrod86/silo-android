@@ -1,5 +1,6 @@
 package org.siloserver.silo.android.ui.screens.book
 
+import org.siloserver.silo.android.ui.navigation.rememberDetailListState
 import org.siloserver.silo.android.ui.screens.detail.LocalDetailActionsReady
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,7 +55,6 @@ import org.siloserver.silo.model.ebook.bookFormatFromEbookVersion
 import org.siloserver.silo.model.ebook.ebookFormatDisplayName
 import org.siloserver.silo.model.ebook.ebookFormatSupport
 import org.siloserver.silo.model.ebook.isSupportedEbookVersion
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
@@ -132,6 +132,8 @@ fun BookDetailContent(
     onFavoriteClick: () -> Unit,
     onWatchlistClick: () -> Unit,
     onDownloadClick: (() -> Unit)? = null,
+    /** The server hasn't said yet whether this viewer may download. */
+    isDownloadLoading: Boolean = false,
     onOpenExternalClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -154,7 +156,7 @@ fun BookDetailContent(
     // Clear the status bar / camera cutout so the cover + title aren't tucked
     // under it (matches the audiobook detail).
     val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val feedState = rememberLazyListState()
+    val feedState = rememberDetailListState()
     // Feed the pinned header (see DetailScrollState).
     val detailScroll = LocalDetailScrollState.current
     if (detailScroll != null) {
@@ -295,7 +297,7 @@ fun BookDetailContent(
                         when {
                             isDownloaded -> stringResource(CommonR.string.audiobook_detail_downloaded)
                             downloadProgress != null -> stringResource(CommonR.string.audiobook_detail_cancelDownload)
-                            canDownloadSelectedVersion || !LocalDetailActionsReady.current ->
+                            canDownloadSelectedVersion || isDownloadLoading || !LocalDetailActionsReady.current ->
                                 stringResource(CommonR.string.audiobook_detail_download)
                             else -> stringResource(CommonR.string.audiobook_detail_downloadUnavailable)
                         },

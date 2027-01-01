@@ -4,7 +4,10 @@ import androidx.compose.runtime.Composable
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.i18n.LocaleFormat
 import org.siloserver.silo.common.i18n.isRightToLeftText
+import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.EpisodeLabel
+import org.siloserver.silo.model.catalog.cardYears
+import org.siloserver.silo.model.section.episodeCardLabel
 import org.siloserver.silo.common.i18n.text
 
 /**
@@ -74,6 +77,19 @@ internal fun tvEpisodeTitleLine(
         name == null -> tag
         else -> "$tag \u2022 ${bidiIsolated(name, isRightToLeftText())}"
     }
+}
+
+/** A grid card's title, and the line under it: an episode's code and title, or the years. */
+internal class TvCardCaption(val title: String, val line: String?)
+
+/** An episode leads with its series, then [tvEpisodeTitleLine], as in a Home row. */
+@Composable
+internal fun BrowseItem.tvCardCaption(): TvCardCaption {
+    val label = episodeCardLabel() ?: return TvCardCaption(title, line = cardYears()?.text())
+    return TvCardCaption(
+        title = label.seriesTitle,
+        line = tvEpisodeTitleLine(seasonNumber, episodeNumber, label.episodeTitle.orEmpty(), episodeLabels, airDate),
+    )
 }
 
 /**

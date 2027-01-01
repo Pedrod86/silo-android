@@ -14,12 +14,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -35,8 +37,24 @@ import androidx.compose.ui.unit.dp
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.model.settings.SubtitleBackgroundStylePreset
+import org.siloserver.silo.model.settings.SubtitleBrightness
+import org.siloserver.silo.model.settings.SubtitleDynamicRange
 import org.siloserver.silo.model.settings.SubtitleFontSizePreset
 import org.siloserver.silo.model.settings.SubtitlePositionPreset
+
+/**
+ * What the sheet's Brightness group shows and edits. [activeRange] is the
+ * dynamic range on screen, listed first; [enabled] is false while captions
+ * follow the system style, which is never dimmed.
+ */
+data class SubtitleBrightnessControls(
+    val brightness: SubtitleBrightness,
+    val activeRange: SubtitleDynamicRange,
+    val deviceOverride: Boolean,
+    val enabled: Boolean,
+    val onChange: (SubtitleDynamicRange, Int) -> Unit,
+    val onDeviceOverrideChanged: (Boolean) -> Unit,
+)
 
 /**
  * Editor for the user's [SubtitleAppearance]: size, font, colors, background,
@@ -64,10 +82,16 @@ fun SubtitleStyleSheet(
     // Back affordance: hands over to the settings menu (wired in PlayerOverlay).
     onBack: (() -> Unit)? = null,
     tabletopPaneHeight: Dp? = null,
+    // Null hides the group, for a server that predates subtitle brightness.
+    brightness: SubtitleBrightnessControls? = null,
+    // Use system captions takes everything but the font and position from the
+    // device, so the controls it overrides are locked.
+    followsSystemCaptions: Boolean = false,
 ) {
     if (!isVisible) return
 
     val controller = rememberPlayerMenuController(onDismiss)
+    val stylingEnabled = !followsSystemCaptions
 
     PlayerMenu(controller = controller, tabletopPaneHeight = tabletopPaneHeight) {
         PlayerPanelHeader(
@@ -77,14 +101,21 @@ fun SubtitleStyleSheet(
             backDescription = stringResource(CommonR.string.player_menu_backToSettings),
         )
         PlayerMenuScrollColumn(horizontalPadding = 18.dp) {
+            if (followsSystemCaptions) {
+                PlayerFootnote(stringResource(CommonR.string.player_subtitles_systemCaptionsNote))
+            }
+            if (brightness != null) SubtitleBrightnessGroup(brightness)
+
             val sizeIndex = FONT_SIZES.indexOfFirst { it.first == appearance.fontSize }
             PlayerFieldLabel(
                 stringResource(CommonR.string.player_subtitles_style_size),
                 FONT_SIZES.getOrNull(sizeIndex)?.let { stringResource(it.third) },
+                enabled = stylingEnabled,
             )
             PlayerChoiceSegments(
                 options = FONT_SIZES.map { stringResource(it.second) },
                 selectedIndex = sizeIndex,
+                enabled = stylingEnabled,
                 onSelect = { index -> onUpdate { it.copy(fontSize = FONT_SIZES[index].first).sanitized() } },
             )
 
@@ -103,10 +134,12 @@ fun SubtitleStyleSheet(
             PlayerFieldLabel(
                 stringResource(CommonR.string.player_subtitles_style_textColor),
                 TEXT_COLORS.getOrNull(textColorIndex)?.let { stringResource(it.second) },
+                enabled = stylingEnabled,
             )
             PlayerSwatchRow(
                 colors = TEXT_COLORS.map { hexToComposeColor(it.first) to stringResource(it.second) },
                 selectedIndex = textColorIndex,
+                enabled = stylingEnabled,
                 onSelect = { index -> onUpdate { it.copy(fontColor = TEXT_COLORS[index].first).sanitized() } },
             )
 
@@ -115,6 +148,7 @@ fun SubtitleStyleSheet(
                     label = stringResource(CommonR.string.player_subtitles_style_textOpacity),
                     value = appearance.textOpacity,
                     min = 1,
+                    enabled = stylingEnabled,
                     onChange = { value -> onUpdate { it.copy(textOpacity = value).sanitized() } },
                 )
             }
@@ -123,10 +157,12 @@ fun SubtitleStyleSheet(
             PlayerFieldLabel(
                 stringResource(CommonR.string.player_subtitles_style_background),
                 BACKGROUND_STYLES.getOrNull(backgroundIndex)?.let { stringResource(it.second) },
+                enabled = stylingEnabled,
             )
             PlayerChoiceSegments(
                 options = BACKGROUND_STYLES.map { stringResource(it.second) },
                 selectedIndex = backgroundIndex,
+                enabled = stylingEnabled,
                 onSelect = { index ->
                     onUpdate { it.copy(backgroundStyle = BACKGROUND_STYLES[index].first).sanitized() }
                 },
@@ -138,10 +174,12 @@ fun SubtitleStyleSheet(
             PlayerFieldLabel(
                 stringResource(CommonR.string.player_subtitles_style_backgroundColor),
                 BACKGROUND_COLORS.getOrNull(backgroundColorIndex)?.let { stringResource(it.second) },
+                enabled = stylingEnabled,
             )
             PlayerSwatchRow(
                 colors = BACKGROUND_COLORS.map { hexToComposeColor(it.first) to stringResource(it.second) },
                 selectedIndex = backgroundColorIndex,
+                enabled = stylingEnabled,
                 onSelect = { index ->
                     onUpdate { it.copy(backgroundColor = BACKGROUND_COLORS[index].first).sanitized() }
                 },
@@ -151,6 +189,7 @@ fun SubtitleStyleSheet(
                 label = stringResource(CommonR.string.player_subtitles_style_backgroundOpacity),
                 value = appearance.backgroundOpacity,
                 min = 0,
+                enabled = stylingEnabled,
                 onChange = { value -> onUpdate { it.copy(backgroundOpacity = value).sanitized() } },
             )
 
@@ -159,6 +198,7 @@ fun SubtitleStyleSheet(
                 PlayerSwitchRow(
                     label = stringResource(CommonR.string.player_subtitles_style_textOutline),
                     checked = appearance.textOutline,
+                    enabled = stylingEnabled,
                     onCheckedChange = { value -> onUpdate { it.copy(textOutline = value).sanitized() } },
                 )
             }
@@ -169,10 +209,12 @@ fun SubtitleStyleSheet(
                 PlayerFieldLabel(
                     stringResource(CommonR.string.player_subtitles_style_outlineColor),
                     BACKGROUND_COLORS.getOrNull(outlineIndex)?.let { stringResource(it.second) },
+                    enabled = stylingEnabled,
                 )
                 PlayerSwatchRow(
                     colors = BACKGROUND_COLORS.map { hexToComposeColor(it.first) to stringResource(it.second) },
                     selectedIndex = outlineIndex,
+                    enabled = stylingEnabled,
                     onSelect = { index ->
                         onUpdate { it.copy(textOutlineColor = BACKGROUND_COLORS[index].first).sanitized() }
                     },
@@ -195,6 +237,57 @@ fun SubtitleStyleSheet(
 }
 
 /**
+ * Brightness for the range on screen first (titled with that range, e.g.
+ * "HDR Brightness"), then the other two, then this group's own "Only on This
+ * Device". Every subtitle kind dims, so the note says so.
+ */
+@Composable
+private fun SubtitleBrightnessGroup(controls: SubtitleBrightnessControls) {
+    PlayerFieldLabel(stringResource(CommonR.string.player_subtitles_brightness), null)
+    val ordered = listOf(controls.activeRange) + SubtitleDynamicRange.entries.filter { it != controls.activeRange }
+    ordered.forEachIndexed { index, range ->
+        // Keyed by range so a typed draft and its commit-on-dispose stay with
+        // their range when the active range changes and the rows reorder.
+        key(range) {
+            val rangeName = stringResource(BRIGHTNESS_RANGE_LABELS.getValue(range))
+            PercentField(
+                label = if (index == 0) {
+                    stringResource(CommonR.string.player_subtitles_brightnessActiveRange, rangeName)
+                } else {
+                    rangeName
+                },
+                value = controls.brightness.forRange(range),
+                min = SubtitleBrightness.MIN,
+                enabled = controls.enabled,
+                onChange = { value -> controls.onChange(range, value) },
+            )
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    PlayerGroup {
+        PlayerSwitchRow(
+            label = stringResource(CommonR.string.settings_subtitles_thisDeviceOnly),
+            checked = controls.deviceOverride,
+            onCheckedChange = controls.onDeviceOverrideChanged,
+            enabled = controls.enabled,
+        )
+    }
+    PlayerFootnote(
+        stringResource(
+            if (controls.deviceOverride) CommonR.string.settings_subtitles_thisDeviceOnlyOnCaption
+            else CommonR.string.settings_subtitles_thisDeviceOnlyOffCaption,
+        ),
+    )
+    PlayerFootnote(stringResource(CommonR.string.player_subtitles_brightnessNote))
+}
+
+private val BRIGHTNESS_RANGE_LABELS = mapOf(
+    SubtitleDynamicRange.Sdr to CommonR.string.player_subtitles_brightnessSdr,
+    SubtitleDynamicRange.Hdr to CommonR.string.player_subtitles_brightnessHdr,
+    SubtitleDynamicRange.DolbyVision to CommonR.string.player_subtitles_brightnessDolbyVision,
+)
+
+/**
  * A typed percentage (`min`-100), for controls where dragging a slider is more
  * fiddly than typing the number — opacity wants precision at the low end where
  * a few percent is the difference between legible and not.
@@ -205,6 +298,7 @@ private fun PercentField(
     value: Int,
     min: Int,
     onChange: (Int) -> Unit,
+    enabled: Boolean = true,
 ) {
     var text by remember(value) { mutableStateOf(value.toString()) }
     // The last value handed to onChange that `value` has not caught up with
@@ -240,13 +334,16 @@ private fun PercentField(
     }
 
     Row(
-        modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 14.dp),
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.4f)
+            .padding(start = 4.dp, end = 4.dp, top = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, style = PlayerType.FieldLabel, modifier = Modifier.weight(1f))
         BasicTextField(
             value = text,
             onValueChange = { input -> text = input.filter { it.isDigit() }.take(3) },
+            enabled = enabled,
             singleLine = true,
             textStyle = PlayerType.Value.copy(color = PlayerChrome.Paper, textAlign = TextAlign.End),
             cursorBrush = SolidColor(PlayerChrome.Paper),

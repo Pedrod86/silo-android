@@ -1,17 +1,16 @@
 package org.siloserver.silo.android.ui.components
 
+import org.siloserver.silo.android.ui.metadata.MetadataTarget
 import org.siloserver.silo.common.i18n.displayUppercase
 import org.siloserver.silo.common.ui.components.SpoilerImage
 import org.siloserver.silo.common.ui.components.DefaultArtworkKind
 import org.siloserver.silo.common.ui.components.ThumbhashImage
 import org.siloserver.silo.common.ui.components.BoxSetSleeveColors
 import org.siloserver.silo.common.ui.components.boxSetSleeves
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,10 +41,8 @@ import org.siloserver.silo.android.ui.navigation.LocalHeroSourceHandoff
 import org.siloserver.silo.android.ui.navigation.heroSharedKeyPrefix
 import org.siloserver.silo.android.ui.navigation.heroSource
 import java.util.UUID
-import org.siloserver.silo.common.cards.LocalCardPresentation
 import org.siloserver.silo.common.overlays.CardOverlayVariant
 import org.siloserver.silo.common.overlays.CardOverlays
-import org.siloserver.silo.common.overlays.CardWatchStatusBadge
 import org.siloserver.silo.common.overlays.LocalCardOverlayUiState
 import org.siloserver.silo.model.catalog.MediaItemUserState
 import org.siloserver.silo.model.catalog.isAudiobookItemType
@@ -59,27 +53,22 @@ import org.siloserver.silo.common.i18n.currentNumberLocale
 import org.siloserver.silo.common.ui.components.WatchProgressBar
 
 object MediaGridDefaults {
-    // Same minimum as the Library grid's Normal density (CatalogViewDensity),
-    // so collections and saved lists break into the same column count as
-    // Library on every screen width — 110dp tipped them into one fewer column
-    // on scaled-up displays.
-    val PosterGridMinWidth = 104.dp
     val PosterGridHorizontalSpacing = 12.dp
     val PosterGridVerticalSpacing = 16.dp
 
     /**
-     * [PosterGridMinWidth] scaled by the card-presentation poster size.
-     * Adaptive grids scale the *minimum* cell width, so the preference
-     * shifts the column count rather than the card width (a smaller min
-     * width fits more columns).
+     * The narrowest poster in a grid: the same as the Library grid's Normal
+     * density (CatalogViewDensity), so collections and saved lists break into
+     * the same column count as Library on every screen width. The card-size
+     * preference scales this minimum, so it shifts the column count rather
+     * than the card width (a smaller minimum fits more columns).
      */
     val scaledPosterGridMinWidth: Dp
-        @Composable get() =
-            PosterGridMinWidth * LocalCardPresentation.current.posterSize.posterScale
+        @Composable get() = posterGridMinWidth()
 }
 
-/** iOS `posterAspectRatio`: 2 : 3.3 (posterCardWidth 120 / height 198). */
-const val PosterArtworkAspectRatio = 2f / 3.3f
+/** Poster artwork is 2:3, so a card this shape shows all of it (iOS `posterCardWidth` 140 x 210). */
+const val PosterArtworkAspectRatio = 2f / 3f
 
 /** The artwork shape of a card for an item of [type]: audiobook covers are square everywhere, as on iOS and tvOS. */
 fun cardArtworkAspectRatio(type: String?): Float =
@@ -96,11 +85,10 @@ fun sharedArtworkAspectRatio(types: List<String?>): Float =
 /**
  * The core media poster card used throughout the app.
  *
- * 120dp × 180dp poster (2:3, matching server poster artwork) with the watch
+ * 140dp × 210dp poster (2:3, matching server poster artwork) with the watch
  * status (a check, or the episodes left) in the top-right and a thin progress
  * bar at the bottom of the artwork.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaCard(
     title: String,
@@ -117,7 +105,7 @@ fun MediaCard(
     progress: Float? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    width: Dp = 120.dp * LocalCardPresentation.current.posterSize.posterScale,
+    width: Dp = posterRowCardWidth(),
     artworkAspectRatio: Float = cardArtworkAspectRatio(type),
     overlay: OverlayData? = null,
     actions: MediaCardActions = MediaCardActions(),
@@ -150,8 +138,11 @@ fun MediaCard(
      */
     reserveTextLines: Boolean = false,
 ) {
+    val menuActions = if (actions.metadata == null && sharedContentId != null) {
+        actions.copy(metadata = MetadataTarget(sharedContentId, type.orEmpty(), title, card = true))
+    } else actions
     val overlayState = LocalCardOverlayUiState.current
-    var menuExpanded by remember { mutableStateOf(false) }
+    val menu = remember { CardMenuState() }
     // Unique per-placement hero key. Two placements of the same content id (e.g.
     // Continue Watching + a genre row) get distinct keys, so they never collide
     // in the shared-transition layout (the old flicker). Recomputed when this
@@ -164,7 +155,9 @@ fun MediaCard(
     Column(
         modifier = modifier
             .width(width)
-            .combinedClickable(
+            .cardMenuClickable(
+                menu = menu,
+                hasMenu = menuActions.hasMenu(),
                 onClick = {
                     // Record which exact placement was tapped so the detail hero
                     // pairs with this card, not a duplicate elsewhere on screen.
@@ -178,7 +171,6 @@ fun MediaCard(
                     }
                     onClick()
                 },
-                onLongClick = if (actions.isEmpty) null else { { menuExpanded = true } },
             ),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -210,27 +202,15 @@ fun MediaCard(
                 defaultArtwork = DefaultArtworkKind.forItemType(type),
             )
 
-            // Card-overlay badge layer (resolution / audio / ratings, etc.).
-            // Sits over the image but under the watch status and progress so
-            // those remain visually on top. Gated on the admin/user enable
-            // flag and only when the caller supplied overlay data.
             val hasProgressBar = progress != null && progress > 0f
-            if (overlayState.enabled && overlay != null) {
-                CardOverlays(
-                    data = overlay,
-                    prefs = overlayState.prefs,
-                    variant = CardOverlayVariant.Poster,
-                    hasProgressBar = hasProgressBar,
-                    modifier = Modifier.fillMaxSize(),
-                    cardWidth = width.takeIf { widthIsExact && it.isSpecified },
-                )
-            }
-
-            // Watched check or episodes left, top-right, on poster-shaped
-            // artwork whether or not badges are on (web CardWatchStatus).
-            if (artworkAspectRatio <= 1f) {
-                CardWatchStatusBadge(CardWatchStatus.of(userState), Modifier.fillMaxSize())
-            }
+            CardOverlays(
+                data = overlay.takeIf { overlayState.enabled },
+                prefs = overlayState.prefs,
+                variant = if (artworkAspectRatio > 1f) CardOverlayVariant.Wide else CardOverlayVariant.Poster,
+                watchStatus = CardWatchStatus.of(userState),
+                hasProgressBar = hasProgressBar && artworkAspectRatio <= 1f,
+                cardWidth = width.takeIf { widthIsExact && it.isSpecified },
+            )
 
             if (badge != null) {
                 Text(
@@ -270,6 +250,17 @@ fun MediaCard(
                     belowCornerLabel = cornerLabel != null,
                 )
             }
+            DownloadedMark(menuActions.metadata?.id, clearsProgressBar = hasProgressBar)
+
+            // In the artwork box: an open menu adds an empty child, which the spaced Column would add a gap for.
+            MediaCardContextMenu(
+                menu = menu,
+                actions = menuActions,
+                isPlayed = userState?.played == true,
+                isFavorite = userState?.isFavorite == true,
+                isNotInterested = userState?.notInterested,
+                isInWatchlist = userState?.inWatchlist == true,
+            )
         }
 
         val caption = subtitle ?: year?.takeIf { it > 0 }?.let { LocaleFormat.integer(it, currentNumberLocale()) }
@@ -284,15 +275,6 @@ fun MediaCard(
         } else {
             MediaCardTitleAndCaption(title, caption, captionMaxLines = if (subtitle != null) subtitleMaxLines else Int.MAX_VALUE)
         }
-
-        MediaCardContextMenu(
-            expanded = menuExpanded,
-            onDismiss = { menuExpanded = false },
-            actions = actions,
-            isPlayed = userState?.played == true,
-            isFavorite = userState?.isFavorite == true,
-            isInWatchlist = userState?.inWatchlist == true,
-        )
     }
 }
 
@@ -343,7 +325,7 @@ private fun MediaCardTextLinesTemplate() {
 @Composable
 fun MediaCardPlaceholder(
     modifier: Modifier = Modifier,
-    width: Dp = 120.dp * LocalCardPresentation.current.posterSize.posterScale,
+    width: Dp = posterRowCardWidth(),
     artworkAspectRatio: Float = PosterArtworkAspectRatio,
 ) {
     Column(

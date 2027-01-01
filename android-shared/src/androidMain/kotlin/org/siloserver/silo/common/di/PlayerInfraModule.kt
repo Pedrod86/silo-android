@@ -2,6 +2,9 @@
 
 package org.siloserver.silo.common.di
 
+import org.siloserver.silo.common.player.parallelRangeFactory
+import org.siloserver.silo.network.apiv2.PlaybackV2Api
+import org.siloserver.silo.network.createSiloClient
 import org.siloserver.silo.common.i18n.AppLanguageStore
 import org.siloserver.silo.common.network.ServerReachabilityMonitor
 import org.siloserver.silo.common.pip.SiloPictureInPictureCoordinator
@@ -12,9 +15,12 @@ import org.siloserver.silo.common.player.FinalPlaybackPositionWriter
 import org.siloserver.silo.common.player.PlaybackSessionLifecycle
 import org.siloserver.silo.common.diagnostics.DiagnosticsPlaybackSessionTracker
 import org.siloserver.silo.common.player.SleepTimerController
+import org.siloserver.silo.common.settings.AccountDeviceSettings
 import org.siloserver.silo.common.settings.AndroidPlayerSettingsStore
 import org.siloserver.silo.common.settings.CardPresentationStore
 import org.siloserver.silo.common.settings.DefaultCardPresentationStore
+import org.siloserver.silo.common.settings.AdvisoryAgeStore
+import org.siloserver.silo.common.settings.DefaultAdvisoryAgeStore
 import org.siloserver.silo.common.settings.DefaultEpisodeSpoilerStore
 import org.siloserver.silo.common.settings.DefaultLibraryPlaybackPrefsStore
 import org.siloserver.silo.common.settings.DefaultOverlayPrefsStore
@@ -30,6 +36,9 @@ import org.siloserver.silo.common.settings.SettingsContractRevision
 import org.siloserver.silo.common.settings.DefaultTitleArtStore
 import org.siloserver.silo.common.settings.TitleArtStore
 import org.siloserver.silo.common.settings.ServerSettingsFlusher
+import org.siloserver.silo.common.settings.SharedPreferencesSettingsWriteJournal
+import org.siloserver.silo.domain.settings.ProfileSettingsController
+import org.siloserver.silo.domain.settings.ProfileSettingsQueue
 import org.siloserver.silo.domain.player.IntroAutoSkipController
 import org.siloserver.silo.domain.settings.SeekIntervalController
 import org.siloserver.silo.domain.settings.TitleArtController
@@ -51,6 +60,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -60,10 +70,21 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import org.koin.android.ext.koin.androidContext
+import org.koin.dsl.binds
 import org.koin.dsl.module
 
 /** The entry's id while it is signed in with a profile: what the bandwidth probe measures. */
 private fun ServerEntry?.signedInServerId(): String? = this?.takeIf { !it.profileId.isNullOrBlank() }?.id
+
+/**
+ * Each change of the open server, account or profile, with whether a profile is
+ * open and signed in after it. An expired account keeps its profile.
+ */
+private fun ServerRegistry.openProfileChanges(): Flow<Boolean> = activeEntry
+    .map { Triple(it?.id, it?.accountId, it?.profileId) }
+    .distinctUntilChanged()
+    .drop(1)
+    .map { (_, _, profileId) -> !profileId.isNullOrBlank() && activeAccount.value?.needsSignIn != true }
 
 /**
  * Phase 0 player infrastructure DI module.
@@ -75,20 +96,57 @@ private fun ServerEntry?.signedInServerId(): String? = this?.takeIf { !it.profil
  * lifecycle here is wired but unused until Phase 1+ migrations.
  */
 val playerInfraModule = module {
+    single {
+        org.siloserver.silo.common.remote.RemoteDevices(
+            get(), get(), get(), get(), get(),
+            org.siloserver.silo.common.remote.SyncTimings(
+                androidContext().getSharedPreferences("remote-sync", android.content.Context.MODE_PRIVATE),
+            ),
+            org.siloserver.silo.common.remote.RemotePermissions(
+                androidContext().getSharedPreferences("remote-permissions", android.content.Context.MODE_PRIVATE),
+            ),
+        )
+    }
     single<org.siloserver.silo.repository.NotificationSyncStore> {
         org.siloserver.silo.common.data.sync.AndroidNotificationSyncStore(androidContext())
     }
     single<org.siloserver.silo.repository.PlaybackJournalStore> {
         org.siloserver.silo.common.player.AndroidPlaybackJournalStore(androidContext())
     }
-    single { org.siloserver.silo.network.apiv2.PlaybackV2Api(get(), get()) }
+    single {
+        val parallelClient = createSiloClient(
+            tokenManager = get(),
+            deviceMetadataProvider = getOrNull(),
+            diagnosticsObserver = getOrNull(),
+            cleartextOriginConsent = getOrNull(),
+            accessChangeSignals = get(),
+            retryOnConnectionFailure = false,
+            http1Only = true,
+        )
+        PlaybackV2Api(get(), get(), parallelClient)
+    }
+    // The plan summaries in flight, which playback starts and connection reads wait for.
+    single { org.siloserver.silo.common.player.PlanSummaryWrites() }
     // The buffering-quality connection state and learned-limit reset Settings shows.
-    single { org.siloserver.silo.repository.PlaybackConnectionRepository(get(), get()) }
+    single {
+        val summaries = get<org.siloserver.silo.common.player.PlanSummaryWrites>()
+        org.siloserver.silo.repository.PlaybackConnectionRepository(get(), get()) { summaries.awaitWrites() }
+    }
+    // How fast the regular and the direct path measured, per saved account and network:
+    // the speed test writes it and Silo Direct's starts go by it.
+    single {
+        val context = androidContext()
+        org.siloserver.silo.common.direct.DirectRouteComparisonStore(
+            prefs = { context.getSharedPreferences(AccountDeviceSettings.PREFS_NAME, android.content.Context.MODE_PRIVATE) },
+        )
+    }
     // The bandwidth probe: one schedule per process, which each app's
     // Application starts on the process lifecycle. Playback starts read its
     // estimate through PlaybackBandwidthEstimates.
     single {
         val registry = get<ServerRegistry>()
+        val summaries = get<org.siloserver.silo.common.player.PlanSummaryWrites>()
+        val tokens = get<TokenManager>()
         // One coroutine at a time: the scheduler's state is confined to it.
         val probeScope = CoroutineScope(
             SupervisorJob() + Dispatchers.Default.limitedParallelism(1) +
@@ -98,10 +156,11 @@ val playerInfraModule = module {
                 },
         )
         BandwidthProbeScheduler(
-            server = PlaybackV2BandwidthProbeServer(get(), get()),
+            server = PlaybackV2BandwidthProbeServer(get(), get()) { summaries.awaitWrites() },
             network = get(),
             mediaActive = PlayerMediaActivity(
                 holder = get(),
+                live = get(),
                 scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             ).active,
             activeServer = registry.activeEntry
@@ -115,9 +174,20 @@ val playerInfraModule = module {
                 .distinctUntilChanged()
                 .profileSwitches(),
             localRoute = org.siloserver.silo.network.localroute.LocalRoutes.state.active,
+            direct = org.siloserver.silo.common.direct.SiloDirectSpeedTests(
+                coordinator = { org.siloserver.silo.common.direct.SiloDirect.coordinator },
+                comparisons = get(),
+                bearer = { scope -> tokens.getAccessTokenForScope(scope) },
+            ),
+            // A client of its own: the gateway sends the account's authorization, so nothing of the app's goes with it.
+            directDownload = org.siloserver.silo.common.player.probe.LoopbackProbeDownload(okhttp3.OkHttpClient()),
         )
     }
     single<PlaybackBandwidthEstimates> { get<BandwidthProbeScheduler>() }
+    // Opt-in app-packed IEC 61937 passthrough (#823): one switch per process,
+    // read by the TV capability manager and the player's audio output. Off
+    // unless the TV setting turns it on; the phone app never does.
+    single { org.siloserver.silo.common.player.audio.AppPackedPassthroughSwitch() }
     // The video player and its session manager, the same on phone and TV: the
     // subtitle manager each app registers carries the form factor's policy.
     single {
@@ -134,26 +204,56 @@ val playerInfraModule = module {
             playbackAnalytics = get(),
             throughputMeter = get(),
             sidecarSubtitleHttpDataSourceFactory = get(PLAYER_SIDECAR_SUBTITLE_HTTP_DATA_SOURCE_FACTORY_QUALIFIER),
+            appPackedPassthrough = get(),
+            rangeFactory = { parallelRangeFactory(get(PLAYER_TRANSPORT_OKHTTP_QUALIFIER)) },
+            http11DataSourceFactory = get(PLAYER_HTTP11_DATA_SOURCE_FACTORY_QUALIFIER),
+            sidecarSubtitleHttp11DataSourceFactory = get(PLAYER_SIDECAR_SUBTITLE_HTTP11_DATA_SOURCE_FACTORY_QUALIFIER),
+            // Read as each stream mounts; the manager does not depend on the factory.
+            requiresHttp11 = { url -> get<org.siloserver.silo.common.player.PlaybackSessionManager>().requiresHttp11(url) },
+            mediaOwnerFor = { url, session -> get<org.siloserver.silo.common.player.PlaybackSessionManager>().mediaOwnerFor(url, session) },
+            streamMounted = { url, generation -> get<org.siloserver.silo.common.player.PlaybackSessionManager>().streamMounted(url, generation) },
+            directOnly = { get<org.siloserver.silo.common.player.PlaybackSessionManager>().isDirectOnly },
         )
     }
     // Video starts send the bandwidth probe's estimate, and plan summaries the
     // video's throughput; the audiobook managers the apps register do neither.
     single {
         val playerSettings = get<PlayerSettingsStore>()
+        val meter = get<org.siloserver.silo.common.player.PlaybackThroughputMeter>()
         org.siloserver.silo.common.player.PlaybackSessionManager(
             get(), get(), get(),
             bandwidthEstimates = get(),
-            throughputKbps = get<org.siloserver.silo.common.player.PlaybackThroughputMeter>()::takeKbps,
-            playingPlanThroughputKbps = get<org.siloserver.silo.common.player.PlaybackThroughputMeter>()::peekKbps,
+            planSummaryWrites = get(),
+            throughputKbps = meter::takeKbps,
+            takePlanMeasurements = meter::takePlanMeasurements,
+            playingPlanThroughputKbps = meter::peekKbps,
             // The profile's mode as last stored on this device, which the
             // store answers locally, so no start goes out before it is known.
             bufferingQualityMode = { playerSettings.bufferingQualityModeFlow.first() },
-        )
+            // Only this manager's plans play in this process's player.
+            routes = get<org.siloserver.silo.common.direct.SiloDirectPlayback>(),
+            directOnlyUpdates = org.siloserver.silo.common.direct.SiloDirect.states
+                .map { it?.directOnly == true }.distinctUntilChanged(),
+        ).also { manager ->
+            // The process's one handler of Silo Direct plan actions, from the moment the
+            // video session manager exists (contract v1 step 8).
+            val deviceMetadata = getOrNull<DeviceMetadataProvider>()
+            org.siloserver.silo.common.direct.SiloDirect.planActionHandler =
+                org.siloserver.silo.common.direct.SiloDirectPlanActions(
+                    playback = get(),
+                    sessions = manager,
+                    sampler = org.siloserver.silo.common.direct.DirectRegularSampler(get(PLAYER_TRANSPORT_OKHTTP_QUALIFIER)),
+                    deviceId = { deviceMetadata?.current()?.id },
+                )
+        }
     }
+    // Silo Direct for on-device video: transport advice and plan routes.
+    single { org.siloserver.silo.common.direct.SiloDirectPlayback(get()) }
     single {
         org.siloserver.silo.repository.SequencedPlayback(
             get(), get(), get(), get(),
             log = { android.util.Log.i("SequencedPlayback", it) },
+            mediaTransport = get<org.siloserver.silo.common.direct.SiloDirectPlayback>(),
         ) {
             java.util.UUID.randomUUID().toString()
         }
@@ -161,6 +261,7 @@ val playerInfraModule = module {
     // Shares the active session Player with the in-process UI so the video
     single { ActivePlayerHolder() }
     single { org.siloserver.silo.common.player.AudiobookSeekRouter() }
+    single { org.siloserver.silo.common.player.VideoSeekRouter() }
 
     single {
         val seekIntervalStore = get<SeekIntervalStore>()
@@ -195,8 +296,8 @@ val playerInfraModule = module {
                     )
                 }
             } else if (snapshot.runStartedAtMs != null) {
-                // Downloaded playback: queued for the server. A stream's session
-                // already reports its progress, so it writes nothing locally.
+                // Downloads and audiobooks: queued for the server. A streamed
+                // video's session already reports its progress, so it writes nothing.
                 userItemState.recordPosition(
                     snapshot.scope,
                     snapshot.contentId,
@@ -224,7 +325,7 @@ val playerInfraModule = module {
 
     // Long-lived application-scope flusher: debounced server writes survive
     // ViewModel teardown. Uses Dispatchers.IO since flushOne does network work.
-    single<ServerSettingsFlusher> {
+    single {
         DefaultServerSettingsFlusher(
             settingsApi = get(),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
@@ -234,8 +335,10 @@ val playerInfraModule = module {
             getServerUrl = { get<TokenManager>().getServerUrl() },
             getAuthScope = { get<TokenManager>().snapshotCurrentScope() },
             contractRevision = get(),
+            journal = SharedPreferencesSettingsWriteJournal(androidContext()),
+            onProfileValueSaved = { key, owner -> get<ProfileSettingsController>().onSaved(key, owner) },
         )
-    }
+    } binds arrayOf(ServerSettingsFlusher::class, ProfileSettingsQueue::class)
 
     // Manual audio and subtitle choices remembered per series on the server.
     // App-scoped so a retry outlives the player that made the choice.
@@ -309,6 +412,7 @@ val playerInfraModule = module {
         DefaultOverlayPrefsStore(
             repository = get<SettingsRepository>(),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            openProfileChanges = get<ServerRegistry>().openProfileChanges(),
         )
     }
 
@@ -320,10 +424,12 @@ val playerInfraModule = module {
             context = androidContext(),
             repository = get<SettingsRepository>(),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            captureAuthority = { get<TokenManager>().snapshotCurrentScope() },
             getActiveProfileId = { get<ProfileRepository>().getActiveProfileId() },
             getServerUrl = { get<TokenManager>().getServerUrl() },
             getDeviceMetadata = { get<DeviceMetadataProvider>().current() },
             getActiveAccountId = { get<TokenManager>().getCurrentAccountId() },
+            openProfileChanges = get<ServerRegistry>().openProfileChanges(),
         )
     }
 
@@ -365,6 +471,20 @@ val playerInfraModule = module {
             getServerUrl = { get<TokenManager>().getServerUrl() },
             captureAuthority = { get<TokenManager>().snapshotCurrentScope() },
             getActiveAccountId = { get<TokenManager>().getCurrentAccountId() },
+            identityChanges = identityChanges,
+        )
+    }
+
+    single<AdvisoryAgeStore> {
+        val identityChanges = get<ServerRegistry>().activeEntry
+            .map { Triple(it?.url, it?.accountId, it?.profileId) }
+            .distinctUntilChanged()
+            .map { Unit }
+        DefaultAdvisoryAgeStore(
+            context = androidContext(),
+            repository = get<SettingsRepository>(),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+            captureAuthority = { get<TokenManager>().snapshotCurrentScope() },
             identityChanges = identityChanges,
         )
     }
@@ -441,6 +561,7 @@ val playerInfraModule = module {
             seekIntervalStore = get(),
             episodeSpoilerStore = get(),
             titleArtStore = get(),
+            advisoryAgeStore = get(),
             hiddenLibrariesStore = get(),
             appLanguageStore = get(),
             hasAuthenticatedProfile = {

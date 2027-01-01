@@ -1,5 +1,6 @@
 package org.siloserver.silo.watchtogether
 
+import org.siloserver.silo.model.playback.WatchPartyPreparation
 import org.siloserver.silo.model.watchtogether.RoomPhase
 import org.siloserver.silo.model.watchtogether.RoomPlaybackState
 import org.siloserver.silo.model.watchtogether.RoomSnapshot
@@ -18,7 +19,12 @@ data class WatchPartyPlaybackContext(
     val libraryId: Int?,
     val positionSeconds: Double,
     val paused: Boolean,
+    val preparation: WatchPartyPreparation? = null,
 )
+
+/** Whether both are the same title and file of the same room, wherever playback stands. Two nulls match. */
+fun WatchPartyPlaybackContext?.sameEpochAs(other: WatchPartyPlaybackContext?): Boolean =
+    this?.roomId == other?.roomId && this?.selectionRevision == other?.selectionRevision && this?.fileId == other?.fileId
 
 /**
  * The playback context for a playing room, or null when the room is not
@@ -30,6 +36,7 @@ fun RoomSnapshot.playbackContext(): WatchPartyPlaybackContext? {
     val file = selectedFileId?.takeIf { it > 0 } ?: return null
     return WatchPartyPlaybackContext(
         roomId = roomId,
+        preparation = upNext?.let { WatchPartyPreparation(roomId, it.transitionId) },
         selectionRevision = selectionRevision,
         contentId = content,
         fileId = file,

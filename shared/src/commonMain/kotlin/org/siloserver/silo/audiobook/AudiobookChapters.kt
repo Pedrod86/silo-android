@@ -31,6 +31,12 @@ object AudiobookChapters {
     /** Threshold (seconds) for the "restart current chapter" prev rule. */
     const val PREV_RESTART_THRESHOLD_SECONDS = 3.0
 
+    /** How often the phone and TV players report their position. */
+    private const val POSITION_REPORT_SECONDS = 0.25
+
+    /** A chapter this close ahead (seconds) counts as reached for "next chapter". */
+    private const val NEXT_CHAPTER_MARGIN_SECONDS = 1.0
+
     /**
      * Index of the chapter containing [positionSeconds]. Clamps below the
      * first chapter to 0 and at/after the last chapter end to the last index.
@@ -53,6 +59,10 @@ object AudiobookChapters {
     ): AudiobookChapter? =
         chapters.getOrNull(currentIndex(chapters, positionSeconds))
 
+    /** The chapter playing, or null before the first one starts. */
+    fun startedChapter(chapters: List<AudiobookChapter>, positionSeconds: Double): AudiobookChapter? =
+        currentChapter(chapters, positionSeconds)?.takeIf { positionSeconds >= it.startSeconds }
+
     /**
      * Progress within the current chapter in 0..1. Zero-length and
      * out-of-range positions clamp; empty list returns 0.
@@ -66,6 +76,51 @@ object AudiobookChapters {
     }
 
     /**
+     * Where [chapter] ends. One with no usable end of its own runs to the next
+     * later start, or to [totalSeconds] for the last one, which is 0 when unknown.
+     */
+    private fun endOf(chapter: AudiobookChapter, chapters: List<AudiobookChapter>, totalSeconds: Double): Double {
+        val limit = chapters.firstOrNull { it.startSeconds > chapter.startSeconds }?.startSeconds
+            ?: totalSeconds
+        return when {
+            chapter.endSeconds <= chapter.startSeconds -> maxOf(chapter.startSeconds, limit)
+            limit <= chapter.startSeconds -> chapter.endSeconds
+            else -> minOf(chapter.endSeconds, limit)
+        }
+    }
+
+    /**
+     * Seconds of audio left in the current chapter, or null outside the chapters.
+     * A gap after a chapter's end leaves 0. Apple's
+     * `AudioPlaybackTimeline.chapterRemaining`.
+     */
+    fun chapterRemaining(chapters: List<AudiobookChapter>, positionSeconds: Double, totalSeconds: Double): Double? {
+        val current = startedChapter(chapters, positionSeconds) ?: return null
+        return (endOf(current, chapters, totalSeconds) - maxOf(0.0, positionSeconds)).coerceAtLeast(0.0)
+    }
+
+    /**
+     * Listening time at [speed] until a sleep timer stops at the end of
+     * [chapter], or 0 when it is time to stop. The player reports its position
+     * every [POSITION_REPORT_SECONDS], so this stops one report early rather
+     * than let the next chapter start, and never later than Apple's 0.15 s.
+     */
+    fun sleepTimeLeft(
+        chapter: AudiobookChapter,
+        chapters: List<AudiobookChapter>,
+        positionSeconds: Double,
+        totalSeconds: Double,
+        speed: Float,
+    ): Double {
+        val left = endOf(chapter, chapters, totalSeconds) - positionSeconds
+        return if (left <= maxOf(0.15, POSITION_REPORT_SECONDS * speed)) 0.0 else listeningTime(left, speed)
+    }
+
+    /** How long [seconds] of audio take to hear at [speed]. */
+    fun listeningTime(seconds: Double, speed: Float): Double =
+        if (speed > 0f) seconds.coerceAtLeast(0.0) / speed else seconds.coerceAtLeast(0.0)
+
+    /**
      * "Chapter N of M" label, one-based. Null when there are 0 or 1 chapters
      * (single-chapter / chapterless books hide the chapter header).
      */
@@ -76,16 +131,12 @@ object AudiobookChapters {
     }
 
     /**
-     * Seek target (seconds) for "next chapter": the start of the chapter
-     * after the current one, or — when already on the last chapter — the
-     * current chapter's start (no-op-ish clamp). Empty list -> 0.
+     * Seek target (seconds) for "next chapter": the first chapter that starts
+     * after the playhead, or null in the last one. A chapter about to start
+     * doesn't count, so a press just short of a boundary still moves on.
      */
-    fun nextChapterTarget(chapters: List<AudiobookChapter>, positionSeconds: Double): Double {
-        if (chapters.isEmpty()) return 0.0
-        val current = currentIndex(chapters, positionSeconds)
-        val target = (current + 1).coerceAtMost(chapters.lastIndex)
-        return chapters[target].startSeconds
-    }
+    fun nextChapterTarget(chapters: List<AudiobookChapter>, positionSeconds: Double): Double? =
+        chapters.firstOrNull { it.startSeconds > positionSeconds + NEXT_CHAPTER_MARGIN_SECONDS }?.startSeconds
 
     /**
      * Seek target (seconds) for "previous chapter", standard audiobook

@@ -53,8 +53,14 @@ object SiloCastFeature {
     /** The receiver cannot change playback speed (Roku); the remote hides the speed control. */
     const val NoPlaybackSpeed = "no_playback_speed"
 
-    val receiverFeatures: List<String> = listOf(MultiController, CloseReason, ResumeToken, ReplaceConfirmation, Presence)
-    val phoneFeatures: List<String> = listOf(CloseReason, ResumeToken, ReplaceConfirmation)
+    /** The phone can wake the TV's device login poll after approving a challenge. */
+    const val HandoffApproved = "handoff_approved"
+
+    const val ContextActions = "context_actions_v1"
+    const val CommandReceipt = "command_receipt_v1"
+
+    val receiverFeatures: List<String> = listOf(MultiController, CloseReason, ResumeToken, ReplaceConfirmation, Presence, HandoffApproved, ContextActions, CommandReceipt)
+    val phoneFeatures: List<String> = listOf(CloseReason, ResumeToken, ReplaceConfirmation, HandoffApproved, ContextActions, CommandReceipt)
 }
 
 /** Why a peer closed the session. Sent only to peers that list [SiloCastFeature.CloseReason]. */
@@ -89,6 +95,9 @@ object SiloCastHandoffCancelReason {
     const val VersionUnsupported = "version_unsupported"
     const val LaunchPending = "launch_pending"
     const val HandoffFailed = "handoff_failed"
+
+    /** An Apple TV's own reason for a server it can't reach; an Android TV sends [HandoffFailed]. */
+    const val ServerUnreachable = "server_unreachable"
     const val ControllerCancelled = "controller_cancelled"
 }
 

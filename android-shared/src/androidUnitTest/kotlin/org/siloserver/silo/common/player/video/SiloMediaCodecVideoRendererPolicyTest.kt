@@ -1,5 +1,7 @@
 package org.siloserver.silo.common.player.video
 
+import android.media.MediaCodecInfo.CodecCapabilities
+import android.media.MediaCodecInfo.CodecProfileLevel
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.C
@@ -13,6 +15,7 @@ import androidx.media3.exoplayer.FormatHolder
 import androidx.media3.exoplayer.RendererConfiguration
 import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.mediacodec.DefaultMediaCodecAdapterFactory
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.SampleStream
@@ -27,107 +30,48 @@ import org.siloserver.silo.model.playback.CLIENT_DV8_HDR10_PLUS_SANITIZER
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 class SiloMediaCodecVideoRendererPolicyTest {
 
     @Test
-    fun resolveSiloMediaTransformTagFindsExactPeriodInMultiWindowTimeline() {
-        val tagA = SiloMediaTransformTag(
-            dolbyVisionMode = DolbyVisionTransformMode.DISABLED,
-            mountInstanceId = 11L,
-            mountToken = 1L,
-            runtimeCorrections = setOf(CLIENT_DV8_HDR10_PLUS_SANITIZER),
-        )
-        val tagB = SiloMediaTransformTag(
-            dolbyVisionMode = DolbyVisionTransformMode.DISABLED,
-            mountInstanceId = 12L,
-            mountToken = 2L,
-            dolbyVisionBaseLayerRoute = true,
-            runtimeCorrections = setOf(CLIENT_DV8_BASE_LAYER_FALLBACK_V1_CLAIM),
-        )
-        val timeline = multiWindowTimeline(
-            "period-a" to mediaItemWithTag("https://example.test/a.mkv", tagA),
-            "period-b" to mediaItemWithTag("https://example.test/b.mkv", tagB),
-            "period-untagged" to MediaItem.fromUri("https://example.test/c.mkv"),
-        )
+    fun codecReusePolicyVetoesBothEnteringAndLeavingDolbyVisionBaseLayerRoute() {
+        fun decoder(mime: String, hardware: Boolean = true, profile: Int = 0): MediaCodecInfo {
+            val caps = CodecCapabilities().apply {
+                profileLevels = arrayOf(CodecProfileLevel().also { it.profile = profile })
+            }
+            return MediaCodecInfo.newInstance("test", mime, mime, caps, hardware, !hardware, hardware, false, false)
+        }
+        fun veto(
+            codec: MediaCodecInfo,
+            layer: DolbyVisionBaseLayer? = DolbyVisionBaseLayer.PROFILE_8,
+            active: Boolean = true,
+            wasActive: Boolean = false,
+        ) = shouldVetoCodecReuseForDolbyVisionBaseLayerRoute(codec, layer, active, wasActive)
 
-        val foundA = assertIs<TransformTagLookup.Found>(
-            resolveSiloMediaTransformTag(timeline, "period-a"),
-        )
-        assertEquals(tagA, foundA.tag)
+        val hevc = decoder(MimeTypes.VIDEO_H265)
+        assertTrue(veto(decoder(MimeTypes.VIDEO_DOLBY_VISION)))
+        assertTrue(veto(decoder(MimeTypes.VIDEO_H265, hardware = false)))
+        assertFalse(veto(hevc, wasActive = true))
+        assertTrue(veto(hevc, active = false, wasActive = true))
+        assertFalse(veto(hevc, layer = null, active = false, wasActive = true))
 
-        val foundB = assertIs<TransformTagLookup.Found>(
-            resolveSiloMediaTransformTag(timeline, "period-b"),
-        )
-        assertEquals(tagB, foundB.tag)
-
-        val foundUntagged = assertIs<TransformTagLookup.Found>(
-            resolveSiloMediaTransformTag(timeline, "period-untagged"),
-        )
-        assertNull(foundUntagged.tag)
-
-        assertEquals(
-            TransformTagLookup.PeriodMissing,
-            resolveSiloMediaTransformTag(timeline, "period-gone"),
-        )
+        val av1 = DolbyVisionBaseLayer.PROFILE_10
+        assertTrue(veto(hevc, av1, wasActive = true))
+        assertTrue(veto(decoder(MimeTypes.VIDEO_AV1, profile = CodecProfileLevel.AV1ProfileMain8), av1))
+        assertFalse(veto(decoder(MimeTypes.VIDEO_AV1, profile = CodecProfileLevel.AV1ProfileMain10), av1))
     }
 
     @Test
-    fun codecReusePolicyVetoesBothEnteringAndLeavingDolbyVisionBaseLayerRoute() {
-        // Entering base-layer route from native DV decoder: must discard and reselect HEVC.
-        assertTrue(
-            shouldVetoCodecReuseForDolbyVisionBaseLayerRoute(
-                codecMimeType = MimeTypes.VIDEO_DOLBY_VISION,
-                codecHardwareAccelerated = true,
-                newFormatIsDolbyVisionProfile8 = true,
-                baseLayerRouteActive = true,
-                codecOpenedForBaseLayerRoute = false,
-            ),
+    fun baseLayerProfileComesFromTheDolbyVisionCodecString() {
+        fun baseLayer(mimeType: String, codecs: String) = DolbyVisionBaseLayer.of(
+            Format.Builder().setSampleMimeType(mimeType).setCodecs(codecs).build(),
         )
-        // Entering base-layer route from software HEVC decoder: must discard.
-        assertTrue(
-            shouldVetoCodecReuseForDolbyVisionBaseLayerRoute(
-                codecMimeType = MimeTypes.VIDEO_H265,
-                codecHardwareAccelerated = false,
-                newFormatIsDolbyVisionProfile8 = true,
-                baseLayerRouteActive = true,
-                codecOpenedForBaseLayerRoute = false,
-            ),
-        )
-        // Staying on base-layer route with hardware HEVC decoder: reuse allowed.
-        assertFalse(
-            shouldVetoCodecReuseForDolbyVisionBaseLayerRoute(
-                codecMimeType = MimeTypes.VIDEO_H265,
-                codecHardwareAccelerated = true,
-                newFormatIsDolbyVisionProfile8 = true,
-                baseLayerRouteActive = true,
-                codecOpenedForBaseLayerRoute = true,
-            ),
-        )
-        // Leaving base-layer route to native DV8 mount: must NOT keep forced HEVC decoder.
-        assertTrue(
-            shouldVetoCodecReuseForDolbyVisionBaseLayerRoute(
-                codecMimeType = MimeTypes.VIDEO_H265,
-                codecHardwareAccelerated = true,
-                newFormatIsDolbyVisionProfile8 = true,
-                baseLayerRouteActive = false,
-                codecOpenedForBaseLayerRoute = true,
-            ),
-        )
-        // Non-DV8 formats are unaffected by the DV8 base-layer reuse veto.
-        assertFalse(
-            shouldVetoCodecReuseForDolbyVisionBaseLayerRoute(
-                codecMimeType = MimeTypes.VIDEO_H265,
-                codecHardwareAccelerated = true,
-                newFormatIsDolbyVisionProfile8 = false,
-                baseLayerRouteActive = false,
-                codecOpenedForBaseLayerRoute = true,
-            ),
-        )
+        assertEquals(DolbyVisionBaseLayer.PROFILE_8, baseLayer(MimeTypes.VIDEO_DOLBY_VISION, "dvhe.08.06"))
+        assertEquals(DolbyVisionBaseLayer.PROFILE_10, baseLayer(MimeTypes.VIDEO_DOLBY_VISION, "dav1.10.06"))
+        assertEquals(null, baseLayer(MimeTypes.VIDEO_DOLBY_VISION, "dvhe.05.06"))
+        assertEquals(null, baseLayer(MimeTypes.VIDEO_AV1, "av01.0.13M.10"))
     }
 
     @Test

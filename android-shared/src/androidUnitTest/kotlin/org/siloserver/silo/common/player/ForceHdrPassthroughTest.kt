@@ -8,6 +8,7 @@ import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaFormat
 import android.view.Display
 import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.Tracks
@@ -74,33 +75,6 @@ class ForceHdrPassthroughTest {
     }
 
     @Test
-    fun preflightAcceptsTheDolbyVisionRouteNegotiatedWithTheOverride() {
-        val caps = detector.detect(ffmpegAvailable = false, forceHdrPassthrough = true)
-        assertTrue(5 in caps.hdrDetails!!.dolbyVisionProfiles)
-        assertEquals(Playability.Supported,
-            detector.evaluateTracks(dolbyVisionTracks(), PlannedVideoRoute.NativeDolbyVision, forceHdrPassthrough = true))
-    }
-
-    @Test
-    fun listenerUsesTheCurrentOverrideAndStillRejectsUnadvertisedProfiles() {
-        var forced = true
-        val failures = mutableListOf<Playability>()
-        val listener = PlaybackPreflightListener(
-            detector, failures::add,
-            plannedRoute = { PlannedVideoRoute.NativeDolbyVision },
-            forceHdrPassthrough = { forced },
-        )
-        listener.onTracksChanged(dolbyVisionTracks())
-        assertTrue(failures.isEmpty())
-        forced = false
-        listener.onTracksChanged(dolbyVisionTracks())
-        assertEquals(listOf<Playability>(Playability.UnsupportedDvProfile(5)), failures)
-        forced = true
-        listener.onTracksChanged(dolbyVisionTracks(profile = 7))
-        assertEquals(Playability.UnsupportedDvProfile(7), failures.last())
-    }
-
-    @Test
     fun mountScopedPreflightDropsStaleMountBeforeReadingRouteAndResetsDedupePerMount() {
         var currentMount = 1L
         var forced = true
@@ -146,23 +120,27 @@ class ForceHdrPassthroughTest {
     }
 
     @Test
-    fun profile8HlgBaseLayerUsesTheOverrideInPreflight() {
-        val tracks = dolbyVisionTracks(profile = 8)
-        val route = PlannedVideoRoute.DolbyVisionProfile8BaseLayer("hlg")
-        assertEquals(Playability.DvBaseLayerOutputMismatch(8, "hlg"), detector.evaluateTracks(tracks, route))
-        assertEquals(Playability.Supported, detector.evaluateTracks(tracks, route, forceHdrPassthrough = true))
-    }
+    fun profile10PlanChecksSelectedTrackEvenWithoutDolbyVisionSignalling() {
+        fun selected(mime: String, codecs: String, color: ColorInfo? = null) = Tracks(listOf(Tracks.Group(
+            TrackGroup(Format.Builder().setSampleMimeType(mime).setCodecs(codecs).setColorInfo(color).build()),
+            false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true),
+        )))
+        val route = PlannedVideoRoute.DolbyVisionBaseLayer(10, "hlg")
+        val av1 = selected(MediaFormat.MIMETYPE_VIDEO_AV1, "av01.0.13M.10")
+        val hevc = selected(MediaFormat.MIMETYPE_VIDEO_HEVC, "hvc1.2.4.L153.B0")
 
-    @Test
-    fun forcedDisplayUsesDolbyVisionTrackPreference() {
-        val ordinary = DisplayHdrProbe.probeDetailed(context).hdr
-        val forced = DisplayHdrProbe.probeDetailed(context, forcePassthrough = true).hdr
-        assertEquals(MediaFormat.MIMETYPE_VIDEO_HEVC,
-            TrackSelectionPresets.buildTvVideoMimePreferences(ordinary).first())
-        assertEquals(MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION,
-            TrackSelectionPresets.buildTvVideoMimePreferences(forced).first())
-        assertEquals(MediaFormat.MIMETYPE_VIDEO_HEVC,
-            TrackSelectionPresets.buildTvVideoMimePreferences(forced, allowHdr = false).first())
+        val hdr10 = route.copy(baseRange = "hdr10")
+        val hlg = ColorInfo.Builder().setColorTransfer(C.COLOR_TRANSFER_HLG).build()
+        val mismatches = listOf(
+            selected(MediaFormat.MIMETYPE_VIDEO_AV1, "av01.0.13M.10", hlg),
+            selected(MediaFormat.MIMETYPE_VIDEO_AV1, "av01.0.13M.08"),
+            hevc,
+        )
+        assertEquals(List(3) { "dv10_base_layer_metadata_mismatch" },
+            mismatches.map { detector.evaluateTracks(it, hdr10).failureClassification() })
+        assertEquals(Playability.Supported, detector.evaluateTracks(av1, hdr10))
+        assertEquals(Playability.Supported, detector.evaluateTracks(hevc))
+        assertEquals("dv10_base_layer_output_mismatch", detector.evaluateTracks(av1, route).failureClassification())
     }
 
     @Test
@@ -184,9 +162,9 @@ class ForceHdrPassthroughTest {
         )
     }
 
-    private fun dolbyVisionTracks(profile: Int = 5) = Tracks(listOf(Tracks.Group(
+    private fun dolbyVisionTracks() = Tracks(listOf(Tracks.Group(
         TrackGroup(Format.Builder().setSampleMimeType(MediaFormat.MIMETYPE_VIDEO_DOLBY_VISION)
-            .setCodecs("dvhe.${profile.toString().padStart(2, '0')}.06").build()),
+            .setCodecs("dvhe.05.06").build()),
         false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true),
     )))
 

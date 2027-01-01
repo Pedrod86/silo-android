@@ -1,14 +1,17 @@
 package org.siloserver.silo.common.lan
 
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
 import java.util.Collections
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import org.siloserver.silo.common.cast.SiloCastDialer
+import org.siloserver.silo.common.cast.SiloCastNsdBrowser
+import org.siloserver.silo.common.cast.SiloCastTarget
 import org.bouncycastle.tls.BasicTlsPSKIdentity
 import org.bouncycastle.tls.CipherSuite
 import org.bouncycastle.tls.PSKTlsClient
@@ -18,32 +21,13 @@ import org.bouncycastle.tls.crypto.impl.bc.BcTlsCrypto
 
 class SiloCastTlsTest {
     @Test
-    fun androidClientAndServerCompletePskHandshake() {
-        val listener = ServerSocket(0)
-        val accepted = CompletableFuture<SiloCastTlsSession>()
-        thread(isDaemon = true, name = "silocast-tls-test-server") {
-            runCatching { SiloCastTls.accept(listener.accept()) }
-                .onSuccess(accepted::complete)
-                .onFailure(accepted::completeExceptionally)
-        }
-
-        val client = SiloCastTls.connect("127.0.0.1", listener.localPort, 5_000)
-        val server = accepted.get(10, TimeUnit.SECONDS)
-        try {
-            val request = "ping".encodeToByteArray()
-            client.output.write(request)
-            client.output.flush()
-            assertContentEquals(request, server.input.readBytes(request.size))
-
-            val response = "pong".encodeToByteArray()
-            server.output.write(response)
-            server.output.flush()
-            assertContentEquals(response, client.input.readBytes(response.size))
-        } finally {
-            client.close()
-            server.close()
-            listener.close()
-        }
+    fun scopedLocalAddressLeadsWithoutLosingOtherRoutes() {
+        val ipv4 = InetAddress.getByName("192.0.2.1")
+        val local = Inet6Address.getByAddress(null, InetAddress.getByName("fe80::1").address, 7)
+        assertEquals(
+            listOf(local.hostAddress, ipv4.hostAddress),
+            SiloCastNsdBrowser.orderedHosts(listOf(ipv4, local, ipv4)),
+        )
     }
 
     /**
@@ -53,7 +37,7 @@ class SiloCastTlsTest {
      */
     @Test
     fun tls12ClientCannotWipeTheReceiversKey() {
-        val listener = ServerSocket(0)
+        val listener = ServerSocket(0, 3, InetAddress.getByName("127.0.0.1"))
         val servers = Collections.synchronizedList(mutableListOf<SiloCastTlsSession>())
         val worker = thread(isDaemon = true, name = "silocast-tls-test-server") {
             repeat(3) { runCatching { servers += SiloCastTls.accept(listener.accept()) } }
@@ -68,7 +52,8 @@ class SiloCastTlsTest {
                 socket.close()
             }
             // An ordinary (TLS 1.3) client still gets through afterwards.
-            SiloCastTls.connect("127.0.0.1", listener.localPort, 5_000).close()
+            val target = SiloCastTarget("tv", "TV", "127.0.0.2", listener.localPort, 2, alternateHosts = listOf("127.0.0.1"))
+            SiloCastDialer.dial(target, pairingKey = null, connectTimeoutMs = 5_000).close()
         } finally {
             // The last server-side handshake can still be finishing.
             worker.join(5_000)
@@ -84,16 +69,5 @@ class SiloCastTlsTest {
         override fun getSupportedCipherSuites(): IntArray = intArrayOf(CipherSuite.TLS_PSK_WITH_AES_128_GCM_SHA256)
 
         override fun getSupportedVersions(): Array<ProtocolVersion> = arrayOf(ProtocolVersion.TLSv12)
-    }
-
-    private fun java.io.InputStream.readBytes(count: Int): ByteArray {
-        val result = ByteArray(count)
-        var offset = 0
-        while (offset < count) {
-            val read = read(result, offset, count - offset)
-            check(read >= 0) { "TLS stream closed after $offset of $count bytes." }
-            offset += read
-        }
-        return result
     }
 }

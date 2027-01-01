@@ -3,6 +3,7 @@ package org.siloserver.silo.android.ui.screens.people
 import org.siloserver.silo.viewmodel.DetailSeeds
 import org.siloserver.silo.common.i18n.UiText
 import org.siloserver.silo.common.i18n.text
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,36 +19,41 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,17 +64,19 @@ import org.siloserver.silo.android.ui.components.EmptyStateView
 import org.siloserver.silo.android.ui.components.ErrorView
 import org.siloserver.silo.android.ui.components.LoadingIndicator
 import org.siloserver.silo.android.ui.components.MediaCard
+import org.siloserver.silo.android.ui.components.posterGridMinWidth
 import org.siloserver.silo.android.ui.components.rememberBrowseItemCardActions
+import org.siloserver.silo.android.ui.navigation.rememberDetailGridState
 import org.siloserver.silo.android.ui.theme.SiloOnSurface
 import org.siloserver.silo.android.ui.theme.SiloSecondaryText
 import org.siloserver.silo.android.ui.theme.SiloSurfaceElevated
 import org.siloserver.silo.android.ui.theme.SiloSurfaceVariant
 import org.siloserver.silo.android.ui.theme.PillShape
-import org.siloserver.silo.common.cards.LocalCardPresentation
 import org.siloserver.silo.common.ui.components.DeferImagePresentationWhileScrolling
 import org.siloserver.silo.common.ui.components.ThumbhashImage
 import org.siloserver.silo.model.catalog.BrowseItem
 import org.siloserver.silo.model.catalog.Person
+import org.siloserver.silo.model.catalog.cardYears
 import org.siloserver.silo.model.catalog.personInitials
 import org.siloserver.silo.model.catalog.personMetadataBadges
 import org.siloserver.silo.model.catalog.personWorksCountLabel
@@ -85,7 +93,6 @@ private val LargePadding = 24.dp
  *   - top header: 132dp portrait + name + metadata badges + bio
  *   - filmography: filter row (All / Movies / Series) → poster grid
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PersonDetailScreen(
     onBackClick: () -> Unit,
@@ -110,11 +117,6 @@ fun PersonDetailScreen(
                 )
             }
             state.person != null -> {
-                PullToRefreshBox(
-                    isRefreshing = state.isLoading,
-                    onRefresh = { viewModel.reload() },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
                 PersonDetailContent(
                     person = state.person!!,
                     isRefreshingMetadata = state.isRefreshingMetadata,
@@ -130,26 +132,44 @@ fun PersonDetailScreen(
                     onRetryItems = viewModel::retryItems,
                     onItemClick = onItemClick,
                 )
-                }
             }
             else -> Unit
         }
 
+        val headerButton = Modifier
+            .statusBarsPadding()
+            .padding(horizontal = TopBarEdgeMargin)
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
         IconButton(
             onClick = onBackClick,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .statusBarsPadding()
-                .padding(horizontal = TopBarEdgeMargin)
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.45f)),
+            modifier = Modifier.align(Alignment.TopStart).then(headerButton),
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = stringResource(CommonR.string.common_back),
                 tint = Color.White,
             )
+        }
+        if (state.person != null) {
+            val refreshLabel = stringResource(CommonR.string.states_refresh)
+            IconButton(
+                onClick = viewModel::reload,
+                enabled = !state.isLoading,
+                modifier = Modifier.align(Alignment.TopEnd).then(headerButton)
+                    .semantics { contentDescription = refreshLabel },
+            ) {
+                if (state.isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(Icons.Filled.Refresh, contentDescription = null, tint = Color.White)
+                }
+            }
         }
     }
 }
@@ -170,12 +190,12 @@ private fun PersonDetailContent(
     onRetryItems: () -> Unit,
     onItemClick: (String) -> Unit,
 ) {
-    val gridState = rememberLazyGridState()
+    val gridState = rememberDetailGridState()
     DeferImagePresentationWhileScrolling(gridState) {
     LazyVerticalGrid(
         // Filmography cards only — the person portrait keeps its fixed size.
         columns = GridCells.Adaptive(
-            minSize = 110.dp * LocalCardPresentation.current.posterSize.posterScale,
+            minSize = posterGridMinWidth(phoneMinimum = 110.dp),
         ),
         state = gridState,
         contentPadding = PaddingValues(
@@ -231,7 +251,9 @@ private fun PersonDetailContent(
                 ) {
                     EmptyStateView(
                         title = stringResource(CommonR.string.person_empty),
-                        subtitle = stringResource(CommonR.string.person_emptyWorksBody),
+                        // Under a filter the person can still have other titles.
+                        subtitle = stringResource(CommonR.string.person_emptyWorksBody)
+                            .takeIf { selectedFilter == PersonMediaFilter.All },
                         icon = Icons.Outlined.Movie,
                     )
                 }
@@ -245,7 +267,7 @@ private fun PersonDetailContent(
                     posterThumbhash = item.posterThumbhash,
                     detailBackdropUrl = item.backdropUrl,
                     detailBackdropThumbhash = item.backdropThumbhash,
-                    year = item.year.takeIf { it > 0 },
+                    subtitle = item.cardYears()?.text(),
                     type = item.type,
                     userState = userState,
                     onClick = {
@@ -340,19 +362,59 @@ private fun PersonHeader(person: Person, isRefreshingMetadata: Boolean = false) 
                 }
             }
             val bio = person.bio?.trim()?.takeIf { it.isNotBlank() }
-            if (bio != null) {
-                Text(
-                    text = bio,
-                    fontSize = 14.sp,
-                    color = SiloSecondaryText,
-                    maxLines = 8,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            if (bio != null) PersonBiography(bio)
             ExternalProfileSection(person = person)
         }
     }
 }
+
+/**
+ * The biography, cut at eight lines. When that hides text, More (or a tap on
+ * the text) shows all of it.
+ */
+@Composable
+private fun PersonBiography(text: String) {
+    var expanded by rememberSaveable(text) { mutableStateOf(false) }
+    // Saved, so the header keeps its height when it scrolls or navigates back into view.
+    var isLong by rememberSaveable(text) { mutableStateOf(false) }
+    val toggle = { expanded = !expanded }
+    val toggleLabel = stringResource(if (expanded) CommonR.string.person_bioLess else CommonR.string.person_bioMore)
+    Column(modifier = Modifier.animateContentSize()) {
+        Text(
+            text = text,
+            fontSize = 14.sp,
+            color = SiloSecondaryText,
+            maxLines = if (expanded) Int.MAX_VALUE else BiographyLines,
+            overflow = TextOverflow.Ellipsis,
+            // Expanded, nothing is hidden, so the line count says whether Less still has a use.
+            onTextLayout = { isLong = it.hasVisualOverflow || it.lineCount > BiographyLines },
+            // Left off a short biography: a disabled clickable is announced as disabled.
+            modifier = if (isLong) {
+                Modifier.clickable(
+                    interactionSource = null,
+                    indication = null,
+                    onClickLabel = toggleLabel,
+                    onClick = toggle,
+                )
+            } else {
+                Modifier
+            },
+        )
+        if (isLong) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(role = Role.Button, onClick = toggle)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(text = toggleLabel, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = SiloOnSurface)
+            }
+        }
+    }
+}
+
+private const val BiographyLines = 8
 
 @Composable
 private fun PersonPortrait(person: Person) {

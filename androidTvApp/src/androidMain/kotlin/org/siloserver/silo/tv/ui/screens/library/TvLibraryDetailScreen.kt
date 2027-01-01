@@ -25,6 +25,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -49,6 +50,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -79,9 +81,13 @@ import org.siloserver.silo.tv.ui.components.TvCardWidth
 import org.siloserver.silo.tv.ui.components.TvCatalogEmptyState
 import org.siloserver.silo.tv.ui.components.TvCollectionCard
 import org.siloserver.silo.tv.ui.components.TvErrorScreen
+import org.siloserver.silo.tv.ui.components.TvLoadMoreRetryFocus
+import org.siloserver.silo.tv.ui.components.TvLoadMoreRetryFooter
 import org.siloserver.silo.tv.ui.components.TvFilterChip
 import org.siloserver.silo.tv.ui.components.TvMediaCard
 import org.siloserver.silo.tv.ui.components.TvSkylineSectionFeed
+import org.siloserver.silo.tv.ui.components.tvCardPlayKey
+import org.siloserver.silo.tv.ui.screens.home.tvSectionCardActions
 import org.siloserver.silo.tv.ui.shell.TvTopMenuLayout
 import org.siloserver.silo.tv.ui.theme.Spacing
 import org.siloserver.silo.tv.ui.theme.SubtleSurface
@@ -89,12 +95,17 @@ import org.siloserver.silo.tv.ui.theme.rememberTvGridBringIntoViewSpec
 import org.siloserver.silo.tv.ui.theme.siloCardDefaults
 import org.siloserver.silo.tv.ui.theme.tvPresetGridColumns
 import org.siloserver.silo.tv.ui.components.TvSectionHeader
+import org.siloserver.silo.tv.ui.components.tvCardCaption
 import androidx.compose.foundation.layout.offset
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import org.siloserver.silo.common.ui.OnViewerAccessChanged
 import org.siloserver.silo.network.AccessChangeSignals
+import org.siloserver.silo.repository.HomeRealtimeCoordinator
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
 /**
  * Android TV library detail surface, with tvOS as the master.
@@ -110,6 +121,7 @@ fun TvLibraryDetailScreen(
     libraryId: Int,
     libraryTitle: String,
     libraryType: String,
+    onPlayItem: (contentId: String, type: String?, resumePositionSeconds: Double?, libraryId: Int?) -> Unit,
     mediaScope: String? = null,
     onItemClick: (contentId: String) -> Unit,
     onCollectionClick: (collectionId: String, title: String, isUserCollection: Boolean) -> Unit,
@@ -134,6 +146,8 @@ fun TvLibraryDetailScreen(
     ),
 ) {
     val state by viewModel.uiState.collectAsState()
+    val revisions by viewModel.libraryLayoutRevisions.collectAsState()
+    LaunchedEffect(viewModel, revisions[libraryId]) { viewModel.refreshEditedLibrary() }
     val shuffleLauncher = org.siloserver.silo.common.ui.rememberShuffleLauncher(
         org.koin.compose.koinInject(),
         onShuffleStarted,
@@ -172,7 +186,9 @@ fun TvLibraryDetailScreen(
                 surfaceKey = "library-$libraryId-${mediaScope.orEmpty()}",
                 state = state,
                 onItemClick = onItemClick,
-                onRetry = viewModel::retryRecommended,
+                viewModel = viewModel,
+                onPlayItem = { id, type, position, _ -> onPlayItem(id, type, position, libraryId) },
+                libraryId = libraryId,
                 onInitialContentFocus = onInitialContentFocus,
                 focusRequest = sectionRequestNonce,
                 onContentUpFallbackChanged = onContentUpFallbackChanged,
@@ -185,6 +201,7 @@ fun TvLibraryDetailScreen(
             // control row over the grid, with the A–Z rail always on.
             TvLibraryTab.Browse -> LibraryTab(
                 state = state,
+                libraryId = libraryId,
                 onItemClick = onItemClick,
                 onNamePrefixChanged = viewModel::onNamePrefixChanged,
                 onGenreChanged = viewModel::onGenreChanged,
@@ -201,6 +218,7 @@ fun TvLibraryDetailScreen(
             )
             TvLibraryTab.Genres -> LibraryTab(
                 state = state,
+                libraryId = libraryId,
                 onItemClick = onItemClick,
                 onNamePrefixChanged = viewModel::onNamePrefixChanged,
                 onGenreChanged = viewModel::onGenreChanged,
@@ -211,6 +229,7 @@ fun TvLibraryDetailScreen(
             )
             TvLibraryTab.Alphabet -> LibraryTab(
                 state = state,
+                libraryId = libraryId,
                 onItemClick = onItemClick,
                 onNamePrefixChanged = viewModel::onNamePrefixChanged,
                 onGenreChanged = viewModel::onGenreChanged,
@@ -222,6 +241,7 @@ fun TvLibraryDetailScreen(
             )
             TvLibraryTab.RecentlyAdded -> LibraryTab(
                 state = state,
+                libraryId = libraryId,
                 onItemClick = onItemClick,
                 onNamePrefixChanged = viewModel::onNamePrefixChanged,
                 onGenreChanged = viewModel::onGenreChanged,
@@ -242,6 +262,7 @@ fun TvLibraryDetailScreen(
                 } else {
                     LibraryTab(
                         state = state,
+                        libraryId = libraryId,
                         onItemClick = onItemClick,
                         onNamePrefixChanged = viewModel::onNamePrefixChanged,
                         onGenreChanged = viewModel::onGenreChanged,
@@ -265,6 +286,7 @@ fun TvLibraryDetailScreen(
                 } else {
                     LibraryTab(
                         state = state,
+                        libraryId = libraryId,
                         onItemClick = onItemClick,
                         onNamePrefixChanged = viewModel::onNamePrefixChanged,
                         onGenreChanged = viewModel::onGenreChanged,
@@ -296,13 +318,23 @@ private fun RecommendedTab(
     surfaceKey: String,
     state: TvLibraryDetailViewModel.UiState,
     onItemClick: (String) -> Unit,
-    onRetry: () -> Unit,
+    viewModel: TvLibraryDetailViewModel,
+    onPlayItem: (contentId: String, type: String?, resumePositionSeconds: Double?, libraryId: Int?) -> Unit,
+    libraryId: Int,
     onInitialContentFocus: () -> Unit,
     focusRequest: Int,
     onContentUpFallbackChanged: ((((Boolean) -> Boolean)?) -> Unit)?,
     onExploreSection: ((ResolvedSection) -> Unit)?,
     onCollectionClick: (SectionCollectionCard) -> Unit,
 ) {
+    val lifecycle = LocalLifecycleOwner.current
+    val realtime = koinInject<HomeRealtimeCoordinator>()
+    LaunchedEffect(viewModel, lifecycle, realtime) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.onRecommendedShown()
+            realtime.refreshSignals.collect { viewModel.retryRecommended() }
+        }
+    }
     val rows = remember(state.sections) {
         state.sections.filter { (!it.featured || it.isCollectionRow) && it.hasCards }
     }
@@ -316,7 +348,7 @@ private fun RecommendedTab(
         state.recommendedError != null && state.sections.isEmpty() -> {
             TvErrorScreen(
                 message = state.recommendedError.text(),
-                onRetry = onRetry,
+                onRetry = viewModel::retryRecommended,
                 modifier = Modifier.padding(
                     start = Spacing.safeArea,
                     top = TvTopMenuLayout.contentTopInset,
@@ -336,6 +368,14 @@ private fun RecommendedTab(
                     surfaceKey = surfaceKey,
                     sections = rows,
                     onItemClick = onItemClick,
+                    playLibraryId = libraryId,
+                    cardActions = tvSectionCardActions(
+                        onPlayItem = onPlayItem,
+                        onSetWatched = viewModel::setWatched,
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onToggleWatchlist = viewModel::toggleWatchlist,
+                        onRemoveFromHome = viewModel::dismissFromRecommended,
+                    ),
                     focusRequest = focusRequest,
                     onInitialContentFocus = onInitialContentFocus,
                     onContentUpFallbackChanged = onContentUpFallbackChanged,
@@ -354,7 +394,7 @@ private fun RecommendedTab(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(message.text(), modifier = Modifier.weight(1f))
-                        Button(onClick = onRetry) { Text(stringResource(CommonR.string.common_retry)) }
+                        Button(onClick = viewModel::retryRecommended) { Text(stringResource(CommonR.string.common_retry)) }
                     }
                 }
             }
@@ -374,9 +414,23 @@ private enum class TvBrowsePanel { Sort, Filter }
 internal fun libraryLazyGridIndex(itemIndex: Int, headerCount: Int): Int =
     itemIndex.coerceAtLeast(0) + headerCount.coerceAtLeast(0)
 
+/**
+ * How far to scroll to put a grid that opens with one control row back at its
+ * top, when a card at [offset] is in its first row of titles. Null for any
+ * other card, and while the control row is out of view.
+ */
+private fun LazyGridLayoutInfo.firstRowFromTop(offset: Float): Float? {
+    val controls = visibleItemsInfo.firstOrNull { it.index == 0 } ?: return null
+    val firstCard = visibleItemsInfo.firstOrNull { it.index == 1 } ?: return null
+    val rowTop = (firstCard.offset.y + beforeContentPadding).toFloat()
+    val inFirstRow = offset > rowTop - 1f && offset < rowTop + firstCard.size.height
+    return if (inFirstRow) controls.offset.y.toFloat() else null
+}
+
 @Composable
 private fun LibraryTab(
     state: TvLibraryDetailViewModel.UiState,
+    libraryId: Int,
     onItemClick: (String) -> Unit,
     onNamePrefixChanged: (String?) -> Unit,
     onGenreChanged: (String?) -> Unit,
@@ -407,7 +461,7 @@ private fun LibraryTab(
         itemIds = state.browseItems.map { it.contentId },
         hasMore = state.browseHasMore,
         isLoadingMore = state.browseLoadingMore,
-        errorMessage = state.browseError?.text(),
+        errorMessage = (state.browseError ?: state.browseLoadMoreError)?.text(),
         surfaceKey = state.selectedTab.name,
         onLoadMore = onLoadMore,
         // Headers occupy full-span slots ahead of the cards, so the grid's own
@@ -419,7 +473,35 @@ private fun LibraryTab(
         },
         requestFocus = restoredGridItemFocusRequester::requestFocus,
         onRestored = onInitialContentFocus,
+        focusFirstItemWithoutTarget = !showBrowseControls,
     )
+
+    // Browse opens on Sort, as on Apple TV, with the titles still to load. An
+    // error page takes the controls' place until Retry, and focus follows, but
+    // only from the part that goes away: a background refresh clears the error
+    // too, and must not pull focus out of the menu. A return from a title
+    // belongs to the restoration above until it has landed.
+    val showsError = state.browseError != null
+    val sortFocusRequester = remember { FocusRequester() }
+    val errorFocusRequester = remember { FocusRequester() }
+    var controlsHaveFocus by remember { mutableStateOf(false) }
+    // Stays true when the next switch comes before focus has landed.
+    var focusPending by remember { mutableStateOf(true) }
+    val claimsFocus = remember(showsError) { focusPending || controlsHaveFocus }
+    LaunchedEffect(showsError) {
+        focusPending = claimsFocus && showBrowseControls && (!restoration.isReturning || restoration.completed)
+        if (!focusPending) return@LaunchedEffect
+        controlsHaveFocus = false
+        val target = if (showsError) errorFocusRequester else sortFocusRequester
+        val landed = requestFocusUntilObserved(
+            maxAttempts = TvContentInitialFocusMaxAttempts,
+            awaitAttempt = { withFrameNanos { } },
+            requestFocus = target::requestFocus,
+            isFocused = { controlsHaveFocus },
+        )
+        focusPending = false
+        if (landed == TvObservedFocusResult.Focused) onInitialContentFocus()
+    }
 
     if (state.browseError != null) {
         // The error replaces the Sort/Filter row, and Retry resends the same
@@ -432,11 +514,15 @@ private fun LibraryTab(
             onRetry = onRetry,
             secondaryActionLabel = stringResource(CommonR.string.library_clearFilters).takeIf { canClearFilters },
             onSecondaryAction = { onFacetSelectionApplied(TvCatalogFacetSelection()) }.takeIf { canClearFilters },
-            modifier = Modifier.padding(
-                start = Spacing.safeArea,
-                top = TvTopMenuLayout.contentTopInset,
-                end = Spacing.safeArea,
-            ),
+            // On a box that takes no focus itself, the requester focuses Retry.
+            modifier = Modifier
+                .focusRequester(errorFocusRequester)
+                .onFocusChanged { controlsHaveFocus = it.hasFocus }
+                .padding(
+                    start = Spacing.safeArea,
+                    top = TvTopMenuLayout.contentTopInset,
+                    end = Spacing.safeArea,
+                ),
         )
         return
     }
@@ -447,6 +533,7 @@ private fun LibraryTab(
         Box(modifier = Modifier.weight(1f)) {
             LibraryGrid(
                 state = state,
+                libraryId = libraryId,
                 onItemClick = { contentId ->
                     restoration.onItemClicked(
                         itemId = contentId,
@@ -472,6 +559,9 @@ private fun LibraryTab(
                 onGenreChanged = onGenreChanged,
                 onClearAudiobookGroup = onClearAudiobookGroup,
                 showBrowseControls = showBrowseControls,
+                sortFocusRequester = sortFocusRequester,
+                enterOnControls = showBrowseControls && !restoration.isReturning,
+                onControlsFocusChanged = { controlsHaveFocus = it },
                 onOpenSortPanel = { openPanel = TvBrowsePanel.Sort },
                 onOpenFilterPanel = { openPanel = TvBrowsePanel.Filter },
                 onClearFilters = { onFacetSelectionApplied(TvCatalogFacetSelection()) },
@@ -523,6 +613,7 @@ private fun LibraryTab(
 @Composable
 private fun LibraryGrid(
     state: TvLibraryDetailViewModel.UiState,
+    libraryId: Int,
     onItemClick: (String) -> Unit,
     onLoadMore: () -> Unit,
     gridState: LazyGridState,
@@ -538,21 +629,30 @@ private fun LibraryGrid(
     onGenreChanged: (String?) -> Unit,
     onClearAudiobookGroup: (() -> Unit)?,
     showBrowseControls: Boolean = false,
+    sortFocusRequester: FocusRequester,
+    /** Whether focus first enters on the control row rather than on a card. */
+    enterOnControls: Boolean,
+    onControlsFocusChanged: (Boolean) -> Unit,
     onOpenSortPanel: () -> Unit = {},
     onOpenFilterPanel: () -> Unit = {},
     onClearFilters: () -> Unit = {},
     onShuffle: (() -> Unit)? = null,
 ) {
     var attachedRestoreItemId by remember { mutableStateOf<String?>(null) }
+    // Focus that leaves for the menu comes back to where it was.
+    var controlsFocusedLast by remember { mutableStateOf(enterOnControls) }
+    val retryFocus = remember { TvLoadMoreRetryFocus() }
     val nearEnd by remember(
         gridState,
         state.browseHasMore,
+        state.browseLoadMoreError,
         state.browseItems.size,
         state.browseLoading,
         state.browseLoadingMore,
     ) {
         derivedStateOf {
-            if (!state.browseHasMore || state.browseLoading || state.browseLoadingMore) {
+            // A failed page waits for Retry instead of re-firing as the grid settles.
+            if (!state.browseHasMore || state.browseLoadMoreError != null || state.browseLoading || state.browseLoadingMore) {
                 false
             } else {
                 val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()
@@ -578,7 +678,9 @@ private fun LibraryGrid(
 
     val browseTopInset = if (showBrowseControls) LibraryBrowseContentTopInset else TvTopMenuLayout.contentTopInset
     CompositionLocalProvider(
-        LocalBringIntoViewSpec provides rememberTvGridBringIntoViewSpec(browseTopInset),
+        LocalBringIntoViewSpec provides rememberTvGridBringIntoViewSpec(browseTopInset) { offset ->
+            if (showBrowseControls) gridState.layoutInfo.firstRowFromTop(offset) else null
+        },
     ) {
         LazyVerticalGrid(
             state = gridState,
@@ -592,8 +694,15 @@ private fun LibraryGrid(
                 // the Sort button — and the restoration then visibly walked
                 // focus down to the card.
                 .focusProperties {
-                    enter = {
-                        if (attachedRestoreItemId != null) restoredItemFocusRequester else FocusRequester.Default
+                    enter = { direction ->
+                        // Sideways entry comes from the letter rail and wants
+                        // the titles, also when the rail was reached from Sort.
+                        val fromRail = direction == FocusDirection.Left || direction == FocusDirection.Right
+                        when {
+                            controlsFocusedLast && !fromRail -> sortFocusRequester
+                            attachedRestoreItemId != null -> restoredItemFocusRequester
+                            else -> FocusRequester.Default
+                        }
                     }
                 },
             horizontalArrangement = Arrangement.spacedBy(LibraryGridColumnSpacing),
@@ -638,7 +747,12 @@ private fun LibraryGrid(
                         onSort = onOpenSortPanel,
                         onFilter = onOpenFilterPanel,
                         onClearFilters = onClearFilters,
-                        modifier = Modifier.onFocusChanged { controlsFocused = it.hasFocus },
+                        modifier = Modifier.onFocusChanged {
+                            controlsFocused = it.hasFocus
+                            if (it.hasFocus) controlsFocusedLast = true
+                            onControlsFocusChanged(it.hasFocus)
+                        },
+                        sortPillFocusRequester = sortFocusRequester,
                         onShuffle = onShuffle,
                     )
                 }
@@ -710,11 +824,13 @@ private fun LibraryGrid(
                             }
                         }
                     }
+                    val caption = item.tvCardCaption()
                     TvMediaCard(
-                        title = item.title,
+                        title = caption.title,
+                        caption = caption.line,
+                        captionMaxLines = 1,
                         posterUrl = item.posterUrl,
                         posterThumbhash = item.posterThumbhash,
-                        year = item.year.takeIf { it > 0 },
                         userState = userState,
                         mediaType = item.type,
                         width = TvCardWidth,
@@ -724,16 +840,27 @@ private fun LibraryGrid(
                             onItemClick(item.contentId)
                         },
                         focusRequester = restoredItemFocusRequester.takeIf { index == restoredItemIndex },
+                        cardModifier = Modifier.tvCardPlayKey(item.contentId, item.type, libraryId),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .onFocusChanged { onItemFocused(index, it.hasFocus) },
+                            .then(retryFocus.cardModifier(index, state.browseItems.size))
+                            .onFocusChanged {
+                                if (it.hasFocus) controlsFocusedLast = false
+                                onItemFocused(index, it.hasFocus)
+                            },
                         overlay = org.siloserver.silo.overlays.OverlayDataExtractor.fromBrowseItem(item),
                         actions = actions,
                     )
                 }
             }
 
-            if (state.browseLoadingMore) {
+            val loadMoreFailed = state.browseLoadMoreError != null
+            val isLoading = state.browseLoading || state.browseLoadingMore
+            if (retryFocus.showsFooter(loadMoreFailed, isLoading, state.browseItems.size)) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "load-more-failed") {
+                    TvLoadMoreRetryFooter(retryFocus, loadMoreFailed, isLoading, state.browseItems.size, onRetry = onLoadMore)
+                }
+            } else if (state.browseLoadingMore) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "loading-more") {
                     InlineLoadingState(verticalPadding = 24.dp)
                 }
@@ -757,16 +884,21 @@ private fun AudiobookGroupsTab(
     val firstGroupFocusRequester = remember { FocusRequester() }
     var groupGridHasFocus by remember { mutableStateOf(false) }
     var initialFocusRequested by remember { mutableStateOf(false) }
+    val retryFocus = remember { TvLoadMoreRetryFocus() }
 
     val nearEnd by remember(
         gridState,
         state.audiobookGroupsHasMore,
+        state.audiobookGroupsLoadMoreError,
         state.audiobookGroups.size,
         state.audiobookGroupsLoading,
         state.audiobookGroupsLoadingMore,
     ) {
         derivedStateOf {
-            if (!state.audiobookGroupsHasMore || state.audiobookGroupsLoading || state.audiobookGroupsLoadingMore) {
+            if (
+                !state.audiobookGroupsHasMore || state.audiobookGroupsLoadMoreError != null ||
+                state.audiobookGroupsLoading || state.audiobookGroupsLoadingMore
+            ) {
                 false
             } else {
                 val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()
@@ -842,13 +974,20 @@ private fun AudiobookGroupsTab(
                         TvAudiobookGroupCard(
                             group = group,
                             onClick = { onGroupClick(group) },
+                            modifier = retryFocus.cardModifier(index, state.audiobookGroups.size),
                             focusRequester = firstGroupFocusRequester.takeIf { index == 0 },
                         )
                     }
                 }
             }
 
-            if (state.audiobookGroupsLoadingMore) {
+            val loadMoreFailed = state.audiobookGroupsLoadMoreError != null
+            val isLoading = state.audiobookGroupsLoading || state.audiobookGroupsLoadingMore
+            if (retryFocus.showsFooter(loadMoreFailed, isLoading, state.audiobookGroups.size)) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "load-more-failed") {
+                    TvLoadMoreRetryFooter(retryFocus, loadMoreFailed, isLoading, state.audiobookGroups.size, onRetry = onLoadMore)
+                }
+            } else if (state.audiobookGroupsLoadingMore) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "loading-more") {
                     InlineLoadingState(verticalPadding = 24.dp)
                 }
@@ -903,12 +1042,13 @@ private fun AudiobookGroupDrillInHeader(
 private fun TvAudiobookGroupCard(
     group: AudiobookGroup,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
 ) {
 
     val shape = RoundedCornerShape(8.dp)
     val cardFocus = siloCardDefaults(shape = shape)
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Card(
             onClick = onClick,
             shape = CardDefaults.shape(shape = shape),

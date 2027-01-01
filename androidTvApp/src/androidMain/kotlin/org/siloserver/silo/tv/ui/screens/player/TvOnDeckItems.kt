@@ -1,10 +1,12 @@
 package org.siloserver.silo.tv.ui.screens.player
 
+import org.siloserver.silo.model.catalog.MediaItemUserState
 import org.siloserver.silo.model.catalog.seriesHeroBackdrop
 import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.settings.EpisodeSpoilers
+import org.siloserver.silo.overlays.OverlayData
+import org.siloserver.silo.overlays.OverlayDataExtractor
 import org.siloserver.silo.tv.ui.util.visibleOnTv
-import org.siloserver.silo.common.i18n.LocaleFormat
 
 /** One On Deck card on the Up Next overlay (tvOS `nextUpCarouselItems` parity). */
 data class TvOnDeckItem(
@@ -19,6 +21,8 @@ data class TvOnDeckItem(
     val artUrl: String?,
     val artThumbhash: String?,
     val progressFraction: Float?,
+    val userState: MediaItemUserState?,
+    val overlay: OverlayData,
     /** An episode the profile has not started; spoiler protection may hide [artUrl]. */
     val unwatchedEpisode: Boolean = false,
     /** Whether [artUrl] is the episode's own still (null when the server doesn't say). */
@@ -32,6 +36,7 @@ data class TvOnDeckItem(
     val episodeLabels: String? = null,
     /** The episode's air date, YYYY-MM-DD. */
     val airDate: String? = null,
+    val runtimeMinutes: Int = 0,
 )
 
 /**
@@ -72,9 +77,12 @@ internal fun List<ResolvedSection>.toTvOnDeckItems(contentId: String, seriesId: 
                 episodeNumber = item.episodeNumber.takeIf { item.seasonNumber != null },
                 episodeLabels = item.episodeLabels,
                 airDate = item.airDate,
+                runtimeMinutes = item.durationSeconds?.let { (it / 60).toInt() } ?: 0,
                 artUrl = item.backdropUrl,
                 artThumbhash = item.backdropThumbhash,
                 progressFraction = progress,
+                userState = item.userState,
+                overlay = OverlayDataExtractor.fromSectionItem(item),
                 unwatchedEpisode = item.type.equals("episode", ignoreCase = true) &&
                     EpisodeSpoilers.isUnwatched(item),
                 artIsEpisodeStill = item.backdropIsEpisodeStill,

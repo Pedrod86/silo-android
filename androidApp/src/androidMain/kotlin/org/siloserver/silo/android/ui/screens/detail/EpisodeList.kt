@@ -1,14 +1,16 @@
 package org.siloserver.silo.android.ui.screens.detail
 
+import org.siloserver.silo.common.i18n.localizedResources
+import org.siloserver.silo.android.ui.metadata.*
 import android.content.res.Resources
 import androidx.compose.ui.res.stringResource
-import org.siloserver.silo.android.ui.components.SiloDropdownMenuItem
-import org.siloserver.silo.android.ui.components.SiloDropdownMenu
+import org.siloserver.silo.android.ui.components.WatchedActionRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.ExperimentalFoundationApi
+import org.siloserver.silo.android.ui.components.CardMenuState
+import org.siloserver.silo.android.ui.components.cardMenuClickable
+import org.siloserver.silo.android.ui.components.CardActionMenu
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +31,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,11 +57,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import org.siloserver.silo.android.ui.util.formatCardDate
+import org.siloserver.silo.android.ui.screens.watchparty.DetailPartyAction
 import org.siloserver.silo.android.ui.util.playbackResumePosition
 import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.cards.LocalEpisodeSpoilerPrefs
 import org.siloserver.silo.common.i18n.currentFormatLocale
-import org.siloserver.silo.common.overlays.wideCardOverlayScale
+import org.siloserver.silo.common.overlays.CardOverlayVariant
+import org.siloserver.silo.common.overlays.CardWatchStatusBadge
+import org.siloserver.silo.overlays.CardWatchStatus
 import org.siloserver.silo.common.ui.components.SpoilerImage
 import org.siloserver.silo.common.ui.components.DefaultArtworkKind
 import org.siloserver.silo.common.ui.components.ThumbhashImage
@@ -77,6 +81,8 @@ import org.siloserver.silo.model.catalog.EpisodeLabel
 import org.siloserver.silo.model.catalog.EpisodeCodeStyle
 import org.siloserver.silo.model.catalog.EpisodeRange
 import org.siloserver.silo.common.ui.components.EpisodeRangeCountTag
+import org.siloserver.silo.common.episodegaps.EpisodeGapRail
+import org.siloserver.silo.model.catalog.EpisodeRailEntry
 
 /**
  * PR #212's phone episode carousel: a 240dp card settles in the centre and,
@@ -89,24 +95,35 @@ fun EpisodeList(
     onEpisodePlayClick: ((String, Double?) -> Unit)? = null,
     onEpisodeDetailClick: (String) -> Unit,
     onEpisodeWatchedChange: ((String, Boolean) -> Unit)? = null,
+    /** The Watch Party action for an episode's menu, when one applies. */
+    episodePartyAction: (EpisodeListItem) -> DetailPartyAction? = { null },
     highlightContentId: String? = null,
     selectsCenteredEpisode: Boolean = false,
     /** Expanded rails select on tap and never force the card into centre. */
     tapToFocusEpisode: Boolean = false,
+    /** The season's upcoming and missing episodes placed among [episodes]; null shows the episodes alone. */
+    gapRail: EpisodeGapRail? = null,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
         val cardWidth = 240.dp
         val listState = rememberLazyListState()
         val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
-        val currentEpisodes by rememberUpdatedState(episodes)
+        val entries = gapRail?.entries ?: remember(episodes) { episodes.map { EpisodeRailEntry.Episode(it) } }
+        val currentEntries by rememberUpdatedState(entries)
         val currentHighlightId by rememberUpdatedState(highlightContentId)
         val currentOnSelect by rememberUpdatedState(onEpisodeDetailClick)
         var wasScrolling by remember { mutableStateOf(false) }
         val railHasCurrentEpisode = episodes.any { it.contentId == highlightContentId }
+        val partSelection = LocalEpisodePartSelection.current ?: remember { EpisodePartSelection() }
+        val spoilers = LocalEpisodeSpoilerPrefs.current
+        val railHasPartTabs = episodes.any {
+            EpisodeRange.partTabs(it, spoilers.hidesOverview(EpisodeSpoilers.isUnwatched(it.userData)), 0) != null
+        }
 
-        LaunchedEffect(episodes.map(EpisodeListItem::contentId), highlightContentId) {
-            val selectedIndex = episodes.indexOfFirst { it.contentId == highlightContentId }
+        // Gaps arriving after the episodes move the current card, so centre it once more then.
+        LaunchedEffect(episodes.map(EpisodeListItem::contentId), highlightContentId, gapRail != null) {
+            val selectedIndex = entries.indexOfFirst { it.key == highlightContentId }
             if (selectedIndex >= 0) {
                 val isVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == selectedIndex }
                 val needsScroll = if (tapToFocusEpisode) {
@@ -128,8 +145,10 @@ fun EpisodeList(
                         wasScrolling = true
                     } else if (wasScrolling) {
                         wasScrolling = false
+                        // A gap card in the centre selects nothing; the hero keeps its episode.
                         val episode = centeredItemIndex(listState)
-                            ?.let(currentEpisodes::getOrNull)
+                            ?.let(currentEntries::getOrNull)
+                            ?.let { (it as? EpisodeRailEntry.Episode)?.episode }
                         if (
                             selectsCenteredEpisode &&
                             episode != null &&
@@ -148,7 +167,14 @@ fun EpisodeList(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             flingBehavior = flingBehavior,
         ) {
-            items(episodes, key = EpisodeListItem::contentId) { episode ->
+            items(entries, key = EpisodeRailEntry::key) { entry ->
+                if (entry !is EpisodeRailEntry.Episode) {
+                    if (gapRail != null) {
+                        EpisodeGapRailCard(entry, gapRail, cardWidth, reservesNowViewing = railHasCurrentEpisode)
+                    }
+                    return@items
+                }
+                val episode = entry.episode
                 EpisodeRailCard(
                     episode = episode,
                     onPlayClick = onEpisodePlayClick?.let { play -> {
@@ -161,8 +187,11 @@ fun EpisodeList(
                     onWatchedChange = onEpisodeWatchedChange?.let { change ->
                         { watched -> change(episode.contentId, watched) }
                     },
+                    partyAction = episodePartyAction(episode),
                     isCurrent = episode.contentId == highlightContentId,
                     reservesNowViewing = railHasCurrentEpisode,
+                    partSelection = partSelection,
+                    reservesPartTabs = railHasPartTabs,
                     cardWidth = cardWidth,
                 )
             }
@@ -181,25 +210,30 @@ private fun centeredItemIndex(state: LazyListState): Int? {
 /** The shown series' `episode_labels`, provided by [SeasonEpisodePager]; "air_date" labels its episodes by date. */
 internal val LocalEpisodeLabels = staticCompositionLocalOf<String?> { null }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EpisodeRailCard(
     episode: EpisodeListItem,
     onPlayClick: (() -> Unit)?,
     onSelect: () -> Unit,
     onWatchedChange: ((Boolean) -> Unit)?,
+    partyAction: DetailPartyAction?,
     isCurrent: Boolean,
     /** The rail marks a current episode, so every card keeps room for the tag. */
     reservesNowViewing: Boolean,
+    partSelection: EpisodePartSelection,
+    /** A card in the rail has episode tabs, so every card keeps room for them. */
+    reservesPartTabs: Boolean,
     cardWidth: Dp,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
+    val menu = remember { CardMenuState() }
     val isWatched = episode.userData?.played == true
     val stillShape = RoundedCornerShape(8.dp)
     val spoilers = LocalEpisodeSpoilerPrefs.current
     val unwatched = EpisodeSpoilers.isUnwatched(episode.userData)
-    val visibleOverview = episode.overview
-        ?.takeIf { it.isNotBlank() && !spoilers.hidesOverview(unwatched) }
+    val hidesOverview = spoilers.hidesOverview(unwatched)
+    val partTabs = partSelection.tabs(episode, hidesOverview)
+    val rowOverview = episode.overview?.takeIf { it.isNotBlank() && !hidesOverview }
+    val visibleOverview = if (partTabs != null) partTabs.overview(rowOverview) else rowOverview
     val progress = episodeProgressFraction(
         positionSeconds = episode.userData?.positionSeconds,
         durationSeconds = episode.userData?.durationSeconds,
@@ -208,9 +242,10 @@ private fun EpisodeRailCard(
     Column(
         modifier = Modifier
             .width(cardWidth)
-            .combinedClickable(
+            .cardMenuClickable(
+                menu = menu,
+                hasMenu = LocalManagement.current != null || onWatchedChange != null || partyAction != null,
                 onClick = onSelect,
-                onLongClick = onWatchedChange?.let { { menuExpanded = true } },
             ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -235,30 +270,13 @@ private fun EpisodeRailCard(
                 defaultArtwork = if (onPlayClick != null) DefaultArtworkKind.GlowOnly else DefaultArtworkKind.Tv,
             )
 
-            if (episode.userData?.played == true) {
-                // At the wide cards' overlay scale, like their badges.
-                val checkScale = wideCardOverlayScale()
+            if (isWatched) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.32f)),
                 )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp * checkScale)
-                        .size(22.dp * checkScale)
-                        .clip(CircleShape)
-                        .background(Color.White),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = stringResource(CommonR.string.detail_watched),
-                        tint = Color.Black,
-                        modifier = Modifier.size(12.dp * checkScale),
-                    )
-                }
+                CardWatchStatusBadge(CardWatchStatus.Watched, variant = CardOverlayVariant.Wide)
             }
 
             if (onPlayClick != null) {
@@ -289,6 +307,25 @@ private fun EpisodeRailCard(
             }
 
             if (progress != null) WatchProgressBar(progress)
+
+            // In the artwork box: an open menu adds an empty child, which the spaced Column would add a gap for.
+            CardActionMenu(menu) {
+                val part = partTabs?.selected
+                val code = episodeCode(localizedResources(), episode.seasonNumber, part?.episodeNumber ?: episode.episodeNumber)
+                val title = listOfNotNull(code, part?.title ?: episode.title).joinToString(" · ")
+                if (partyAction != null) DetailPartyActionRow(partyAction, menu::dismiss)
+                if (onWatchedChange != null) WatchedActionRow(
+                    text = stringResource(
+                        if (isWatched) CommonR.string.detail_more_markUnwatched else CommonR.string.detail_more_markWatched,
+                    ),
+                    isWatched = isWatched,
+                    onClick = {
+                        menu.dismiss()
+                        onWatchedChange?.invoke(!isWatched)
+                    },
+                )
+                ManageRow(MetadataTarget(part?.contentId ?: episode.contentId, "episode", title, series = LocalSeries.current)) { menu.dismiss() }
+            }
         }
 
         // The iOS card's caption: NOW VIEWING, "S01E02 · Title", air date and
@@ -325,10 +362,15 @@ private fun EpisodeRailCard(
                 airDate = formatCardDate(episode.airDate, currentFormatLocale()) ?: episode.airDate,
                 runtimeMinutes = episode.runtime,
             )?.text()
+            val rowMachineTranslated = hasMachineTranslatedOverview(episode.machineTranslatedFields)
             val showsTranslationLabel = visibleOverview != null &&
-                hasMachineTranslatedOverview(episode.machineTranslatedFields)
+                (partTabs?.isMachineTranslated(rowMachineTranslated) ?: rowMachineTranslated)
+            // The job fills the row's own description, which the first tab shows.
+            val isTranslating = !hidesOverview && (partTabs?.selectedIndex ?: 0) == 0 &&
+                !episode.pendingTranslationLanguage.isNullOrBlank() &&
+                LocalSeasonTranslating.current
             val rangeCount = EpisodeRange.countOrNull(episode)
-            if (metadata != null || showsTranslationLabel || rangeCount != null || reservesLines) {
+            if (metadata != null || showsTranslationLabel || isTranslating || rangeCount != null || reservesLines) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -351,10 +393,19 @@ private fun EpisodeRailCard(
                             iconSize = 11.dp,
                         )
                     }
-                    if (showsTranslationLabel) {
+                    if (isTranslating) {
+                        TranslatingDescriptionLabel(compact = true)
+                    } else if (showsTranslationLabel) {
                         DetailMachineTranslatedLabel(compact = true, iconSize = 11.dp)
                     }
                 }
+            }
+            if (partTabs != null) {
+                EpisodePartTabs(
+                    parts = partTabs.parts,
+                    selectedIndex = partTabs.selectedIndex,
+                    onSelect = { partSelection.select(episode.contentId, it) },
+                )
             }
             // Spoiler protection leaves the description out; the title and
             // metadata still identify the episode.
@@ -368,24 +419,7 @@ private fun EpisodeRailCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        SiloDropdownMenu(
-            expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false },
-        ) {
-            SiloDropdownMenuItem(
-                text = {
-                    Text(
-                        stringResource(
-                            if (isWatched) CommonR.string.detail_more_markUnwatched else CommonR.string.detail_more_markWatched,
-                        ),
-                    )
-                },
-                onClick = {
-                    menuExpanded = false
-                    onWatchedChange?.invoke(!isWatched)
-                },
-            )
+            if (partTabs == null && reservesPartTabs && reservesLines) EpisodePartTabsSpace()
         }
     }
 }

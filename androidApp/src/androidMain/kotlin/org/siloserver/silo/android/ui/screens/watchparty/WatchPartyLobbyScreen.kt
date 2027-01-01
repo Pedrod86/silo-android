@@ -59,7 +59,6 @@ fun WatchPartyLobbyScreen(
     onPartyEnded: () -> Unit,
     /** This device left (Leave, End, or elsewhere). */
     onLeft: () -> Unit,
-    onOpenDetail: (contentId: String) -> Unit,
     viewModel: WatchPartyLobbyViewModel = koinViewModel(parameters = { parametersOf(roomId) }),
 ) {
     val state by viewModel.state.collectAsState()
@@ -79,6 +78,12 @@ fun WatchPartyLobbyScreen(
     var inviteOpen by rememberSaveable { mutableStateOf(false) }
     var confirmEnd by rememberSaveable { mutableStateOf(false) }
     var confirmHostLeave by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(room?.selectionRevision, room?.phase, state.features?.stagedSelection) {
+        if (room != null && state.features?.stagedSelection == true && repository.takeCountdownPicker(room)) {
+            pickerMode = WatchPartyPickMode.Stage
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.messages.collect { Toast.makeText(context, it.text(context), Toast.LENGTH_SHORT).show() }
@@ -121,7 +126,8 @@ fun WatchPartyLobbyScreen(
     }
 
     val connection = state.connection
-    val reconnectSince = (connection as? WatchPartyConnectionStatus.Reconnecting)?.sinceMs
+    val reconnecting = connection as? WatchPartyConnectionStatus.Reconnecting
+    val reconnectSince = reconnecting?.sinceMs
     val showReconnect = rememberWatchPartyReconnectNotice(
         disconnected = room != null && reconnectSince != null,
         since = reconnectSince,
@@ -160,6 +166,8 @@ fun WatchPartyLobbyScreen(
         }
 
         override fun start() = viewModel.start().let { }
+        override fun resume() = viewModel.resumePlayback()
+        override fun setAutoAdvance(enabled: Boolean) = viewModel.setAutoAdvance(enabled)
 
         override fun setLobbyReady(ready: Boolean) = viewModel.setLobbyReady(ready)
 
@@ -172,7 +180,7 @@ fun WatchPartyLobbyScreen(
         }
 
         override fun setPolicy(policy: GuestControlPolicy) {
-            if (room.guestControlPolicy != policy) viewModel.setGuestPolicy(policy)
+            viewModel.setGuestPolicy(policy)
         }
 
         override fun leave() {
@@ -204,7 +212,7 @@ fun WatchPartyLobbyScreen(
         eligibility = eligibility,
         connected = connection is WatchPartyConnectionStatus.Connected,
         showReconnect = showReconnect,
-        firstConnect = reconnectSince == 0L,
+        firstConnect = reconnecting?.firstConnect == true,
         actions = actions,
         onBack = onBack,
         extraBanner = state.suggestionRetry?.let { draft ->
@@ -246,7 +254,6 @@ fun WatchPartyLobbyScreen(
                 handoff.rememberPreview(item)
                 if (mode == WatchPartyPickMode.Stage) viewModel.stage(item) else viewModel.suggest(item)
             },
-            onOpenSeries = onOpenDetail,
             onDismiss = { pickerMode = null },
         )
     }

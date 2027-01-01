@@ -33,6 +33,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,11 +53,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.siloserver.silo.android.ui.navigation.rememberDetailListState
 import org.siloserver.silo.android.ui.components.SiloDropdownMenuItem
 import org.siloserver.silo.android.ui.screens.detail.AdaptiveDetailHero
 import org.siloserver.silo.android.ui.screens.detail.DetailFactsList
 import org.siloserver.silo.android.ui.screens.detail.DetailPageSurface
-import org.siloserver.silo.android.ui.screens.detail.DownloadCircleButton
+import org.siloserver.silo.android.ui.screens.detail.DetailDownloadActions
+import org.siloserver.silo.android.ui.screens.detail.DetailDownloadOffer
+import org.siloserver.silo.android.ui.screens.detail.DetailDownloadState
+import org.siloserver.silo.android.ui.screens.detail.DownloadButton
+import org.siloserver.silo.android.ui.screens.detail.DownloadUnavailableButton
 import org.siloserver.silo.android.ui.screens.detail.HeaderSettledDp
 import org.siloserver.silo.android.ui.screens.detail.HeroActionStack
 import org.siloserver.silo.android.ui.screens.detail.HeroToggleLabels
@@ -74,9 +81,12 @@ import org.siloserver.silo.common.i18n.LocaleFormat
 import org.siloserver.silo.common.i18n.currentNumberLocale
 import org.siloserver.silo.common.i18n.localizedResources
 import org.siloserver.silo.common.i18n.stringResourceWithNames
+import org.siloserver.silo.common.player.AudiobookPlayerViewModel
 import org.siloserver.silo.common.ui.components.DefaultArtworkKind
 import org.siloserver.silo.common.ui.components.DeferImagePresentationWhileScrolling
 import org.siloserver.silo.common.ui.components.ThumbhashImage
+import org.siloserver.silo.common.ui.eligibleResumePosition
+import org.siloserver.silo.common.ui.resumeFraction
 import org.siloserver.silo.model.audiobook.AudiobookNarration
 import org.siloserver.silo.model.catalog.CastMember
 import org.siloserver.silo.model.catalog.FileVersion
@@ -88,6 +98,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.text.TextStyle
 import org.siloserver.silo.model.ebook.MediaPerson
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /**
  * Phone audiobook detail, drawn on the same hero, action row, section headers
@@ -103,12 +115,13 @@ fun AudiobookDetailContent(
     isFavorite: Boolean,
     isInWatchlist: Boolean,
     selectedFileId: Int? = null,
-    isDownloaded: Boolean = false,
-    downloadProgress: Float? = null,
+    downloadState: DetailDownloadState = DetailDownloadState(),
     // Primary play/resume: launches with the BOOK-GLOBAL resume position (the
     // player VM resolves which part contains it) — never paired with a part's
     // fileId. Mirrors Apple `audioStore.play(contentId:restart:false)`.
     onPlayClick: () -> Unit,
+    // This book is already in the player, stopped: play it and show the player.
+    onResumeActiveClick: (AudiobookPlayerViewModel) -> Unit,
     // Restart the whole book from 0:00 (Apple `play(restart: true)`).
     onPlayFromStartClick: () -> Unit = {},
     // Play from a whole-book (global) offset — a part's start offset or a
@@ -122,6 +135,8 @@ fun AudiobookDetailContent(
     /** Opens another book: a series entry, another narration, or a related title. */
     onItemClick: (String) -> Unit = {},
     onDownloadClick: (() -> Unit)? = null,
+    downloadOffer: DetailDownloadOffer = DetailDownloadOffer.Available,
+    downloadActions: DetailDownloadActions? = null,
     translation: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -142,8 +157,9 @@ fun AudiobookDetailContent(
     val positionSeconds = (detail.userData?.positionSeconds ?: 0.0).coerceAtLeast(0.0)
     val isFinished = detail.userData?.played == true ||
         (totalSeconds > 0.0 && positionSeconds > 0.0 && positionSeconds >= totalSeconds - 5.0)
-    // Resume only past 30s and before the end; a finished book plays again.
-    val resumeSeconds = positionSeconds.takeIf { it > 30.0 && !isFinished }
+    // Resume only past 30s and before the end. A second listen of a finished
+    // book has a saved place too, so the played flag doesn't rule Resume out.
+    val resumeSeconds = eligibleResumePosition(positionSeconds, totalSeconds)
     // Multi-part books get the stitched whole-book chapters (each starts at its
     // global offset); a single file keeps its own chapters.
     val chapters: List<VersionChapter> = remember(detail, timeline, playableVersion) {
@@ -178,20 +194,11 @@ fun AudiobookDetailContent(
     val primaryLabel = when {
         playableVersion == null && actionsReady ->
             stringResource(CommonR.string.audiobook_detail_unavailable)
-        resumeSeconds != null -> {
-            val left = AudiobookText.runtime(resources, (totalSeconds - resumeSeconds).coerceAtLeast(0.0))
-            if (left.isEmpty()) {
-                stringResource(CommonR.string.detail_resume)
-            } else {
-                stringResource(CommonR.string.detail_resumeTimeLeft, left)
-            }
-        }
+        resumeSeconds != null ->
+            resumeLabel(AudiobookText.runtime(resources, (totalSeconds - resumeSeconds).coerceAtLeast(0.0)))
         isFinished -> stringResource(CommonR.string.detail_playAgain)
         else -> stringResource(CommonR.string.common_play)
     }
-    val resumeFraction = resumeSeconds
-        ?.takeIf { totalSeconds > 0 }
-        ?.let { (it / totalSeconds).coerceIn(0.0, 1.0).toFloat() }
 
     val factsLine = listOfNotNull(
         detail.year?.takeIf { it > 0 }?.let { LocaleFormat.integer(it, currentNumberLocale()) },
@@ -204,7 +211,7 @@ fun AudiobookDetailContent(
             ?: detail.genres.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() },
     )
 
-    val feedState = rememberLazyListState()
+    val feedState = rememberDetailListState()
     // Feed the pinned header (see DetailScrollState).
     val detailScroll = LocalDetailScrollState.current
     if (detailScroll != null) {
@@ -244,10 +251,29 @@ fun AudiobookDetailContent(
                 displayTitle = AudiobookText.title(detail),
                 coverAspectRatio = if (hasBackdrop) null else 1f,
             ) {
+                // Read in here, so a ticking book redraws its buttons, not the page.
+                val session = LocalAudiobookSession.current?.active?.collectAsState()?.value
+                    ?.takeIf { it.request.contentId == detail.contentId }
+                val live = session?.let { livePlayback(it.player) }
                 HeroActionStack(
-                    primaryLabel = primaryLabel,
+                    primaryLabel = when (live) {
+                        null -> primaryLabel
+                        LivePlayback.Playing -> stringResource(CommonR.string.detail_nowPlaying)
+                        LivePlayback.Ended -> stringResource(CommonR.string.detail_playAgain)
+                        is LivePlayback.Paused -> resumeLabel(AudiobookText.runtime(resources, live.secondsLeft))
+                    },
+                    primaryIcon = when {
+                        live == LivePlayback.Playing -> Icons.Filled.GraphicEq
+                        live == LivePlayback.Ended || live == null && resumeSeconds == null && isFinished -> Icons.Filled.Replay
+                        else -> Icons.Filled.PlayArrow
+                    },
                     onPlay = {
                         when {
+                            // The live player beats the page's saved state, which
+                            // it has moved past. Playing it again shows its player.
+                            live == LivePlayback.Playing -> onPlayClick()
+                            live is LivePlayback.Paused -> onResumeActiveClick(session.player)
+                            live == LivePlayback.Ended -> onPlayFromStartClick()
                             playableVersion == null -> Unit
                             // The player picks the resume point: the server's, or
                             // this device's newer one for a downloaded book.
@@ -256,7 +282,11 @@ fun AudiobookDetailContent(
                             else -> onPlayClick()
                         }
                     },
-                    primaryProgress = resumeFraction,
+                    primaryProgress = when {
+                        session != null -> liveProgress(session.player).takeUnless { live == LivePlayback.Ended }
+                        playableVersion == null -> null
+                        else -> resumeFraction(resumeSeconds, totalSeconds)
+                    },
                     // Audiobooks always play in the phone's own player.
                     playsOnConnectedTv = false,
                     isFavorite = isFavorite,
@@ -278,17 +308,19 @@ fun AudiobookDetailContent(
                         turnOff = stringResource(CommonR.string.detail_audiobook_markNotFinished),
                     ),
                     // Apple offers Download only for a book stored as one file.
-                    downloadSlot = if (onDownloadClick != null && parts.size <= 1) {
+                    downloadSlot = if (downloadOffer == DetailDownloadOffer.Restricted && parts.size <= 1) {
+                        { DownloadUnavailableButton() }
+                    } else if (onDownloadClick != null && parts.size <= 1) {
                         {
-                            DownloadCircleButton(
-                                isDownloaded = isDownloaded,
-                                progress = downloadProgress,
-                                onClick = onDownloadClick,
+                            DownloadButton(
+                                downloadState, downloadActions, onStart = onDownloadClick,
+                                enabled = downloadOffer != DetailDownloadOffer.Loading,
                             )
                         }
                     } else {
                         null
                     },
+                    downloadPhase = downloadState.phase,
                     overflow = { dismiss ->
                         SiloDropdownMenuItem(
                             text = { Text(stringResource(CommonR.string.detail_startOver)) },
@@ -411,6 +443,65 @@ fun AudiobookDetailContent(
     }
     }
 }
+
+/** "Resume · 5h 18m left", or "Resume" when the time left isn't known. */
+@Composable
+private fun resumeLabel(timeLeft: String): String =
+    if (timeLeft.isEmpty()) {
+        stringResource(CommonR.string.detail_resume)
+    } else {
+        stringResource(CommonR.string.detail_resumeTimeLeft, timeLeft)
+    }
+
+/**
+ * What the main button offers while the page's book is the one in the player
+ * (Apple `AudiobookPrimaryTapDecision`): show the player, carry on, or start
+ * the book over.
+ */
+private sealed interface LivePlayback {
+    data object Playing : LivePlayback
+    data class Paused(val secondsLeft: Double) : LivePlayback
+    data object Ended : LivePlayback
+}
+
+/** [player]'s state for the main button. It reads the four-times-a-second
+ *  clock, but changes only when the button's words do. */
+@Composable
+private fun livePlayback(player: AudiobookPlayerViewModel): LivePlayback {
+    val state = player.uiState.collectAsState()
+    return remember(state) {
+        derivedStateOf {
+            with(state.value) {
+                val left = (durationSeconds - positionSeconds).coerceAtLeast(0.0)
+                // Paused near the end counts as finished. Otherwise only a stop
+                // at the very end does: short of it the book may be buffering,
+                // and Play Again would restart it.
+                val endMargin = if (isPaused) 5.0 else 1.0
+                when {
+                    durationSeconds > 0 && left <= endMargin && !isPlaying -> LivePlayback.Ended
+                    // A book that failed to load isn't paused, but isn't playing either.
+                    !isPaused && !canRetryPlayback -> LivePlayback.Playing
+                    // Whole minutes, as the label shows, until the last one.
+                    else -> LivePlayback.Paused(if (left >= 60) floor(left / 60) * 60 else floor(left))
+                }
+            }
+        }
+    }.value
+}
+
+/** How far [player] is through the book, in steps the pill can show; null before its length is known. */
+@Composable
+private fun liveProgress(player: AudiobookPlayerViewModel): Float? {
+    val state = player.uiState.collectAsState()
+    return remember(state) {
+        derivedStateOf {
+            resumeFraction(state.value.positionSeconds, state.value.durationSeconds)
+                ?.let { (it * ProgressSteps).roundToInt() / ProgressSteps }
+        }
+    }.value
+}
+
+private const val ProgressSteps = 400f
 
 private const val ChapterCollapseLimit = 8
 

@@ -17,14 +17,17 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.siloserver.silo.common.player.PlaybackQualityPair
 import org.siloserver.silo.common.player.PlaybackServerEnd
+import org.siloserver.silo.common.player.isDirectUnavailable
 import org.siloserver.silo.common.player.playbackServerEnd
 import org.siloserver.silo.common.player.PlaybackSessionManager
 import org.siloserver.silo.common.player.PlaybackTrackSelectionWriteCoordinator
 import org.siloserver.silo.common.player.StagedVideoReplan
 import org.siloserver.silo.common.player.VideoSessionStartV3
+import org.siloserver.silo.common.player.seek.reaches
 import org.siloserver.silo.model.catalog.AudioTrack
 import org.siloserver.silo.model.playback.CommittedSubtitle
 import org.siloserver.silo.model.playback.PlaybackSubtitleModeV3
+import org.siloserver.silo.model.playback.PlaybackTimeline
 import org.siloserver.silo.model.playback.PlayerSubtitleInfo
 import org.siloserver.silo.model.playback.SelectSubtitle
 import org.siloserver.silo.model.playback.StagedSubtitleCandidate
@@ -71,6 +74,7 @@ internal data class MobileSubtitleStageRequest(
     val subtitleTrackIndex: Int,
     /** Picks a quality other than the committed one. */
     val qualityChanged: Boolean = false,
+    val qualityFromMenu: Boolean = false,
     /** Picks an audio track other than the committed one. */
     val audioChanged: Boolean = false,
 )
@@ -98,6 +102,8 @@ internal data class MobileStagedSubtitleCandidate(
     val subtitleTracks: List<PlayerSubtitleInfo>,
     val effectiveMediaFileId: Int? = null,
     val selectedSubtitleIdentity: SubtitleIdentity? = null,
+    /** The prepared stream's timeline; null when the answer keeps the stream that is playing. */
+    val timeline: PlaybackTimeline? = null,
     internal val managerHandle: StagedVideoReplan? = null,
 )
 
@@ -263,6 +269,9 @@ internal class MobileSubtitleTransactionAdapter(
     private val queuedMutations = mutableListOf<SubtitleTransitionEvent>()
     private var commitInFlight = false
     private var resetDuringCommit = false
+
+    /** The viewer moved after the request being staged was built. */
+    private var movedSinceStaged = false
     private var adoptionGeneration = 0L
 
     val snapshot: MobileSubtitleTransactionSnapshot
@@ -377,6 +386,15 @@ internal class MobileSubtitleTransactionAdapter(
         publish()
     }
 
+    /**
+     * Notes where the viewer went. A change being made then starts its stream
+     * there, not where the change was asked for.
+     */
+    fun moveTo(positionSeconds: Double) {
+        context = context?.copy(positionSeconds = positionSeconds)
+        movedSinceStaged = true
+    }
+
     fun updatePlaybackContext(updated: MobileSubtitlePlaybackContext) {
         val current = context
         if (current == null ||
@@ -447,13 +465,17 @@ internal class MobileSubtitleTransactionAdapter(
      * choice — the replan names it as an audio change too, or the server
      * plans the new quality with the track the viewer moved away from.
      */
-    fun selectQuality(qualityPreference: String?, chosenAudioTrackIndex: Int? = null) {
+    fun selectQuality(
+        qualityPreference: String?,
+        chosenAudioTrackIndex: Int? = null,
+        fromMenu: Boolean = true,
+    ) {
         val pending = transition.pending
         val sentAudio = if (pending != null) pending.audioTrackIndex else transition.committed.audioTrackIndex
         if (chosenAudioTrackIndex != null && chosenAudioTrackIndex != sentAudio) {
             mutate(UpdateAudioPreference(chosenAudioTrackIndex), explicit = true)
         }
-        mutate(UpdateQualityPreference(qualityPreference), explicit = true)
+        mutate(UpdateQualityPreference(qualityPreference, fromMenu), explicit = true)
     }
 
     /**
@@ -766,6 +788,7 @@ internal class MobileSubtitleTransactionAdapter(
         val requestSessionId = requestContext.sessionId ?: return
         if (transition.pending?.generation != requested.generation) return
 
+        movedSinceStaged = false
         val request = MobileSubtitleStageRequest(
             generation = requested.generation,
             contentId = requestContext.contentId,
@@ -775,6 +798,7 @@ internal class MobileSubtitleTransactionAdapter(
             positionSeconds = requestContext.positionSeconds,
             audioTrackIndex = requested.audioTrackIndex,
             qualityPreference = requested.qualityPreference,
+            qualityFromMenu = requested.qualityFromMenu,
             subtitleTrackIndex = requested.identity.serverTrackIndex(),
             qualityChanged = changesQuality(requested),
             audioChanged = requested.audioTrackIndex != transition.committed.audioTrackIndex,
@@ -823,6 +847,13 @@ internal class MobileSubtitleTransactionAdapter(
         )
         if (validated.state == transition) {
             discardCandidateBestEffort(candidate)
+            return
+        }
+        if (movedSinceStaged && context?.let { candidate.timeline?.reaches(it.positionSeconds) } == false) {
+            // The viewer went where this stream can't start. The old one plays
+            // on while the server prepares another from there.
+            discardCandidateBestEffort(candidate)
+            transition.pending?.let(stagedRequests::trySend)
             return
         }
         val validatedState = candidate.authoritativeValidatedState(
@@ -1368,7 +1399,7 @@ internal class MobileSubtitleTransactionAdapter(
 internal class PlaybackSessionManagerMobileSubtitleStagedReplanPort(
     private val manager: PlaybackSessionManager,
     /**
-     * The pair an Auto picked in the player sends; null for other picks.
+     * The pair a quality picked in the player sends; null keeps the session's cap.
      * Asked only when the request changes the quality: a track change keeps
      * the session's quality and cap.
      */
@@ -1380,6 +1411,12 @@ internal class PlaybackSessionManagerMobileSubtitleStagedReplanPort(
      * settles as a failure.
      */
     private val onPausedTimeout: (sessionId: String) -> Unit = {},
+    /**
+     * A replan a Direct-only device may not play (`direct_unavailable`): the
+     * screen shows the Direct-unavailable stop if it still plays the session
+     * the replan was made for.
+     */
+    private val onDirectUnavailable: (sessionId: String) -> Unit = {},
 ) : MobileSubtitleStagedReplanPort {
     override suspend fun stage(
         request: MobileSubtitleStageRequest,
@@ -1390,7 +1427,11 @@ internal class PlaybackSessionManagerMobileSubtitleStagedReplanPort(
             audioTrackIndex = request.audioTrackIndex,
             subtitleTrackIndex = request.subtitleTrackIndex,
             qualityPreference = request.qualityPreference,
-            qualityPair = if (request.qualityChanged) inPlayerQuality(request.qualityPreference) else null,
+            qualityPair = if (request.qualityChanged && request.qualityFromMenu) {
+                inPlayerQuality(request.qualityPreference)
+            } else {
+                null
+            },
         )
     ) {
         is ApiResult.Success -> {
@@ -1409,16 +1450,22 @@ internal class PlaybackSessionManagerMobileSubtitleStagedReplanPort(
                         ?: ready.plan.effectiveMediaFileId
                         ?: request.mediaFileId,
                     selectedSubtitleIdentity = ready.selectedMobileSubtitleIdentity(),
+                    timeline = ready.session.playbackPlan?.timeline.takeUnless { ready.inPlace },
                     managerHandle = handle,
                 ),
             )
         }
-        is ApiResult.Error -> result.alsoLeaveOnPausedTimeout(request.sessionId)
+        is ApiResult.Error -> result.reportReplanFailure(request.sessionId)
         is ApiResult.NetworkError -> result
     }
 
-    private fun ApiResult.Error.alsoLeaveOnPausedTimeout(sessionId: String): ApiResult.Error = also {
+    /** [baseSessionId] is the session on screen when the replan was made, which a commit's own [sessionId] may replace. */
+    private fun ApiResult.Error.reportReplanFailure(
+        sessionId: String,
+        baseSessionId: String = sessionId,
+    ): ApiResult.Error = also {
         if (playbackServerEnd() == PlaybackServerEnd.PAUSED_TIMEOUT) onPausedTimeout(sessionId)
+        if (isDirectUnavailable()) onDirectUnavailable(baseSessionId)
     }
 
     override suspend fun commit(
@@ -1439,7 +1486,7 @@ internal class PlaybackSessionManagerMobileSubtitleStagedReplanPort(
                         ?: result.data.plan.effectiveMediaFileId,
                 ),
             )
-            is ApiResult.Error -> result.alsoLeaveOnPausedTimeout(candidate.sessionId)
+            is ApiResult.Error -> result.reportReplanFailure(candidate.sessionId, handle.baseSessionId)
             is ApiResult.NetworkError -> result
         }
     }
@@ -1456,7 +1503,7 @@ internal class PlaybackSessionManagerMobileSubtitleStagedReplanPort(
     }
 }
 
-private fun SubtitleIdentity.serverTrackIndex(): Int = when (this) {
+internal fun SubtitleIdentity.serverTrackIndex(): Int = when (this) {
     SubtitleIdentity.Off -> -1
     is SubtitleIdentity.ServerSidecar -> serverIndex
     is SubtitleIdentity.ServerBurnIn -> serverIndex

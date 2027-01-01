@@ -188,7 +188,8 @@ class CastPlaybackPreparer(
             ?: castFallbackMimeType(plan)
 
         return CastMediaSpec(
-            fileId = plan.effectiveMediaFileId ?: request.fileId,
+            fileId = request.fileId,
+            receiverFileId = plan.effectiveMediaFileId ?: request.fileId,
             streamUrl = castUrl,
             mimeType = mimeType,
             title = request.title,
@@ -376,7 +377,10 @@ data class CastPrepareRequest(
 
 /** Self-contained media descriptor handed to the Cast receiver. */
 data class CastMediaSpec(
+    /** The file the phone asked to cast. */
     val fileId: Int,
+    /** The file the receiver plays: [fileId], or another version of it that the server chose. */
+    val receiverFileId: Int,
     val streamUrl: String,
     val mimeType: String,
     val title: String,
@@ -823,7 +827,12 @@ internal fun appendCastStreamToken(url: String, encodedToken: String): String {
 
 /** A URL-only receiver cannot satisfy proxy v3's captured header contract. */
 internal fun requireCastUrlCredentialCompatibility(url: String) {
-    require(!io.ktor.http.Url(url).encodedPath.startsWith("/stream/v3/")) {
+    val parsed = io.ktor.http.Url(url)
+    require(!parsed.encodedPath.startsWith("/stream/v3/")) {
         "This playback route requires headers that the Cast receiver cannot supply."
+    }
+    // A Silo Direct gateway URL is this device's loopback: a receiver cannot reach it (contract v1 step 9).
+    require(!org.siloserver.silo.common.player.isLoopbackMediaUrl(url)) {
+        "A loopback playback URL cannot be handed to a Cast receiver."
     }
 }

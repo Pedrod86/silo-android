@@ -10,9 +10,12 @@ import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.network.SiloDeviceMetadata
 import org.siloserver.silo.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -60,13 +63,15 @@ data class CardPresentationUiState(
  *
  * Unlike overlays this key resolves through the like-client layer
  * (`profile_device > profile_client > profile > default`), so the store also
- * reports the resolved [CardPresentationSource] — the settings UI derives the
- * "Only this device" toggle and "Use profile default" action from it.
+ * reports the resolved [CardPresentationSource] for legacy device overrides.
  */
 interface CardPresentationStore {
     val state: StateFlow<CardPresentationUiState>
     val isLoading: StateFlow<Boolean>
     val lastError: StateFlow<String?>
+
+    /** The last [set] didn't save, so the size before it came back. Cleared by the next one. */
+    val saveFailed: StateFlow<Boolean> get() = NeverFailed
 
     /** Idempotent first-load. Safe to call from every provider mount. */
     suspend fun hydrateIfNeeded()
@@ -99,6 +104,8 @@ interface CardPresentationStore {
     fun clear()
 }
 
+private val NeverFailed = MutableStateFlow(false)
+
 class DefaultCardPresentationStore(
     context: Context,
     private val repository: SettingsRepository,
@@ -106,7 +113,10 @@ class DefaultCardPresentationStore(
     private val getActiveProfileId: suspend () -> String?,
     private val getServerUrl: suspend () -> String?,
     private val getDeviceMetadata: suspend () -> SiloDeviceMetadata?,
+    private val captureAuthority: suspend () -> org.siloserver.silo.network.AuthScopeSnapshot?,
     private val getActiveAccountId: suspend () -> String? = { null },
+    /** As in [DefaultOverlayPrefsStore]: each change of the open profile starts the store over. */
+    openProfileChanges: Flow<Boolean> = emptyFlow(),
 ) : CardPresentationStore {
 
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -114,10 +124,12 @@ class DefaultCardPresentationStore(
     private val _state = MutableStateFlow(CardPresentationUiState())
     private val _isLoading = MutableStateFlow(false)
     private val _lastError = MutableStateFlow<String?>(null)
+    private val _saveFailed = MutableStateFlow(false)
 
     override val state: StateFlow<CardPresentationUiState> = _state.asStateFlow()
     override val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
     override val lastError: StateFlow<String?> = _lastError.asStateFlow()
+    override val saveFailed: StateFlow<Boolean> = _saveFailed.asStateFlow()
 
     @Volatile
     private var hasHydrated: Boolean = false
@@ -154,6 +166,15 @@ class DefaultCardPresentationStore(
 
     // Serializes PUT/DELETE drains so the wire order matches user intent.
     private val mutationMutex = Mutex()
+
+    init {
+        scope.launch {
+            openProfileChanges.collectLatest { open ->
+                clear()
+                if (open) hydrateIfNeeded()
+            }
+        }
+    }
 
     override suspend fun hydrateIfNeeded() {
         if (hasHydrated || _isLoading.value) return
@@ -299,6 +320,7 @@ class DefaultCardPresentationStore(
             editSequence += 1
             edit = editSequence
             _state.value = optimistic
+            _saveFailed.value = false
             writeGeneration
         }
         scope.launch {
@@ -320,15 +342,25 @@ class DefaultCardPresentationStore(
                     }
                 }
                 if (superseded) return@withLock
+                val owner = captureAuthority()
+                val identity = currentIdentity()
+                if (owner?.profileId == null || identity == null || writeGeneration != generation ||
+                    owner.profileId != identity.profileId || owner.serverUrl != identity.serverUrl ||
+                    owner.accountId != identity.accountId
+                ) {
+                    rollbackFailedWrite(edit, generation, null)
+                    return@withLock
+                }
                 val value = presentation.toJsonElement()
                 val result = if (deviceOnly) {
-                    repository.setProfileDeviceValue(SETTING_KEY, value)
+                    repository.setProfileDeviceValue(SETTING_KEY, value, owner)
                 } else {
-                    repository.setProfileClientValue(SETTING_KEY, value)
+                    // A device override outranks the family preference until the delete succeeds.
+                    val put = repository.setProfileClientValue(SETTING_KEY, value, owner)
+                    if (put is ApiResult.Success) repository.clearProfileDeviceValue(SETTING_KEY, owner) else put
                 }
                 when (result) {
                     is ApiResult.Success -> {
-                        val identity = currentIdentity()
                         val persisted = synchronized(stateLock) {
                             if (writeGeneration != generation) return@synchronized false
                             // Invalidate any refresh captured before this PUT.
@@ -342,7 +374,7 @@ class DefaultCardPresentationStore(
                             }
                             true
                         }
-                        if (persisted && identity != null) {
+                        if (persisted) {
                             writeCachedState(identity, optimistic)
                         }
                     }
@@ -367,6 +399,7 @@ class DefaultCardPresentationStore(
             // only restore the confirmed state when this edit is the latest.
             if (editSequence == edit) {
                 _state.value = confirmedState
+                _saveFailed.value = true
             }
             _lastError.value = message
         }
@@ -465,6 +498,7 @@ class DefaultCardPresentationStore(
             // the previous session's loading flag and returning early.
             _isLoading.value = false
             _lastError.value = null
+            _saveFailed.value = false
         }
     }
 

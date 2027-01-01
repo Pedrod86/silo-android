@@ -11,14 +11,19 @@ import org.siloserver.silo.network.api.DeviceLoginApi
 /** Remote-playback device-login API that approves every handoff unless told otherwise. */
 internal class FakeRemotePlaybackApi : DeviceLoginApi {
     var endCalls = 0
+    var pollCalls = 0
     var approvedProfileId = "profile-1"
     var pollStatus = "approved"
+
+    /** What a handoff's first request fails with, as when the server can't be reached. */
+    var failure: Throwable? = null
 
     /** Every address a handoff request went to, in order. */
     val serverUrls = mutableListOf<String>()
 
     override suspend fun remotePlaybackCapabilityAt(serverUrl: String): ApiResult<DeviceLoginCapabilityResponse> {
         serverUrls += serverUrl
+        failure?.let { return ApiResult.NetworkError(it) }
         return ApiResult.Success(
             DeviceLoginCapabilityResponse(
                 remotePlaybackHandoff = true,
@@ -57,7 +62,7 @@ internal class FakeRemotePlaybackApi : DeviceLoginApi {
             profileToken = "profile-token",
             temporary = true,
         ),
-    )
+    ).also { pollCalls += 1 }
 
     override suspend fun endRemotePlayback(scope: AuthScopeSnapshot): ApiResult<Unit> {
         endCalls += 1

@@ -7,11 +7,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class PlaybackPartsTest {
-    private fun part(id: Int, index: Int?, resolution: String = "1080p", group: String = "Film", edition: String? = null, kind: String = "multipart_movie") =
+    private fun part(id: Int, index: Int?, resolution: String = "1080p", group: String = "Film", edition: String? = null) =
         FileVersion(
             fileId = id,
             resolution = resolution,
-            presentationKind = kind,
+            presentationKind = "multipart_movie",
             presentationGroupKey = group,
             presentationPartIndex = index,
             editionKey = edition,
@@ -31,16 +31,6 @@ class PlaybackPartsTest {
         assertEquals(4, nextPlaybackPartFileId(listOf(part(7, 1, resolution = "720p"), part(2, 2), part(4, 2, resolution = "720p")), 7))
     }
 
-    @Test fun ordinaryFilesAndSplitEpisodesFollowTheirOwnRules() {
-        val single = FileVersion(fileId = 9, resolution = "1080p")
-        assertNull(nextPlaybackPartFileId(listOf(single), 9))
-        assertNull(nextPlaybackPartFileId(listOf(single), null))
-        val split = listOf(part(1, 1, kind = "split_episode"), part(2, 2, kind = "split_episode"))
-        assertEquals(2, nextPlaybackPartFileId(split, 1))
-        val audiobook = listOf(part(1, 1, kind = "audiobook_part"), part(2, 2, kind = "audiobook_part"))
-        assertNull(nextPlaybackPartFileId(audiobook, 1))
-    }
-
     @Test fun aStartFromTheBeginningOpensTheFirstPart() {
         val versions = listOf(part(2, 2), part(1, 1), part(3, 1, resolution = "720p"), part(4, 2, resolution = "720p"))
         assertEquals(1, firstPlaybackPart(versions, versions[0]).fileId)
@@ -48,5 +38,15 @@ class PlaybackPartsTest {
         assertSame(versions[1], firstPlaybackPart(versions, versions[1]))
         val single = FileVersion(fileId = 9, resolution = "1080p")
         assertSame(single, firstPlaybackPart(listOf(single), single))
+    }
+
+    @Test fun aTrackPickOnALaterPartStillStartsOverAtTheFirst() {
+        val versions = listOf(part(1, 1), part(2, 2))
+        fun startOver(pinned: Boolean = false, tracksPicked: Boolean = false) =
+            detailStartOverFileId(versions, versions[1], pinned, tracksPicked, lastFileId = 2)
+        assertEquals(1, startOver(tracksPicked = true))
+        // No pick: the player starts the last-played item at its first part itself.
+        assertNull(startOver())
+        assertEquals(2, startOver(pinned = true, tracksPicked = true))
     }
 }

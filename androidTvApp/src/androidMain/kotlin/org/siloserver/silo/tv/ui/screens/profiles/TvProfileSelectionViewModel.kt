@@ -58,7 +58,12 @@ data class TvProfileSelectionUiState(
     val showAddChoice: Boolean = false,
     /** Where the screen goes next; consumed by [TvProfileSelectionViewModel.onNavigationConsumed]. */
     val navigation: TvPickerNavigation? = null,
+    /** The open account's profile last opened on this TV: marked, and focused first. */
+    val lastUsedProfileId: String? = null,
 )
+
+private fun List<Profile>.deletable(id: String?) =
+    singleOrNull { it.id == id }?.takeUnless { it.isPrimary }
 
 /** Screens the picker hands off to. */
 sealed interface TvPickerNavigation {
@@ -178,7 +183,7 @@ class TvProfileSelectionViewModel(
         viewModelScope.launch {
             profileRepository.householdManagement.isActive.collect { active ->
                 if (!active && _uiState.value.isManageMode) {
-                    _uiState.update { it.copy(isManageMode = false, deleteCandidate = null) }
+                    _uiState.update { it.copy(isManageMode = false, openAddProfile = false, deleteCandidate = null) }
                 }
             }
         }
@@ -217,6 +222,12 @@ class TvProfileSelectionViewModel(
      */
     private var gridScope: AuthScopeSnapshot? = null
 
+    /** The TV remembers one profile across all accounts: null when it is another account's. */
+    private fun lastUsedProfileId(): String? {
+        val lastTile = launchPreferences?.lastTile?.value ?: return null
+        return lastTile.profileId.takeIf { lastTile.accountId == serverRegistry?.activeAccountId?.value }
+    }
+
     fun loadProfiles() {
         val load = ++loadAttempt
         viewModelScope.launch {
@@ -242,18 +253,24 @@ class TvProfileSelectionViewModel(
                     return@launch
                 }
             }
-            _uiState.update { it.copy(isLoading = true, error = null) }
+            _uiState.update { it.copy(isLoading = true, error = null, lastUsedProfileId = lastUsedProfileId()) }
             val loadAccountId = serverRegistry?.activeAccountId?.value
             val scope = profileRepository.captureIdentityScope()
             val skipSingle = skipsSingleProfile ?: consumeSkipsSingleProfile().also { skipsSingleProfile = it }
             val user = (authRepository?.getCurrentUser() as? ApiResult.Success)?.data
             val listed = profileRepository.listProfiles()
-            // Two separate reasons to drop this response: a newer load
-            // superseded it, or the identity it was fetched under is gone.
-            if (load != loadAttempt) return@launch
-            if (!profileRepository.identityScopeUnchanged(scope)) {
-                // The displayed grid is gone, so its scope must go with it.
+
+            // Both fetching and recording can suspend across an account switch.
+            suspend fun staleLoad(): Boolean {
+                if (load != loadAttempt) return true
+                val sameScope = profileRepository.identityScopeUnchanged(scope)
+                if (load != loadAttempt) return true
+                val accountChanged = serverRegistry?.activeAccountId?.value != loadAccountId
+                if (!accountChanged && sameScope) return false
+
                 gridScope = null
+                pinAttempt++
+                addAfterUnlock = false
                 profileRepository.householdManagement.end()
                 _uiState.update {
                     it.copy(
@@ -262,13 +279,20 @@ class TvProfileSelectionViewModel(
                         canManageProfiles = false,
                         isManageMode = false,
                         deleteCandidate = null,
+                        pinProfile = null,
+                        pinForManagement = false,
+                        pinError = null,
+                        isVerifyingPin = false,
                     )
                 }
-                // A pick committed while this load was in flight also moves
-                // the identity; its offer is still current.
                 dropStaleRememberOffer()
-                return@launch
+                // A profile selection also moves the scope. Only a different
+                // account needs a new grid (or NoAccountOpen on sign-out).
+                if (accountChanged && load == loadAttempt) loadProfiles()
+                return true
             }
+
+            if (staleLoad()) return@launch
             when (val result = listed) {
                 is ApiResult.Success -> {
                     // The account's offline copy (and Change Account's profile count).
@@ -279,37 +303,7 @@ class TvProfileSelectionViewModel(
                     } catch (_: Exception) {
                         // The cached tiles stay as they were.
                     }
-                    // Recording suspended: a newer load or another account
-                    // may have taken over meanwhile, so this grid is stale.
-                    if (load != loadAttempt) return@launch
-                    val accountChanged = serverRegistry?.activeAccountId?.value != loadAccountId
-                    if (accountChanged || !profileRepository.identityScopeUnchanged(scope)) {
-                        // Drop the old grid, as the pre-record check does.
-                        // Nothing else reloads this picker on an account
-                        // change, so load the open account then (or reach
-                        // NoAccountOpen if it was removed). A PIN prompt or
-                        // check still in flight belongs to that grid too.
-                        gridScope = null
-                        pinAttempt++
-                        addAfterUnlock = false
-                        profileRepository.householdManagement.end()
-                        _uiState.update {
-                            it.copy(
-                                isLoading = false,
-                                profiles = emptyList(),
-                                canManageProfiles = false,
-                                isManageMode = false,
-                                deleteCandidate = null,
-                                pinProfile = null,
-                                pinForManagement = false,
-                                pinError = null,
-                                isVerifyingPin = false,
-                            )
-                        }
-                        dropStaleRememberOffer()
-                        if (accountChanged) loadProfiles()
-                        return@launch
-                    }
+                    if (staleLoad()) return@launch
                     // The scope moves with the grid, and ONLY with it. See the
                     // phone ViewModel: assigning it before the result meant a
                     // failed reload under a NEW identity left the OLD grid
@@ -332,7 +326,7 @@ class TvProfileSelectionViewModel(
                             profiles = result.data,
                             canManageProfiles = canManage,
                             isManageMode = if (canManage) it.isManageMode else false,
-                            deleteCandidate = if (canManage) it.deleteCandidate else null,
+                            deleteCandidate = if (canManage) result.data.deletable(it.deleteCandidate?.id) else null,
                         )
                     }
                     if (only != null) onProfileSelected(only)
@@ -525,6 +519,7 @@ class TvProfileSelectionViewModel(
             // Pin the answer to the identity that was asked. TV can install a
             // temporary remote-playback identity mid-flight, and this profile's
             // proof must never land in that overlay.
+            val managementSession = profileRepository.householdManagement.generation
             val scope = profileRepository.captureIdentityScope()
             val r = profileRepository.verifyPin(profile.id, pin)
             // Cancelling (or picking another profile) during the round trip
@@ -542,7 +537,10 @@ class TvProfileSelectionViewModel(
                     if (token != null && forManagement) {
                         // An account or server change during the round trip
                         // voids this answer; the reload shows the new identity.
-                        if (!profileRepository.identityScopeUnchanged(scope)) {
+                        // So does a return that asks who's watching.
+                        if (!profileRepository.identityScopeUnchanged(scope) ||
+                            profileRepository.householdManagement.generation != managementSession
+                        ) {
                             onPinDialogDismissed()
                             loadProfiles()
                             return@launch
@@ -633,8 +631,8 @@ class TvProfileSelectionViewModel(
 
     /** Opens the delete confirmation for [profile] (manage mode). */
     fun requestDelete(profile: Profile) {
-        if (!_uiState.value.canManageProfiles) return
-        _uiState.update { it.copy(deleteCandidate = profile) }
+        if (!_uiState.value.canManageProfiles || profile.isPrimary) return
+        _uiState.update { it.copy(deleteCandidate = it.profiles.deletable(profile.id)) }
     }
 
     fun dismissDelete() {
@@ -643,7 +641,13 @@ class TvProfileSelectionViewModel(
 
     /** Confirms deletion of the pending candidate and reloads on success. */
     fun confirmDelete() {
-        val profile = _uiState.value.deleteCandidate ?: return
+        val state = _uiState.value
+        if (state.isDeleting || state.isLoading) return
+        val profile = state.profiles.deletable(state.deleteCandidate?.id)
+        if (!state.canManageProfiles || profile == null) {
+            dismissDelete()
+            return
+        }
         _uiState.update { it.copy(isDeleting = true) }
         viewModelScope.launch {
             when (val result = profileRepository.deleteProfile(profile.id)) {

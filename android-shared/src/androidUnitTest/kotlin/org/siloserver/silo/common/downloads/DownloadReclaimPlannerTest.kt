@@ -12,6 +12,7 @@ class DownloadReclaimPlannerTest {
                 row(id = "unwatched", status = "completed", bytes = 200, completed = false),
                 row(id = "downloading", status = "downloading", bytes = 300, completed = true),
                 row(id = "failed", status = "failed", bytes = 400, completed = true),
+                row(id = "playing", status = "completed", bytes = 500, completed = true, inUse = true),
             ),
         )
 
@@ -20,33 +21,21 @@ class DownloadReclaimPlannerTest {
         assertEquals(1, plan.count)
     }
 
-    @Test
-    fun reclaimKeepsMostRecentCompletedLimit() {
-        val plan = DownloadReclaimPlanner().plan(
-            rows = listOf(
-                row(id = "old-watched", status = "completed", bytes = 100, completed = true, updatedAt = 1),
-                row(id = "new-watched", status = "completed", bytes = 200, completed = true, updatedAt = 10),
-            ),
-            keepNewestCompleted = 1,
-        )
-
-        assertEquals(listOf("old-watched"), plan.items.map { it.recordId })
-    }
-
     private fun row(
         id: String,
+        inUse: Boolean = false,
         status: String,
         bytes: Long,
         completed: Boolean,
-        updatedAt: Long = 1,
     ) = DownloadReclaimCandidate(
         recordId = id,
+        inUse = inUse,
         contentId = "content-$id",
         mediaFileId = id.hashCode(),
         title = id,
         status = status,
         fileSizeBytes = bytes,
         completed = completed,
-        updatedAtMs = updatedAt,
+        updatedAtMs = 1,
     )
 }

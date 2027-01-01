@@ -1,6 +1,7 @@
 package org.siloserver.silo.common.player
 
 import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 
@@ -34,8 +35,9 @@ fun mountVideoMedia(
         activeClaims = spec.activeClaims,
         allowsLocalRoute = spec.allowsLocalRoute,
         plannedBitrateBps = spec.plannedBitrateBps,
+        authorizedMediaOriginSessionId = spec.authorizedMediaOriginSessionId,
     )
-    val mountInstanceId = (mediaItem.localConfiguration?.tag as? SiloMediaTransformTag)?.mountInstanceId
+    val mountInstanceId = mediaItem.siloMountInstanceId()
     player.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
     player.prepare()
     player.playWhenReady = playWhenReady
@@ -72,10 +74,22 @@ fun refreshMountedVideoMedia(
         activeClaims = spec.activeClaims,
         allowsLocalRoute = spec.allowsLocalRoute,
         plannedBitrateBps = spec.plannedBitrateBps,
+        authorizedMediaOriginSessionId = spec.authorizedMediaOriginSessionId,
     )
-    val mountInstanceId = (mediaItem.localConfiguration?.tag as? SiloMediaTransformTag)?.mountInstanceId
+    val mountInstanceId = mediaItem.siloMountInstanceId()
     player.setMediaItem(mediaItem, resumePositionMs)
     player.prepare()
     player.playWhenReady = wasPlaying
     return mountInstanceId
 }
+
+/** The Silo mount this item was built for, or null for an item Silo didn't mount. */
+internal fun MediaItem.siloMountInstanceId(): Long? =
+    (localConfiguration?.tag as? SiloMediaTransformTag)?.mountInstanceId
+
+/**
+ * The Silo mount [Player] is playing now. A backend created for a player that
+ * outlived its screen starts from this, so the retained player's decoder
+ * readings and mismatch reports still match the active mount.
+ */
+internal fun Player.currentSiloMountInstanceId(): Long? = currentMediaItem?.siloMountInstanceId()

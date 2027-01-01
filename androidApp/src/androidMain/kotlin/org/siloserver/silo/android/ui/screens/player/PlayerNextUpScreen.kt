@@ -1,6 +1,7 @@
 package org.siloserver.silo.android.ui.screens.player
 
 import android.graphics.Rect
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,10 +30,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +49,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,6 +60,9 @@ import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.i18n.LocaleFormat
 import org.siloserver.silo.common.i18n.displayUppercase
 import org.siloserver.silo.common.i18n.stringResourceWithNames
+import org.siloserver.silo.common.i18n.localizedResources
+import org.siloserver.silo.common.ui.seasonLabel
+import org.siloserver.silo.common.player.EarlyEndReason
 import org.siloserver.silo.common.player.videoViewportBounds
 import org.siloserver.silo.common.ui.components.DeferImagePresentationWhileScrolling
 import org.siloserver.silo.common.cards.LocalEpisodeSpoilerPrefs
@@ -70,6 +78,13 @@ import org.siloserver.silo.common.i18n.text
 @Composable
 fun PlayerNextUpScreen(
     nextEpisode: PlayerViewModel.NextEpisodeInfo?,
+    // Why nothing is offered while [nextEpisode] is null.
+    lookup: PlayerViewModel.NextUpLookup,
+    // The series or movie the viewer finished; null when that isn't certain.
+    finishedTitle: String?,
+    finishedItemIsEpisode: Boolean,
+    // The next item is on its way.
+    starting: Boolean,
     onDeckItems: List<PlayerViewModel.OnDeckItem>,
     videoEnded: Boolean,
     countdownSeconds: Int?,
@@ -87,10 +102,15 @@ fun PlayerNextUpScreen(
     // Set while a shuffle plays: the next item is a random pick, and the
     // viewer can pick another or stop shuffling.
     shuffle: PlayerViewModel.ShuffleUiState? = null,
+    // Why [nextEpisode] did not start when playback moved on to it.
+    startFailure: PlayerMessage? = null,
+    // Why this item stopped before its end.
+    earlyEnd: EarlyEndReason? = null,
     onPickAnother: () -> Unit = {},
     onStopShuffling: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val lookingUp = nextEpisode == null && lookup == PlayerViewModel.NextUpLookup.Loading
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val sideBySide = maxWidth > maxHeight && !compactTabletop
         val panelAlignment = if (sideBySide) Alignment.Start else Alignment.CenterHorizontally
@@ -116,7 +136,7 @@ fun PlayerNextUpScreen(
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = stringResourceWithNames(CommonR.string.upNext_shuffling, scope),
+                            text = stringResourceWithNames(CommonR.string.upNext_shuffling, scope.text(localizedResources()::seasonLabel)),
                             color = Color.White.copy(alpha = 0.75f),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -129,9 +149,10 @@ fun PlayerNextUpScreen(
                     // The heading is shown in capitals, as before.
                     text = stringResource(
                         when {
-                            nextEpisode == null -> CommonR.string.upNext_headingFinished
+                            nextEpisode == null && !lookingUp && earlyEnd != null -> CommonR.string.upNext_headingNothing
+                            nextEpisode == null && !lookingUp -> CommonR.string.upNext_headingFinished
                             shuffle != null -> CommonR.string.upNext_headingShuffle
-                            videoEnded -> CommonR.string.upNext_headingEnded
+                            videoEnded && startFailure == null -> CommonR.string.upNext_headingEnded
                             else -> CommonR.string.upNext_heading
                         },
                     ).displayUppercase(),
@@ -183,8 +204,45 @@ fun PlayerNextUpScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                } else {
-                    Text(stringResource(CommonR.string.upNext_endOfPlayback), color = Color.White, fontSize = 17.sp)
+                } else if (lookingUp) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                        Text(
+                            stringResource(if (shuffle != null) CommonR.string.upNext_picking else CommonR.string.upNext_finding),
+                            color = Color.White,
+                            fontSize = 17.sp,
+                        )
+                    }
+                } else if (earlyEnd == null) {
+                    Text(
+                        text = finishedTitle?.let { stringResourceWithNames(CommonR.string.upNext_finishedTitle, it) }
+                            ?: stringResource(CommonR.string.upNext_endOfPlayback),
+                        color = Color.White,
+                        fontSize = 17.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    nothingFollowsMessage(lookup, finishedItemIsEpisode, shuffling = shuffle != null)?.let { message ->
+                        Text(stringResource(message), color = Color.White.copy(alpha = 0.62f), fontSize = 13.sp)
+                    }
+                }
+                // A failed start is the newer news, and it says what to do now.
+                earlyEnd?.takeIf { startFailure == null }?.let { reason ->
+                    Column(
+                        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        horizontalAlignment = panelAlignment,
+                    ) {
+                        Text(
+                            text = stringResource(reason.titleRes),
+                            color = Color(0xFFFFB4AB),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(stringResource(reason.textRes), color = Color(0xFFFFB4AB), fontSize = 13.sp)
+                    }
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, panelAlignment),
@@ -192,11 +250,14 @@ fun PlayerNextUpScreen(
                 ) {
                     NextUpActionButtons(
                         hasNextEpisode = nextEpisode != null,
-                        videoEnded = videoEnded,
+                        starting = starting,
+                        // Moving on ended the stream behind this card; only an early end leaves more to watch.
+                        videoEnded = videoEnded || (startFailure != null && earlyEnd == null),
                         onPlayNow = onPlayNow,
                         onKeepWatching = onKeepWatching,
                         onBack = onBack,
-                        pickAnother = if (shuffle != null && nextEpisode != null) {
+                        // A pick that failed is the shuffle's current one already: Play tries it again.
+                        pickAnother = if (shuffle != null && nextEpisode != null && startFailure == null) {
                             PickAnotherAction(enabled = !shuffle.pickingAnother, onClick = onPickAnother)
                         } else {
                             null
@@ -209,16 +270,27 @@ fun PlayerNextUpScreen(
                 shuffle?.message?.let { message ->
                     Text(stringResource(message), color = Color(0xFFFFB4AB), fontSize = 13.sp)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                startFailure?.let { reason ->
                     Text(
-                        text = stringResource(if (autoPlayEnabled) CommonR.string.upNext_autoPlayOn else CommonR.string.upNext_autoPlayOff),
-                        color = Color.White.copy(alpha = 0.54f),
-                        fontSize = 12.sp,
-                        modifier = Modifier.clip(CircleShape).clickable(onClick = onToggleAutoPlay)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        text = startFailureText(reason, shuffling = shuffle != null, hasOnDeck = !compactTabletop && onDeckItems.isNotEmpty()),
+                        color = Color(0xFFFFB4AB),
+                        fontSize = 13.sp,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Nothing will play next, so Auto-play has nothing to say.
+                    if (nextEpisode != null) {
+                        Text(
+                            text = stringResource(if (autoPlayEnabled) CommonR.string.upNext_autoPlayOn else CommonR.string.upNext_autoPlayOff),
+                            color = Color.White.copy(alpha = 0.54f),
+                            fontSize = 12.sp,
+                            modifier = Modifier.clip(CircleShape).clickable(onClick = onToggleAutoPlay)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                     if (shuffle != null) {
-                        Text("·", color = Color.White.copy(alpha = 0.54f), fontSize = 12.sp)
+                        if (nextEpisode != null) Text("·", color = Color.White.copy(alpha = 0.54f), fontSize = 12.sp)
                         Text(
                             text = stringResource(CommonR.string.upNext_stopShuffling),
                             color = Color.White.copy(alpha = 0.54f),
@@ -285,11 +357,40 @@ private fun NextUpVideoPane(onBoundsChanged: (Rect) -> Unit, spinnerVisible: Boo
     }
 }
 
+/** Why nothing plays next, or null when the headline already says it all. */
+@StringRes
+private fun nothingFollowsMessage(
+    lookup: PlayerViewModel.NextUpLookup,
+    finishedItemIsEpisode: Boolean,
+    shuffling: Boolean,
+): Int? = when {
+    shuffling && lookup == PlayerViewModel.NextUpLookup.Failed -> CommonR.string.upNext_shuffleContinueFailed
+    shuffling -> CommonR.string.upNext_shuffleDone
+    lookup == PlayerViewModel.NextUpLookup.Failed -> CommonR.string.upNext_lookupFailedAlone
+    lookup == PlayerViewModel.NextUpLookup.Nothing && finishedItemIsEpisode -> CommonR.string.upNext_noNext
+    else -> null
+}
+
+/** Why the next item did not start and what the viewer can do now, worded as on Apple TV. */
+@Composable
+private fun startFailureText(reason: PlayerMessage, shuffling: Boolean, hasOnDeck: Boolean): String = when {
+    shuffling -> stringResource(CommonR.string.upNext_nextPickFailed)
+    // This reason says no more than the sentence around it.
+    reason == PlayerMessage.Res(CommonR.string.player_error_playbackFailed) -> stringResource(CommonR.string.upNext_startFailed)
+    else -> stringResource(
+        if (hasOnDeck) CommonR.string.upNext_startFailedWithErrorOnDeck else CommonR.string.upNext_startFailedWithError,
+        // "Failed to start playback: " would say the same twice.
+        (reason as? PlayerMessage.Res)?.takeIf { it.id == CommonR.string.player_error_startFailed }?.args?.singleOrNull()
+            ?: reason.text(),
+    )
+}
+
 private class PickAnotherAction(val enabled: Boolean, val onClick: () -> Unit)
 
 @Composable
 private fun NextUpActionButtons(
     hasNextEpisode: Boolean,
+    starting: Boolean,
     videoEnded: Boolean,
     onPlayNow: () -> Unit,
     onKeepWatching: () -> Unit,
@@ -300,17 +401,24 @@ private fun NextUpActionButtons(
     if (hasNextEpisode) {
         Button(
             onClick = onPlayNow,
+            enabled = !starting,
             modifier = modifier,
             colors = ButtonDefaults.buttonColors(
                 containerColor = Color.White,
                 contentColor = Color.Black,
+                disabledContainerColor = Color.White.copy(alpha = 0.7f),
+                disabledContentColor = Color.Black,
             ),
         ) {
-            Icon(
-                imageVector = Icons.Filled.PlayArrow,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
+            if (starting) {
+                CircularProgressIndicator(Modifier.size(18.dp), color = Color.Black, strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             Spacer(modifier = Modifier.width(6.dp))
             Text(stringResource(CommonR.string.upNext_playNow))
         }
@@ -344,12 +452,13 @@ private fun NextUpActionButtons(
         modifier = modifier,
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+            imageVector = Icons.Filled.Close,
             contentDescription = null,
             tint = Color.White,
             modifier = Modifier.size(18.dp),
         )
-        Text(stringResource(CommonR.string.common_back), color = Color.White)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(stringResource(CommonR.string.upNext_close), color = Color.White)
     }
 }
 

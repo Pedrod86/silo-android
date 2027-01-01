@@ -2,11 +2,18 @@ package org.siloserver.silo.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import org.siloserver.silo.domain.MediaActionsCoordinator
+import org.siloserver.silo.model.catalog.MediaItemUserState
+import org.siloserver.silo.model.catalog.NotInterested
 import org.siloserver.silo.model.recommendation.DiscoverRow
 import org.siloserver.silo.model.recommendation.TasteProfile
 import org.siloserver.silo.model.section.ResolvedSection
+import org.siloserver.silo.model.section.SectionItem
 import org.siloserver.silo.network.ApiResult
+import org.siloserver.silo.repository.MembershipActions
 import org.siloserver.silo.repository.RecommendationRepository
+import org.siloserver.silo.repository.port.MembershipPort
+import org.siloserver.silo.repository.withMembership
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -14,6 +21,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -27,15 +37,85 @@ data class RecommendationsUiState(
     val sections: List<ResolvedSection> = emptyList(),
     val tasteProfile: TasteProfile? = null,
     val error: UiText? = null,
+    val membershipRead: RecommendationMembershipRead? = null,
+    /** The rows were dropped because they belong to an earlier sign-in, profile or server; only a new read brings rows back. */
+    val rowsOutdated: Boolean = false,
 )
+
+/** Only confirmations newer than the rows override the profile's server response. */
+data class RecommendationMembershipRead(
+    val generation: Long,
+    val witnesses: Set<MembershipActions.Intent>,
+) {
+    fun project(
+        sections: List<ResolvedSection>,
+        actions: Map<MembershipActions.Key, MembershipActions.Action>,
+        currentGeneration: Long,
+        discover: Boolean,
+    ): List<ResolvedSection> {
+        if (generation != currentGeneration) return emptyList()
+        val changes = actions.values
+            .mapNotNull { action -> action.baseline?.takeIf { it.generation == generation && it !in witnesses } }
+            .groupBy { it.key.itemId }
+        return sections.mapNotNull { section ->
+            // Discover recommends every row. Libraries use Home's section types.
+            val hide = discover || section.sectionType.lowercase() in NotInterested.hidingSectionTypes
+            val cards = section.items.mapNotNull { item ->
+                val changed = changes[item.contentId].orEmpty()
+                val marked = changed.find { it.key.kind == MembershipPort.Kind.NOT_INTERESTED }?.present
+                    ?: item.userState?.notInterested
+                when {
+                    hide && marked == true -> null
+                    changed.isEmpty() -> item
+                    else -> item.copy(
+                        userState = changed.fold(item.userState ?: MediaItemUserState()) { state, change ->
+                            state.withMembership(change.key.kind, change.present)
+                        },
+                    )
+                }
+            }
+            section.withRemainingCards(cards)
+        }
+    }
+}
 
 class RecommendationsViewModel(
     private val recommendationRepository: RecommendationRepository,
     catalogLanguage: org.siloserver.silo.domain.settings.CatalogLanguageRevision? = null,
+    /** Backs the card menu. Without it cards show the server's state and can't change it. */
+    private val mediaActions: MediaActionsCoordinator? = null,
 ) : ViewModel() {
 
+    private val memberships = mediaActions?.memberships
+
     private val _uiState = MutableStateFlow(RecommendationsUiState())
-    val uiState: StateFlow<RecommendationsUiState> = _uiState.asStateFlow()
+
+    private val watchedChanges = mediaActions?.let { coordinator ->
+        WatchedChanges(
+            scope = viewModelScope,
+            mediaActions = coordinator,
+            // The server also recalculates a series' episode counts.
+            onSettled = ::refresh,
+            onSaved = { itemId, watched ->
+                _uiState.update { it.copy(sections = it.sections.withWatched(listOf(itemId to watched))) }
+            },
+        )
+    }
+
+    // The server rows stay as read while a watched write runs, so dropping a
+    // failed change shows the latest read again.
+    val uiState: StateFlow<RecommendationsUiState> = mediaActions?.let { coordinator ->
+        val membership = coordinator.memberships
+        combine(_uiState, checkNotNull(watchedChanges).pending, membership.actions, membership.generation) { state, watched, actions, generation ->
+            val read = state.membershipRead ?: return@combine state
+            if (read.generation != generation) return@combine state.copy(sections = emptyList(), tasteProfile = null, rowsOutdated = true)
+            val pending = watched.filterValues { coordinator.isCurrent(it.intent) }
+            state.copy(
+                sections = read.project(state.sections, actions, generation, discover = true)
+                    .withWatched(pending.map { (itemId, change) -> itemId to change.watched }),
+            )
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, _uiState.value)
+    } ?: _uiState.asStateFlow()
 
     private var loadGeneration = 0L
     private var loadJob: kotlinx.coroutines.Job? = null
@@ -51,6 +131,23 @@ class RecommendationsViewModel(
     fun loadRecommendations() = startLoad(refreshing = false)
     fun refresh() = startLoad(refreshing = true)
 
+    /** Shows the change on the card at once and drops it if the write fails. */
+    fun setWatched(itemId: String, watched: Boolean) {
+        watchedChanges?.set(itemId, watched)
+    }
+
+    fun toggleFavorite(itemId: String, favorite: Boolean) =
+        setMembership(itemId, MembershipPort.Kind.FAVORITE, favorite)
+
+    fun toggleWatchlist(itemId: String, inWatchlist: Boolean) =
+        setMembership(itemId, MembershipPort.Kind.WATCHLIST, inWatchlist)
+
+    private fun setMembership(itemId: String, kind: MembershipPort.Kind, present: Boolean) {
+        val membership = memberships ?: return
+        val intent = membership.begin(itemId, kind, present)
+        viewModelScope.launch { membership.perform(intent) }
+    }
+
     private fun startLoad(refreshing: Boolean) {
         val run = ++loadGeneration
         loadJob?.cancel()
@@ -64,6 +161,11 @@ class RecommendationsViewModel(
         if (owner == null) {
             _uiState.update { it.copy(isLoading = false, isRefreshing = false, sections = emptyList(), error = UiText.Key(SharedString.RecommendationsSignedOut)) }
             return@coroutineScope
+        }
+        val read = memberships?.let { RecommendationMembershipRead(owner.identityGeneration, it.readWitnesses()) }
+        if (read != null && _uiState.value.membershipRead?.generation != read.generation) {
+            // Never retain another profile's rows if this refresh fails.
+            _uiState.update { it.copy(sections = emptyList(), membershipRead = read) }
         }
         val discoverResultDeferred = async { recommendationRepository.getDiscover(owner) }
         val tasteProfileResultDeferred = async {
@@ -91,6 +193,7 @@ class RecommendationsViewModel(
                         isLoading = false,
                         isRefreshing = false,
                         sections = sections,
+                        membershipRead = read,
                         tasteProfile = tasteProfile,
                         error = null,
                     )
@@ -122,6 +225,26 @@ class RecommendationsViewModel(
     }
 
 }
+
+/**
+ * [changes] are titles' ids with their new watched state, oldest first. A
+ * series' change covers its episodes, so an episode takes the newest of its own
+ * and its series'. The resume point is cleared, as the server does.
+ */
+fun List<ResolvedSection>.withWatched(changes: List<Pair<String, Boolean>>): List<ResolvedSection> {
+    if (changes.isEmpty()) return this
+    return map { section ->
+        section.copy(
+            items = section.items.map { item ->
+                item.withWatched(changes.lastOrNull { (id, _) -> id == item.contentId || id == item.seriesId }?.second)
+            },
+        )
+    }
+}
+
+private fun SectionItem.withWatched(watched: Boolean?): SectionItem =
+    if (watched == null) this
+    else copy(userState = (userState ?: MediaItemUserState()).withPlayed(watched), positionSeconds = 0.0)
 
 internal fun List<DiscoverRow>.toResolvedSections(): List<ResolvedSection> =
     map(DiscoverRow::toResolvedSection)

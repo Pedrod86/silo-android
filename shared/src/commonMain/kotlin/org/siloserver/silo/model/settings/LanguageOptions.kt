@@ -3,9 +3,27 @@ package org.siloserver.silo.model.settings
 import org.siloserver.silo.common.i18n.SharedString
 import org.siloserver.silo.common.i18n.UiText
 import org.siloserver.silo.playback.canonicalSubtitleLanguage
+import java.util.Locale
 
 /** Alias-aware identity that retains explicit script and region subtags. */
-internal expect fun canonicalLanguageIdentity(tag: String): String
+internal fun canonicalLanguageIdentity(tag: String): String {
+    val parts = tag.replace('_', '-').split('-').toMutableList()
+    if (parts.isEmpty()) return tag.lowercase(Locale.ROOT)
+
+    val primary = parts.first().lowercase(Locale.ROOT)
+    val canonicalPrimary = if (primary.length == 3) {
+        Locale.getISOLanguages().firstOrNull { twoLetter ->
+            runCatching {
+                Locale.forLanguageTag(twoLetter).isO3Language.equals(primary, ignoreCase = true)
+            }
+                .getOrDefault(false)
+        } ?: primary
+    } else {
+        primary
+    }
+    parts[0] = canonicalPrimary
+    return parts.joinToString("-").lowercase(Locale.ROOT)
+}
 
 /**
  * Presentation adapter for the generated settings language catalogs.
@@ -21,13 +39,16 @@ object LanguageOptions {
     const val UNSET = ""
 
     /**
-     * Contract revision whose language floor the pickers offer. Revision 8
-     * added regional and script tags (`zh-Hans`, `en-US`, ...); this client
-     * has not adopted them yet, so the picker keeps the revision-7 floor even
-     * though the generated bindings now carry the newer entries. Exact current
-     * and server-suggested values stay selectable regardless.
+     * Wire value meaning "play each item in its original language" (manifest
+     * revision 9). With no audio language set the server already plays the
+     * original language, so both read as the audio setting's unset label;
+     * this one exists so a device can choose it over a profile's language.
      */
-    internal const val FLOOR_REVISION = 7
+    const val ORIGINAL = "x-silo-original"
+
+    /** `x-silo-original`, its legacy spelling `original`, and Jellyfin's `OriginalLanguage`. */
+    fun isOriginalLanguage(value: String?): Boolean =
+        value?.trim()?.lowercase() in originalLanguageAliases
 
     fun namedOptions(
         key: String,
@@ -50,11 +71,16 @@ object LanguageOptions {
             values += value
         }
 
-        SettingPresentationMetadata.suggestedValues(key, FLOOR_REVISION).forEach { add(it, false) }
+        SettingPresentationMetadata.suggestedValues(key).forEach { add(it, false) }
         runtimeValues.forEach { add(it, false) }
         currentValue?.let { add(it, true) }
 
-        return values.map { it to UiText.LanguageName(it) }
+        val named = values.map { it to UiText.LanguageName(it) }
+        return if (key == SettingKeys.PLAYBACK_AUDIO_LANGUAGE) {
+            listOf(ORIGINAL to unsetLabel(key)) + named
+        } else {
+            named
+        }
     }
 
     /** Full picker list led by the contract's context-specific unset copy. */
@@ -63,7 +89,8 @@ object LanguageOptions {
         currentValue: String? = null,
         runtimeValues: List<String> = emptyList(),
     ): List<Pair<String, UiText>> =
-        listOf(UNSET to unsetLabel(key)) + namedOptions(key, currentValue, runtimeValues)
+        listOf(UNSET to unsetLabel(key)) +
+            namedOptions(key, currentValue, runtimeValues).filterNot { it.first == ORIGINAL }
 
     fun label(wire: String?, key: String): UiText {
         if (wire.isNullOrBlank()) return unsetLabel(key)
@@ -77,6 +104,7 @@ object LanguageOptions {
      */
     fun migrateLegacyValue(stored: String?): String = when {
         stored.isNullOrBlank() -> UNSET
+        isOriginalLanguage(stored) -> ORIGINAL
         isPreservableTag(stored) -> stored
         else -> legacyEnglishLabels[stored] ?: UNSET
     }
@@ -86,6 +114,7 @@ object LanguageOptions {
         when (key) {
             SettingKeys.PLAYBACK_AUDIO_LANGUAGE -> SharedString.AudioLanguageUnset
             SettingKeys.PLAYBACK_SUBTITLE_LANGUAGE -> SharedString.SubtitleLanguageUnset
+            SettingKeys.PLAYBACK_SUBTITLE_FALLBACK_LANGUAGE -> SharedString.SubtitleFallbackLanguageUnset
             SettingKeys.CATALOG_METADATA_LANGUAGE -> SharedString.MetadataLanguageUnset
             SettingKeys.UI_APP_LANGUAGE -> SharedString.AppLanguageUnset
             else -> SharedString.LanguageUnset
@@ -98,6 +127,8 @@ object LanguageOptions {
             !value.equals("Default", ignoreCase = true) &&
             Regex("^[a-zA-Z]{2,3}([-_][a-zA-Z0-9]{1,8})*$").matches(value) &&
             canonicalSubtitleLanguage(value) != null
+
+    private val originalLanguageAliases = setOf(ORIGINAL, "original", "originallanguage")
 
     private val legacyEnglishLabels = mapOf(
         "English" to "en",

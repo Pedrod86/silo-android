@@ -46,6 +46,7 @@ interface CatalogCachePort {
      */
     suspend fun cacheLibrarySectionsV2(libraryId: Int, sections: List<ResolvedSection>, owner: org.siloserver.silo.network.AuthScopeSnapshot,
         artworkFingerprint: String? = null) {}
+    suspend fun invalidateLibrarySectionsV2(libraryId: Int, owner: org.siloserver.silo.network.AuthScopeSnapshot) {}
     suspend fun getCachedLibrarySectionsV2(libraryId: Int, owner: org.siloserver.silo.network.AuthScopeSnapshot): List<ResolvedSection>? = null
 
     suspend fun cacheLibraries(libraries: List<UserLibrary>) {}
@@ -86,6 +87,15 @@ interface CatalogCachePort {
         cacheItemDetail(contentId, detail)
     }
     suspend fun getCachedItemDetail(contentId: String): ItemDetail? = null
+
+    /** Changes every copy held of an item's detail page, whatever screen size each was made for. */
+    suspend fun updateItemDetail(
+        contentId: String,
+        lease: CatalogCacheWriteLease,
+        change: (ItemDetail) -> ItemDetail,
+    ) {
+        getCachedItemDetail(contentId)?.let { cacheItemDetail(contentId, change(it), lease) }
+    }
 
     /**
      * Cache a series' season list + a season's episode list (offline series

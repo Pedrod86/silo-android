@@ -1,6 +1,16 @@
 package org.siloserver.silo.android.ui.screens.player
 
+import org.siloserver.silo.common.direct.SiloDirect
 import org.siloserver.silo.common.i18n.EnglishText
+import org.siloserver.silo.common.player.DirectGatewayRoutes
+import org.siloserver.silo.common.player.SwitchToAutomaticGate
+import org.siloserver.silo.common.player.directStopRestartPosition
+import org.siloserver.silo.common.player.directUnavailableMessageRes
+import org.siloserver.silo.common.player.directUnavailableMessages
+import org.siloserver.silo.common.player.isDirectUnavailable
+import org.siloserver.silo.common.player.isLoopbackMediaUrl
+import org.siloserver.silo.common.player.switchConnectionPathToAutomatic
+import org.siloserver.silo.common.settings.activeAccountIds
 import org.siloserver.silo.common.settings.overlayPendingChoice
 import org.siloserver.silo.common.diagnostics.DiagnosticsPlaybackLogger
 import org.siloserver.silo.common.diagnostics.DiagnosticsSeekEvent
@@ -9,7 +19,14 @@ import org.siloserver.silo.common.player.AudioOutputPath
 import org.siloserver.silo.common.player.failedRendererTrackType
 import org.siloserver.silo.common.player.failureDiagnostics
 import org.siloserver.silo.common.player.failureClassification
+import org.siloserver.silo.common.player.hasDamagedVideoSample
+import org.siloserver.silo.common.player.DamagedVideoRecovery
+import org.siloserver.silo.common.player.renderedVideoFrames
+import org.siloserver.silo.common.player.claimDamagedVideoSample
+import org.siloserver.silo.common.player.damagedSampleSeconds
+import org.siloserver.silo.common.player.failedDamageSkip
 import org.siloserver.silo.common.player.resolveInProcessError
+import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.StringRes
@@ -22,10 +39,12 @@ import org.siloserver.silo.common.R as CommonR
 import org.siloserver.silo.common.downloads.DownloadEnqueuer
 import org.siloserver.silo.common.downloads.OfflineMediaResolver
 import org.siloserver.silo.common.network.ServerReachabilityMonitor
+import org.siloserver.silo.common.player.MissingSessionRenewal
 import org.siloserver.silo.common.player.PlaybackAnalyticsListener
 import org.siloserver.silo.common.player.PlaybackCapabilityDetector
 import org.siloserver.silo.common.player.FinalPlaybackPosition
 import org.siloserver.silo.common.player.FinalPlaybackPositionWriter
+import org.siloserver.silo.common.player.serverTrackedExitTime
 import org.siloserver.silo.common.player.Playability
 import org.siloserver.silo.common.player.PlaybackSessionLifecycle
 import org.siloserver.silo.common.player.PlaybackServerEnd
@@ -34,6 +53,7 @@ import org.siloserver.silo.common.player.PlaybackSessionManager
 import org.siloserver.silo.common.player.FollowedSession
 import org.siloserver.silo.common.player.NetworkQualityFollower
 import org.siloserver.silo.common.player.PlaybackNetworkEvidenceProvider
+import org.siloserver.silo.common.player.PickedQuality
 import org.siloserver.silo.common.player.PlaybackQualityPair
 import org.siloserver.silo.common.player.inPlayerQualityPair
 import org.siloserver.silo.common.player.networkTier
@@ -41,13 +61,17 @@ import org.siloserver.silo.common.player.PlaybackTeardownGate
 import org.siloserver.silo.common.player.VideoSessionStartV3
 import org.siloserver.silo.common.player.subtitlesForVideoMediaMount
 import org.siloserver.silo.common.player.canSwitchSubtitleInPlace
+import org.siloserver.silo.common.player.video.placeIn
 import org.siloserver.silo.common.player.withInPlaceAdoption
 import org.siloserver.silo.common.player.resolveMountedSubtitle
 import org.siloserver.silo.common.player.cast.CastMediaSpec
 import org.siloserver.silo.common.player.cast.CastPrepareRequest
+import org.siloserver.silo.common.player.EarlyEndReason
+import org.siloserver.silo.common.player.hasEnded
 import org.siloserver.silo.common.player.PlayerNotice
 import org.siloserver.silo.common.player.PlayerStatsSnapshot
 import org.siloserver.silo.common.player.SessionState
+import org.siloserver.silo.common.remote.RemoteDevices
 import org.siloserver.silo.common.player.SleepTimerController
 import org.siloserver.silo.common.player.SleepTimerState
 import org.siloserver.silo.common.player.StartParams
@@ -92,15 +116,22 @@ import org.siloserver.silo.domain.player.IntroSkipMode
 import org.siloserver.silo.domain.player.settlingFalseEdges
 import org.siloserver.silo.model.catalog.AudioTrack
 import org.siloserver.silo.model.catalog.FileVersion
+import org.siloserver.silo.model.catalog.SubtitleTrack
 import org.siloserver.silo.model.catalog.VersionChapter
 import org.siloserver.silo.domain.player.MarkerKind
 import org.siloserver.silo.domain.player.MarkerTimeline
 import org.siloserver.silo.domain.player.NextUpPrompt
+import org.siloserver.silo.domain.player.PlaybackEnd
+import org.siloserver.silo.domain.player.isMadeByServer
 import org.siloserver.silo.model.catalog.MarkerSegment
 import org.siloserver.silo.model.catalog.TimeRange
+import org.siloserver.silo.model.catalog.isExtraItemType
+import org.siloserver.silo.model.download.DownloadMediaType
+import org.siloserver.silo.model.settings.NextEpisodeMode
 import org.siloserver.silo.model.settings.SubtitleAppearance
 import org.siloserver.silo.model.playback.isCommittedAt
 import org.siloserver.silo.model.playback.PlayMethod
+import org.siloserver.silo.model.playback.authorizedMediaOriginSessionId
 import org.siloserver.silo.model.playback.SUBTITLE_HLS_RENDITION_FAILED_CLASSIFICATION
 import org.siloserver.silo.model.playback.PlaybackDelivery
 import org.siloserver.silo.model.playback.PlaybackExecutionPlan
@@ -122,10 +153,13 @@ import org.siloserver.silo.model.playback.resolvedSelectedSubtitleIndex
 import org.siloserver.silo.model.playback.resolvePlaybackStartPosition
 import org.siloserver.silo.model.playback.deliveredAs
 import org.siloserver.silo.model.playback.playsAs
+import org.siloserver.silo.playback.LiveSubtitleCoordinator
 import org.siloserver.silo.playback.PlaybackMarkersUpdate
+import org.siloserver.silo.playback.RemoteCommandNotice
 import org.siloserver.silo.playback.PlaybackSubtitleReady
 import org.siloserver.silo.playback.PlaybackSubtitleTimingChanged
 import org.siloserver.silo.playback.PlaybackSubtitleSyncUpdated
+import org.siloserver.silo.playback.PlaybackSubtitleTranslation
 import org.siloserver.silo.playback.SubtitleSyncController
 import org.siloserver.silo.playback.SubtitleSyncFeedbackTracker
 import org.siloserver.silo.playback.SubtitleSyncNotice
@@ -137,6 +171,7 @@ import org.siloserver.silo.model.subtitles.SubtitleSyncState
 import org.siloserver.silo.common.player.subtitleSyncName
 import org.siloserver.silo.playback.applyAuthoritativeSubtitleReadyTrack
 import org.siloserver.silo.model.subtitles.SubtitleAiJob
+import org.siloserver.silo.model.subtitles.SubtitleAiJobKind
 import org.siloserver.silo.model.subtitles.SubtitleAiQuota
 import org.siloserver.silo.model.subtitles.SubtitleAiStatus
 import org.siloserver.silo.model.subtitles.SUBTITLE_PROVIDER_STATUS_TIMEOUT_MS
@@ -148,9 +183,14 @@ import org.siloserver.silo.model.subtitles.SubtitleTranslateRequest
 import org.siloserver.silo.network.ApiResult
 import org.siloserver.silo.common.player.AutoPlayGuard
 import org.siloserver.silo.common.player.MountedSubtitleTrack
+import org.siloserver.silo.common.player.subtitle.ClockedCueTrack
+import org.siloserver.silo.common.player.subtitle.SecondarySubtitleLoader
+import org.siloserver.silo.common.player.subtitle.SecondarySubtitles
 import org.siloserver.silo.network.ServerRegistry
 import org.siloserver.silo.playback.audioTrackFingerprint
 import org.siloserver.silo.playback.encodeSubtitleIdentityPreference
+import org.siloserver.silo.android.ui.screens.detail.SeriesPlaybackReturn
+import org.siloserver.silo.android.ui.screens.detail.SeriesPlaybackReturns
 import org.siloserver.silo.playback.nextEpisodeAfter
 import org.siloserver.silo.playback.resolveAudioTrackOrdinal
 import org.siloserver.silo.common.player.video.AudioReconcileAction
@@ -173,6 +213,7 @@ import org.siloserver.silo.repository.port.TrackSelectionFingerprintUpdate
 import org.siloserver.silo.watchtogether.RoomPlayerObservation
 import org.siloserver.silo.watchtogether.RoomPlayerState
 import org.siloserver.silo.watchtogether.WatchPartyPlaybackContext
+import org.siloserver.silo.watchtogether.sameEpochAs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -195,6 +236,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.flowOf
@@ -237,6 +280,8 @@ sealed interface PlayerMessage {
     data class Coded(val code: String, val message: Res) : PlayerMessage
     /** Text the shared module names (an app-built error's [ApiResult.Error.text]), with its [english] for logs. */
     data class Shared(val text: UiText, val english: String) : PlayerMessage
+    /** The Direct-unavailable stop: [message] above a Switch to Automatic button. */
+    data class DirectUnavailable(val message: Res) : PlayerMessage
 }
 
 @Composable
@@ -245,6 +290,7 @@ fun PlayerMessage.text(): String = when (this) {
     is PlayerMessage.Raw -> text
     is PlayerMessage.Coded -> code + message.text()
     is PlayerMessage.Shared -> text.text()
+    is PlayerMessage.DirectUnavailable -> message.text()
 }
 
 /** [PlayerMessage.text] outside composition, for text built when an event happens. */
@@ -253,6 +299,7 @@ fun PlayerMessage.text(context: android.content.Context): String = when (this) {
     is PlayerMessage.Raw -> text
     is PlayerMessage.Coded -> code + message.text(context)
     is PlayerMessage.Shared -> text.text(context)
+    is PlayerMessage.DirectUnavailable -> message.text(context)
 }
 
 /**
@@ -286,6 +333,11 @@ internal fun PlayerViewModel.PlayerUiState.displaySubtitle(): String = subtitleE
     it.seriesTitle + " - " + EpisodeLabel.text(it.season, it.episode, it.episodeLabels, it.airDate).text()
 } ?: subtitleYear?.let { LocaleFormat.integer(it, currentNumberLocale()) } ?: subtitle
 
+/** [displaySubtitle] outside composition, for a stream mounted while the phone is locked. */
+internal fun PlayerViewModel.PlayerUiState.displaySubtitle(context: Context): String = subtitleEpisode?.let {
+    it.seriesTitle + " - " + EpisodeLabel.text(it.season, it.episode, it.episodeLabels, it.airDate).text(context)
+} ?: subtitleYear?.let { LocaleFormat.integer(it) } ?: subtitle
+
 /** For logs and the debug test hook: the message in English, as before the catalog (the resource id without one). */
 internal val PlayerMessage.debugText: String
     get() = when (this) {
@@ -293,10 +345,11 @@ internal val PlayerMessage.debugText: String
         is PlayerMessage.Raw -> text
         is PlayerMessage.Coded -> code + message.debugText
         is PlayerMessage.Shared -> english
+        is PlayerMessage.DirectUnavailable -> message.debugText
     }
 
 /** A transient remote "display_message"; [id] makes repeats re-trigger the toast. */
-data class RemoteMessage(val id: Long, val text: String)
+data class RemoteMessage(val id: Long, val notice: RemoteCommandNotice)
 
 internal fun selectedServerSubtitleTrackIndex(
     selectedOrdinal: Int,
@@ -386,6 +439,32 @@ internal fun mobileAudioTrackPersistenceUpdate(
     ?.let(TrackSelectionFingerprintUpdate::Set)
     ?: TrackSelectionFingerprintUpdate.Preserve
 
+/** A subtitle the viewer asked for on one file, Off included. */
+internal data class ChosenSubtitle(val fileId: Int?, val identity: SubtitleIdentity)
+
+/**
+ * What a commit on [fileId] writes to that file's subtitle memory: the
+ * subtitle that plays when it is [chosen], in whatever form the server
+ * delivers it. Anything else was decided by Auto or by the server, and saving
+ * it would bring it back as the viewer's pick, ahead of a subtitle language
+ * they set later.
+ */
+internal fun mobileSubtitlePersistenceUpdate(
+    committed: SubtitleIdentity,
+    fileId: Int?,
+    chosen: ChosenSubtitle?,
+): TrackSelectionFingerprintUpdate {
+    val chosenTrack = chosen?.identity?.takeIf { chosen.fileId == fileId }
+    val serverIndex = chosenTrack?.serverTrackIndex() ?: -1
+    val chosenPlays = chosenTrack?.playsAs(committed) == true ||
+        serverIndex >= 0 && serverIndex == committed.serverTrackIndex()
+    return if (chosenPlays) {
+        TrackSelectionFingerprintUpdate.Set(encodeSubtitleIdentityPreference(committed))
+    } else {
+        TrackSelectionFingerprintUpdate.Preserve
+    }
+}
+
 internal fun selectedServerAudioTrackIndex(
     selectedOrdinal: Int,
     audioTracks: List<AudioTrack>,
@@ -444,8 +523,13 @@ class PlayerViewModel(
     private val throughputMeter: org.siloserver.silo.common.player.PlaybackThroughputMeter? = null,
     /** Remembers a manual audio or subtitle choice for the whole series on the server. */
     private val seriesTrackChoiceWriter: org.siloserver.silo.common.settings.SeriesTrackChoiceWriter? = null,
+    /** Tells the series page which episode to land on. Optional for the same reason. */
+    private val seriesPlaybackReturns: SeriesPlaybackReturns? = null,
     /** The server's seek-bar previews. Optional for the same reason as the others. */
     trickplayManifests: org.siloserver.silo.playback.trickplay.TrickplayManifestSource? = null,
+    private val remoteDevices: RemoteDevices? = null,
+    /** Reads the second subtitle track. Optional for the same reason as the others. */
+    secondarySubtitleLoader: SecondarySubtitleLoader? = null,
 ) : ViewModel() {
 
     // Last load request, replayed by the "Can't reach server" Retry / Try Anyway.
@@ -466,7 +550,10 @@ class PlayerViewModel(
         val initialSubtitleTrackIndex: Int?,
         val resumePositionOverride: Double?,
         val suppressResumeRewind: Boolean,
+        val preservePaused: Boolean?,
         val room: WatchPartyPlaybackContext? = null,
+        val remote: Boolean = false,
+        val streams: Boolean = false,
     )
 
     internal fun currentExternalRouteTarget(): MobilePlayerRouteTarget? =
@@ -474,16 +561,27 @@ class PlayerViewModel(
 
     companion object {
         private const val TAG = "PlayerViewModel"
+
+        /** The app's ordinary network-failure classification, which a Silo Direct `replan` sends. */
+        private const val DIRECT_PATH_FAILURE_CLASSIFICATION = "transport_stall"
+
+        /** The failure's message to the server; never the action's reason, and never shown. */
+        private const val DIRECT_PATH_FAILURE_NOTICE = "The media path stopped responding."
         val SERVER_UNREACHABLE_MESSAGE = PlayerMessage.Res(CommonR.string.player_error_serverUnreachable)
+        /** Play Downloaded was chosen and that file is no longer on this device. */
+        val DOWNLOAD_REMOVED_MESSAGE = PlayerMessage.Res(CommonR.string.downloads_offlineDetail_removed)
         // Error screens say what happened in plain words; the request URL and
         // the library's exception text go to the log only.
+        val DAMAGED_VIDEO = PlayerMessage.Res(CommonR.string.player_error_damagedVideo)
         private val PLAYBACK_FAILED_MESSAGE = PlayerMessage.Res(CommonR.string.player_error_playbackFailed)
         private val SEEK_FAILED_MESSAGE = PlayerMessage.Res(CommonR.string.player_error_seekFailed)
         private val SEEK_UNSUPPORTED_MESSAGE = PlayerMessage.Res(CommonR.string.player_error_seekUnsupported)
-        private const val CONTROLS_AUTO_HIDE_MS = 3_000L
+        private const val CONTROLS_AUTO_HIDE_MS = 5_000L
         // Record a durable position roughly every 10s of content time (matches the
         // server reporter cadence) to bound DB/outbox churn.
         private const val POSITION_RECORD_INTERVAL_SEC = 10.0
+        // How close to the end counts as the end when a file has no credits marker.
+        private const val FINISHED_TOLERANCE_SEC = 10.0
         private const val MAX_TRANSIENT_NETWORK_RETRIES = 1
         // How long an outage's check that the server answers again may take.
         private const val SERVER_CHECK_TIMEOUT_MS = 10_000L
@@ -492,6 +590,10 @@ class PlayerViewModel(
         private const val BUFFERING_RESTORE_POLL_MS = 250L
         // Up-next auto-play countdown length (matches TV's NEXT_UP_COUNTDOWN_SECONDS).
         const val UP_NEXT_COUNTDOWN_SECONDS = 10
+
+        /** Credits that end this close to the end of the file run to its end. */
+        private const val CREDITS_TO_END_TOLERANCE_SECONDS = 0.5
+        private const val UP_NEXT_START_TIMEOUT_MS = 15_000L
         val SHUFFLE_CONTINUE_FAILED = CommonR.string.upNext_shuffleContinueFailed
         val SHUFFLE_PICK_FAILED = CommonR.string.upNext_pickAnotherFailed
         /** iOS resolveOnDeckItems: section pools feeding the On Deck carousel. */
@@ -575,11 +677,22 @@ class PlayerViewModel(
      */
     data class ShuffleUiState(
         /** Null until the shuffle has been read. */
-        val scopeLabel: String? = null,
+        val scopeLabel: org.siloserver.silo.playback.ShuffleScopeLabel? = null,
         val pickingAnother: Boolean = false,
         /** A transient failure to continue or pick another. */
         @StringRes val message: Int? = null,
     )
+
+    /** What is known about the item after this one while [PlayerUiState.nextEpisode] is null. */
+    enum class NextUpLookup {
+        /** Never looked up: a movie, or a downloaded file. */
+        NotRun,
+        Loading,
+
+        /** The lookup answered: nothing follows. */
+        Nothing,
+        Failed,
+    }
 
     data class PlayerUiState(
         val isLoading: Boolean = true,
@@ -591,6 +704,8 @@ class PlayerViewModel(
          * generic failure.
          */
         val serverUnreachable: Boolean = false,
+        /** The [error] that trying again cannot help with: the server said so, or the server is too old. */
+        val finalError: PlayerMessage? = null,
         /**
          * Transient, dismissable message for a failed quality/version switch.
          * Unlike [error] it does NOT gate the video surface — the previous
@@ -631,6 +746,8 @@ class PlayerViewModel(
          */
         val sessionQualityPreference: String? = null,
         val requestHeaders: Map<String, String> = emptyMap(),
+        /** The plan's session when the stream may take the account header on a proxy origin; mounts with [requestHeaders]. */
+        val authorizedMediaOriginSessionId: String? = null,
         val delivery: PlaybackDelivery? = null,
         val streamUrl: String? = null,
         val container: String? = null,
@@ -684,17 +801,29 @@ class PlayerViewModel(
         val episodeNumber: Int? = null,
         // F2 next-episode auto-advance: resolved next episode + Up Next card.
         val nextEpisode: NextEpisodeInfo? = null,
+        val nextUpLookup: NextUpLookup = NextUpLookup.NotRun,
         val onDeckItems: List<OnDeckItem> = emptyList(),
         val showUpNext: Boolean = false,
         /** Keep the outgoing frame/card mounted until the successor renders. */
         val isNextUpTransitioning: Boolean = false,
         /** True once the stream has actually ended (STATE_ENDED) while the card shows. */
         val upNextVideoEnded: Boolean = false,
+        /** Skip Credits opened the card over credits the viewer won't sit through. */
+        val upNextOverCredits: Boolean = false,
+        /** Playback stopped before the title's end; [upNextVideoEnded] stays false. */
+        val upNextEarlyEnd: EarlyEndReason? = null,
         /** Remaining auto-play countdown seconds; null = no countdown (gated / auto-play off). */
         val upNextCountdownSeconds: Int? = null,
+        /** Why [nextEpisode] did not start. Up Next came back to let the viewer choose. */
+        val upNextStartFailure: PlayerMessage? = null,
         val shuffle: ShuffleUiState? = null,
         val preferredAudioLanguage: String? = null,
         val preferredTextLanguage: String? = null,
+        /**
+         * The subtitle language a download lists first. Apart from
+         * [preferredTextLanguage], which also makes the player pick a track.
+         */
+        val offlineSubtitleLanguage: String? = null,
         /**
          * Bumped whenever refreshSubtitles merges new downloaded tracks into
          * [subtitleTracks]. PlayerScreen watches this to rebuild the MediaItem
@@ -734,6 +863,29 @@ class PlayerViewModel(
         }
 
         /**
+         * The series or movie Next Up says the viewer finished: nothing
+         * follows it, and playback reached its end credits or its end. Null
+         * otherwise, as for a stream that stopped early.
+         */
+        val finishedTitle: String?
+            get() {
+                if (nextEpisode != null || shuffle != null || duration <= 0.0) return null
+                val end = markerTimeline.endCreditsStart(duration, isEpisode = contentType == "episode")
+                    ?: (duration - FINISHED_TOLERANCE_SEC)
+                if (position < end) return null
+                // Another part of a title split across files is still to come.
+                val fileId = versions.getOrNull(selectedVersionIndex)?.fileId
+                if (org.siloserver.silo.playback.nextPlaybackPartFileId(versions, fileId) != null) return null
+                // An offline download may not know what it is; say nothing then.
+                val finished = when (contentType) {
+                    "episode" -> seriesTitle.takeIf { nextUpLookup == NextUpLookup.Nothing }
+                    "movie" -> title
+                    else -> null
+                }
+                return finished?.takeIf { it.isNotBlank() }
+            }
+
+        /**
          * Media file id of the active version — the id the subtitle
          * search/download/AI endpoints key on. Flows from
          * WatchDetail.versions[selectedVersionIndex].fileId (set by
@@ -741,6 +893,19 @@ class PlayerViewModel(
          */
         val mediaFileId: Int?
             get() = versions.getOrNull(selectedVersionIndex)?.fileId
+
+        /**
+         * Up Next stands over an item whose playback is over: the next one did
+         * not start, or is being tried again. Its stream can still be mounted,
+         * on a session the server has closed, and must not play. After an early
+         * end Keep Watching starts the item again.
+         */
+        val finishedBehindUpNext: Boolean
+            get() = showUpNext && streamUrl == null
+
+        /** The active version's subtitles in the title page's order, which a start's subtitle pick is a position in. */
+        val catalogSubtitleTracks: List<SubtitleTrack>
+            get() = versions.getOrNull(selectedVersionIndex)?.subtitleTracks.orEmpty()
     }
 
     private val _uiState = MutableStateFlow(PlayerUiState())
@@ -762,15 +927,28 @@ class PlayerViewModel(
             initialValue = _uiState.value.toPlaybackClock(),
         )
 
+    /**
+     * The subtitle the viewer asked for, by content id: picked here or on the
+     * title page, or added by a search or AI job they started. No entry while
+     * Auto decides. Keyed because the last write of one item can run after the
+     * next one has started loading.
+     */
+    private val chosenSubtitles = java.util.concurrent.ConcurrentHashMap<String, ChosenSubtitle>()
+
+    /** Whether this title was opened with a subtitle the viewer picked on its page. */
+    private var openedWithSubtitlePick = false
+
     private val mobileSubtitleTransactions = MobileSubtitleTransactionAdapter(
         scope = viewModelScope,
-        // An Auto picked in the player takes the saved cap for the connection.
+        // An Auto picked in the player takes the saved cap for the connection;
+        // a picked rung takes its own bitrate.
         stagedPort = PlaybackSessionManagerMobileSubtitleStagedReplanPort(
             playbackSessionManager,
             inPlayerQuality = { preference ->
                 playerSettingsStore.inPlayerQualityPair(
                     preference,
                     tier = networkEvidenceProvider.snapshot().networkTier,
+                    available = playbackSessionManager.activeVideoAvailableQualities(),
                 )
             },
             onPausedTimeout = { sessionId ->
@@ -778,12 +956,15 @@ class PlayerViewModel(
                 // must not end the playback that replaced it.
                 if (_uiState.value.sessionId == sessionId) leaveServerEndedSession(PlaybackServerEnd.PAUSED_TIMEOUT)
             },
+            onDirectUnavailable = { sessionId -> stopDirectUnavailable(sessionId) },
         ),
         persistencePort = object : MobileSubtitlePersistencePort {
             override suspend fun persist(
                 committed: CommittedSubtitle,
                 context: MobileSubtitlePlaybackContext,
             ): Boolean {
+                // A channel play leaves the library title's remembered tracks alone.
+                if (!writesLibraryState) return true
                 sendCommittedSeriesWrites(committed)
                 val writeScope = context.writeScope ?: return false
                 val audioUpdate = mobileAudioTrackPersistenceUpdate(
@@ -795,8 +976,10 @@ class PlayerViewModel(
                     contentId = context.contentId,
                     fileId = context.mediaFileId,
                     audioUpdate = audioUpdate,
-                    subtitleUpdate = TrackSelectionFingerprintUpdate.Set(
-                        encodeSubtitleIdentityPreference(committed.identity),
+                    subtitleUpdate = mobileSubtitlePersistenceUpdate(
+                        committed = committed.identity,
+                        fileId = context.mediaFileId,
+                        chosen = chosenSubtitles[context.contentId],
                     ),
                 )
             }
@@ -884,6 +1067,12 @@ class PlayerViewModel(
     val segmentSkipCountdownRun: StateFlow<Int> = segmentSkipController.countdownRun
     val segmentSkipTimerRunning: StateFlow<Boolean> = segmentSkipController.timerRunning
 
+    private val touchLockActive = MutableStateFlow(false)
+
+    fun onTouchLockChanged(locked: Boolean) {
+        touchLockActive.value = locked
+    }
+
     /**
      * Whether the overlay shows its controls, as PlayerOverlay draws them (it
      * owns the docked-menu and tabletop conditions). A skip pill that timed out
@@ -912,6 +1101,7 @@ class PlayerViewModel(
         onNotice = ::showBufferingQualityNotice,
         onPlanSummary = { playbackSessionManager.emitPlanSummary(it) },
         planThroughputKbps = playbackSessionManager::observedPlanThroughputKbps,
+        onCleanWindowReset = { throughputMeter?.resetRecovery() },
     )
 
     /**
@@ -922,6 +1112,9 @@ class PlayerViewModel(
         bufferingQualityController.asPlaybackEventSink(),
         lastMediaByteAtMs = { throughputMeter?.lastByteAtMs() },
         loadingReplacement = { bufferingQualityController.loadingReplacement },
+        onMediaLoadCompleted = { bytesLoaded, loadDurationMs, completedAtMs ->
+            throughputMeter?.recordCompletedMediaLoad(bytesLoaded, loadDurationMs, completedAtMs)
+        },
     )
 
     /** The buffering pill: the prompt, the undo, or nothing. */
@@ -983,7 +1176,215 @@ class PlayerViewModel(
     /** A Restore quality waiting for the replan in flight. */
     private var bufferingRestoreJob: Job? = null
 
+    /** Silo Direct's plan actions for the session this screen plays (contract v1 step 8). */
+    private val directRecovery = object : org.siloserver.silo.common.player.DirectRecoveryTarget {
+        override suspend fun recoverForDirect(sessionId: String): Boolean = withContext(Dispatchers.Main.immediate) {
+            val state = _uiState.value
+            val decision = org.siloserver.silo.common.player.directRecoveryDecision(
+                showsSession = state.sessionId == sessionId,
+                showsError = state.error != null,
+                recoveryRunning = recoveryJob?.isActive == true || outageRecoveryJob?.isActive == true,
+                seekInFlight = serverSeekRecoveryInFlight,
+                loadInFlight = loadJob?.isActive == true,
+            )
+            // Not now: the manager asks again when that work ends (directRecoveryMayStart).
+            if (decision != org.siloserver.silo.common.player.DirectRecoveryDecision.START) return@withContext false
+            // The ordinary network-failure recovery; the manager sends the action's transport.
+            startProtocolV3Replan(
+                classification = DIRECT_PATH_FAILURE_CLASSIFICATION,
+                notice = DIRECT_PATH_FAILURE_NOTICE,
+                state = state,
+            ) != null
+        }
+
+        override suspend fun playsOnFromBuffer(sessionId: String): Boolean = withContext(Dispatchers.Main.immediate) {
+            val state = _uiState.value
+            state.sessionId == sessionId && state.error == null && bufferingQualityAdapter.playsOnFromBuffer(
+                remainingMs = ((state.duration - state.position) * 1_000).toLong().takeIf { state.duration > 0 },
+            )
+        }
+
+        override suspend fun stopForDirect(sessionId: String): Boolean = withContext(Dispatchers.Main.immediate) {
+            stopDirectUnavailable(sessionId)
+        }
+
+        override suspend fun restartForDirect(sessionId: String): Boolean = withContext(Dispatchers.Main.immediate) {
+            val state = _uiState.value
+            val args = lastLoadArgs
+            if (!org.siloserver.silo.common.player.directRestartAccepted(state.sessionId == sessionId, state.error != null, hasLoad = args != null) || args == null) {
+                return@withContext false
+            }
+            endSessionForDirect(sessionId, restart = true) { restartAt, wasPaused ->
+                // A viewer who had paused stays paused: nobody asked for playback. A refused start
+                // shows the stop, whose Switch to Automatic asks for this position.
+                replayLoad(args.resumingAt(restartAt), force = false, preservePaused = wasPaused)
+            }
+        }
+    }
+
+    /**
+     * Applies the manager's route change ([PlaybackSessionManager.routeChanges])
+     * for the session this screen plays, whatever caused it: the same plan on
+     * its new URLs, remounted where it plays, or the recovery of a failed plan
+     * when there are none.
+     */
+    private fun applyRouteChange(sessionId: String, change: org.siloserver.silo.common.player.VideoRouteReturn) {
+        val state = _uiState.value
+        if (state.sessionId != sessionId) return
+        when (change) {
+            is org.siloserver.silo.common.player.VideoRouteReturn.Reopened -> {
+                val reopened = change.session.subtitleUrls.orEmpty().associateBy { it.index }
+                _uiState.update { current ->
+                    current.copy(
+                        playbackPlan = change.session.playbackPlan ?: current.playbackPlan,
+                        streamUrl = change.plan.stream.url,
+                        requestHeaders = change.plan.stream.effectiveRequestHeaders,
+                        subtitleTracks = current.subtitleTracks.map { track ->
+                            reopened[track.index]?.let { track.copy(url = it.url, sidecarUrl = it.sidecarUrl) } ?: track
+                        },
+                    )
+                }
+                // A screen on an error stays there; its URLs are current for a retry.
+                if (_uiState.value.error == null) reopenSameRoute(_uiState.value, "client_retry=direct_route_changed")
+            }
+            org.siloserver.silo.common.player.VideoRouteReturn.Unavailable -> startProtocolV3Replan(
+                classification = "source_unavailable",
+                notice = "The playback route could not be opened again.",
+                state = state,
+            )
+        }
+    }
+
+    /**
+     * Stops [sessionId] for a direct-only device that lost its path, or whose
+     * replan or seek came back on a path it may not use, and leaves the screen
+     * on the Direct-unavailable stop a start that cannot run shows.
+     */
+    private fun stopDirectUnavailable(sessionId: String): Boolean =
+        endSessionForDirect(sessionId, restart = false) { restartAt, _ -> directStopRestartAt = restartAt }
+
+    /**
+     * Stops [sessionId] for Silo Direct, then shows [failure], the Direct-unavailable
+     * stop or, for a [restart], the loading state, and runs [then] with where
+     * the session had got to ([directStopRestartPosition]) and whether the
+     * viewer had it paused when the stop finished: read then, not when this
+     * was asked, so a play, a pause or the sleep timer during the stop counts.
+     */
+    private fun endSessionForDirect(
+        sessionId: String,
+        restart: Boolean,
+        failure: PlayerMessage? = null,
+        then: (restartAt: Double?, wasPaused: Boolean) -> Unit = { _, _ -> },
+    ): Boolean {
+        if (_uiState.value.sessionId != sessionId) return false
+        recoveryJob?.cancel()
+        outageRecoveryJob?.cancel()
+        val generation = playbackRecoveryGeneration
+        val restartAt = directStopRestartPosition(stoppedAt = _uiState.value.position, requested = lastLoadArgs?.resumePositionOverride)
+        viewModelScope.launch {
+            val current = sessionLifecycle.stopTerminalSessionIfCurrent(
+                expectedSessionId = sessionId,
+                isCurrent = { generation == playbackRecoveryGeneration && _uiState.value.sessionId == sessionId },
+            )
+            if (!current) return@launch
+            retainedOwnedSessionId = null
+            nextUpTransitionGate.cancel()
+            val wasPaused = _uiState.value.isPaused
+            _uiState.update {
+                it.copy(
+                    error = if (restart) null else failure ?: directUnavailableMessage(),
+                    // Nothing is mounted any more: the stats show no path.
+                    stats = it.stats.copy(connectionPath = null),
+                    showUpNext = false,
+                    isNextUpTransitioning = false,
+                    isLoading = restart,
+                    isBuffering = false,
+                    isPlaying = false,
+                    isPaused = true,
+                    sessionId = null,
+                    playMethod = null,
+                    playbackPlan = null,
+                    delivery = null,
+                    streamUrl = null,
+                )
+            }
+            then(restartAt, wasPaused)
+        }
+        return true
+    }
+
+    /** These args resumed at [position], where playback stopped: no rewind on top of it. */
+    private fun LoadArgs.resumingAt(position: Double?): LoadArgs = copy(
+        resumePositionOverride = position,
+        suppressResumeRewind = suppressResumeRewind || position != resumePositionOverride,
+    )
+
+    /** The Direct-unavailable stop's text: the device limit when that is why, else that Direct is unavailable. */
+    private fun directUnavailableMessage(): PlayerMessage =
+        PlayerMessage.DirectUnavailable(PlayerMessage.Res(directUnavailableMessageRes(SiloDirect.coordinator?.state?.value)))
+
+    /** Where Switch to Automatic plays from, recorded as the stop is shown ([directStopRestartPosition]). */
+    private var directStopRestartAt: Double? = null
+
+    private val switchToAutomaticGate = SwitchToAutomaticGate()
+
+    /**
+     * The Direct-unavailable stop's Switch to Automatic: sets the active
+     * account's connection path to Automatic, then plays the last load again
+     * from where the stop recorded. The screen shows its loading state
+     * meanwhile, and a second tap does nothing. Back leaves as before.
+     */
+    fun switchToAutomatic() {
+        val args = lastLoadArgs ?: return
+        val stop = _uiState.value.error as? PlayerMessage.DirectUnavailable ?: return
+        if (!switchToAutomaticGate.tryBegin()) return
+        val position = directStopRestartAt
+        _uiState.update { it.copy(error = null, isLoading = true) }
+        viewModelScope.launch {
+            try {
+                val switched = switchConnectionPathToAutomatic(playerSettingsStore, serverRegistry.activeAccountIds(), SiloDirect.states)
+                if (!currentRoomContext.sameEpochAs(args.room)) return@launch
+                if (!switched) {
+                    // Nothing changed: the stop stays.
+                    _uiState.update { it.copy(error = stop, isLoading = false) }
+                    return@launch
+                }
+                replayLoad(args.resumingAt(position), force = false)
+            } finally {
+                switchToAutomaticGate.end()
+            }
+        }
+    }
+
+    /** `replacement_required` starts a new attempt once per failure. */
+    private val replacementRestarts = org.siloserver.silo.common.player.ReplacementRestartGate()
+
+    /** The same rule for a session the server no longer has; see [replaceMissingSession]. */
+    private val missingSessionRenewals = org.siloserver.silo.common.player.ReplacementRestartGate()
+
+    /** A Silo Direct `replan` action waiting for this screen's recovery may get it now that its work ended. */
+    private fun Job.endsDirectRecoveryWait(): Job = apply {
+        invokeOnCompletion { playbackSessionManager.directRecoveryMayStart() }
+    }
+
     init {
+        playbackSessionManager.attachDirectRecoveryTarget(directRecovery)
+        // The stop's text follows Silo Direct while it shows: a device-limit refusal changes it.
+        viewModelScope.launch {
+            directUnavailableMessages(SiloDirect.states).collect { res ->
+                _uiState.update { state ->
+                    if (state.error !is PlayerMessage.DirectUnavailable) state
+                    else state.copy(error = PlayerMessage.DirectUnavailable(PlayerMessage.Res(res)))
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(playbackSessionManager.routeChanges, _uiState.map { it.sessionId }.distinctUntilChanged()) { changes, sessionId ->
+                sessionId?.takeIf { it in changes }
+            }.collect { sessionId ->
+                sessionId?.let { playbackSessionManager.takeRouteChange(it) }?.let { applyRouteChange(sessionId, it) }
+            }
+        }
         // The session manager reads the stored mode itself; the controller
         // follows it here.
         viewModelScope.launch {
@@ -1011,8 +1412,10 @@ class PlayerViewModel(
                 introAutoSkipController.state.map { it.isVisible },
                 segmentSkipController.state.map { it.isVisible },
                 _uiState.map { state -> state.showUpNext to state.isLoading },
-            ) { introVisible, segmentVisible, (upNext, loading) ->
-                introVisible || upNext || (segmentVisible && !loading)
+                touchLockActive,
+            ) { introVisible, segmentVisible, (upNext, loading), locked ->
+                // Both a prompt and Restore must wait until input is possible.
+                locked || introVisible || upNext || (segmentVisible && !loading)
             }
                 .distinctUntilChanged()
                 .collect { blocked ->
@@ -1075,12 +1478,7 @@ class PlayerViewModel(
     // landscape-locked; "rotateFreely" is the persisted opt-out written by the
     // HUD lock toggle. Any other stored value (including the legacy "auto"
     // default) locks, matching iOS's landscapeLocked default on new clients.
-    // Display flow (HUD lock icon/label, toggle): never null — the eager `true`
-    // default just means the lock icon shows locked until the setting resolves.
-    val orientationLocked: StateFlow<Boolean> = playerSettingsStore.orientationModeFlow
-        .map { it != ORIENTATION_MODE_ROTATE_FREELY }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
-    // Apply flow: same resolution, but null until the persisted preference has
+    // Null until the persisted preference has
     // actually arrived. PlayerScreen keys its requestedOrientation effect on
     // this and does NOTHING while null — the factory-scoped VM's first frame
     // would otherwise report the eager locked default and snap rotateFreely
@@ -1090,8 +1488,13 @@ class PlayerViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val introSkipMode: StateFlow<IntroSkipMode> = playerSettingsStore.introSkipModeFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, IntroSkipMode.Default)
-    val autoPlayNextEnabled: StateFlow<Boolean> = playerSettingsStore.autoPlayNextFlow
+    private val nextUpEnabled: StateFlow<Boolean> = playerSettingsStore.nextUpEnabledFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    val autoPlayNextEnabled: StateFlow<Boolean> = combine(
+        playerSettingsStore.autoPlayNextFlow, nextUpEnabled,
+    ) { autoPlay, enabled -> autoPlay && enabled }.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+    private val _closeOnPlaybackEnd = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    val closeOnPlaybackEnd: Flow<Unit> = _closeOnPlaybackEnd.receiveAsFlow()
     // Seconds before the end of the file to surface Up Next (0 = only at end).
     private val nextUpPromptSeconds: StateFlow<Int> = playerSettingsStore.nextUpPromptSecondsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, 30)
@@ -1128,11 +1531,24 @@ class PlayerViewModel(
     private val autoPlayGuard = AutoPlayGuard(threshold = { passOutThreshold.value })
     // Once-per-episode guard for the before-end/ended trigger; reset on each load.
     private var autoAdvanceHandled = false
+    // Playback reached the closing credits or end of [finishTrackedContentId].
+    private var reachedCreditsOrEnd = false
+    private var finishTrackedContentId: String? = null
+    // The item is a shuffle's pick. Stop shuffling clears the shuffle just before the player exits; this stays.
+    private var isShufflePick = false
+    private val openedUnderIdentity = seriesPlaybackReturns?.identityGeneration
+    private var nextUpLookupRetried = false
     // End point fired before the next episode resolved — remember it (and the
     // strongest videoEnded flag seen) so resolveNextEpisode can commit the card.
     private var pendingApproachingEndVideoEnded: Boolean? = null
     private var upNextCountdownJob: Job? = null
+    private val playbackEnd = PlaybackEnd()
     private val nextUpTransitionGate = NextUpTransitionGate()
+
+    /** What playback moved on from, and whether that counts as finished; see [returnToUpNext]. */
+    private class UpNextReturn(val finished: PlayerUiState, val reachedCreditsOrEnd: Boolean, val loadArgs: LoadArgs?)
+    private var upNextReturn: UpNextReturn? = null
+    private var upNextDeadlineJob: Job? = null
     // The running shuffle this player plays picks from; null outside a shuffle.
     private var shufflePlayback: org.siloserver.silo.playback.ShufflePlayback? = null
     // The later part of a multi-part pick that plays before the shuffle moves on.
@@ -1148,8 +1564,6 @@ class PlayerViewModel(
     // second by an uncancelled, message-equality-gated coroutine).
     private var versionSwitchMessageJob: Job? = null
 
-    /** The session a version switch left pinned its file; a failed switch's restart keeps that. */
-    private var versionPinnedBeforeSwitch = false
     // Runtime recovery is a single protocol-v3 replan flight. A transient
     // network failure gets one same-route reopen before server replanning.
     private var transientNetworkRetries = 0
@@ -1200,10 +1614,12 @@ class PlayerViewModel(
 
     // Seek recovery is deliberately serialized separately from generic player
     // recovery. A second seek never cancels an in-flight HTTP request: it
-    // replaces this single queued request, and the stale response is ignored
-    // before any UI/lifecycle adoption.
+    // replaces this single queued request. Only a result that already replaced
+    // the playing Direct route must mount before the next seek runs.
     private var seekRecoveryJob: Job? = null
     private var serverSeekRecoveryInFlight = false
+    // Its video ended behind a pending load or seek. If that fails, no new end event comes.
+    private var endedWhileBlocked: androidx.media3.common.Player? = null
     private var queuedServerSeek: ServerSeekRecoveryRequest? = null
     private var playbackRecoveryGeneration = 0L
     // The service and this ViewModel survive screen recreation; applied evidence must too.
@@ -1257,9 +1673,14 @@ class PlayerViewModel(
     private var quickSkipOriginMs: Long = 0L
     private var activeSeekTargetSec: Double? = null
     private var activeSeekStartedAtMs: Long = 0L
+    internal val unsettledSeekTarget: Double?
+        get() = activeSeekTargetSec?.takeIf { SystemClock.elapsedRealtime() - activeSeekStartedAtMs < SEEK_SETTLE_DEADLINE_MS }
+    /** A stream the server prepares again for a seek can take longer than the deadline above. */
+    internal val isSeekPending: Boolean get() = roomMediaTransitioning(_uiState.value)
     private var sameRouteSeekRecoveryAttempted = false
     private var seekSequence = 0L
     private var activeSeekId: Long? = null
+    private val damageRecovery = DamagedVideoRecovery()
     private var hasRenderedFirstFrame = false
 
     val hdrEnabled: StateFlow<Boolean> = playerSettingsStore.hdrEnabledFlow
@@ -1273,6 +1694,22 @@ class PlayerViewModel(
     /** False when the server is known to discard subtitle text opacity. */
     val subtitleTextOpacitySupported: StateFlow<Boolean> = playerSettingsStore.subtitleTextOpacitySupportedFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /**
+     * Per-dynamic-range subtitle brightness: the range on screen, the
+     * brightness the subtitle layer draws at, and the in-player edits. The
+     * decoder's reading only counts for the mount it was taken on.
+     */
+    val subtitleBrightnessState = org.siloserver.silo.common.player.SubtitleBrightnessController(
+        scope = viewModelScope,
+        store = playerSettingsStore,
+        mount = _uiState.map {
+            org.siloserver.silo.common.player.SubtitleBrightnessController.Mount(
+                key = it.mediaMountGeneration,
+                plannedHdrFormat = it.playbackPlan?.source?.hdrFormat,
+            )
+        },
+    )
     /** The AudioTrack's real output path, for the audio delay row's gating. */
     val audioOutputPath: StateFlow<AudioOutputPath?> get() = playbackAnalytics.audioOutputPath
 
@@ -1305,13 +1742,19 @@ class PlayerViewModel(
 
     /** UI state for the subtitle search + AI translate sheets. */
     data class SubtitleToolsUiState(
-        /** null until probed (lazily, on first TracksSheet open); fetch failure → SubtitleAiStatus(false, false). */
+        /** Null until a status request succeeds. A failed lookup can retry on the next reveal. */
         val aiStatus: SubtitleAiStatus? = null,
         /**
          * Whether the server offers provider search ("Find more"); null until
          * the first provider-status answer. A failed probe offers search.
          */
         val providerSearchAvailable: Boolean? = null,
+        /**
+         * Media file the search fields belong to. The player changes episode
+         * in place, so results for another file are cleared rather than shown
+         * or downloaded onto the file now playing.
+         */
+        val searchFileId: Int? = null,
         val searchLoading: Boolean = false,
         val searchAttempted: Boolean = false,
         val searchResults: List<SubtitleResult> = emptyList(),
@@ -1332,9 +1775,95 @@ class PlayerViewModel(
          * first progress update: the job runs without live delivery.
          */
         val activeJobNote: PlayerMessage? = null,
-        /** One-shot: an AI job completed and its track was auto-selected — sheet dismisses on this. */
-        val jobJustCompleted: Boolean = false,
+        /** Counts the AI jobs that completed; an open sheet closes when it changes. */
+        val completedJobs: Int = 0,
+    ) {
+        /** This state for [fileId]: another file's search results, error and pending download are cleared. */
+        fun searchOwnedBy(fileId: Int?): SubtitleToolsUiState =
+            if (searchFileId == null || searchFileId == fileId) {
+                this
+            } else {
+                copy(
+                    searchFileId = null,
+                    searchLoading = false,
+                    searchAttempted = false,
+                    searchResults = emptyList(),
+                    searchWarnings = emptyList(),
+                    searchError = null,
+                    downloadingKey = null,
+                )
+            }
+    }
+
+    private val playIntents = MutableStateFlow(0L)
+    private val liveSubtitles = LiveSubtitleCoordinator(
+        viewModelScope,
+        object : LiveSubtitleCoordinator.Playback {
+            override val isPaused: Boolean get() = _uiState.value.isPaused
+            override val mayPause: Boolean get() = !inRoom &&
+                remoteDevices?.state?.value?.isGroupedOn(_uiState.value.contentId) != true
+            override val positionSeconds: Double get() = _uiState.value.position
+            override fun setPaused(paused: Boolean) {
+                if (paused) return remotePause()
+                // Another screen may have joined meanwhile. Then they all play on together.
+                if (!inRoom && remoteDevices?.transport(_uiState.value.sessionId, "play") != true) remoteUnpause()
+            }
+            override val subtitleBurnedIn: StateFlow<Boolean> = _uiState
+                .map { it.committedSubtitleIdentity is SubtitleIdentity.ServerBurnIn }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+            override val playIntent: Long get() = playIntents.value
+            override suspend fun awaitPlayIntentAfter(intent: Long) {
+                combine(_uiState, playIntents) { state, now -> !state.isPaused || now != intent }.first { it }
+            }
+        },
     )
+
+    /** Unplugged headphones, or another app that plays now. */
+    fun onSoundLost() = liveSubtitles.soundLost()
+
+    /** An AI subtitle's lines while the server is still making it. */
+    val liveSubtitleState: StateFlow<LiveSubtitleCoordinator.State> = liveSubtitles.state
+
+    /** [liveSubtitleState] without the lines, for the controls and menus. */
+    val liveSubtitleSummary: StateFlow<LiveSubtitleCoordinator.State> = liveSubtitles.state
+        .map { it.withoutCues() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, LiveSubtitleCoordinator.State())
+
+    private val secondarySubtitles = secondarySubtitleLoader?.let { loader ->
+        SecondarySubtitles(
+            scope = viewModelScope,
+            loader = loader,
+            playback = combine(_uiState, liveSubtitleSummary) { state, live ->
+                // What the player shows now, which the server may not have confirmed yet.
+                val mounted = state.localSubtitleMountIdentity
+                val shown = mounted?.let { resolveMobileSubtitleOrdinal(it, state.subtitleTracks) } ?: state.selectedSubtitleIndex
+                val liveOn = live.track != null
+                SecondarySubtitles.Playback(
+                    file = state.mediaFileId,
+                    rows = state.subtitleTracks,
+                    primaryOn = liveOn || (mounted ?: state.committedSubtitleIdentity) != SubtitleIdentity.Off,
+                    primary = state.subtitleTracks.getOrNull(shown).takeUnless { liveOn },
+                    primarySettled = mounted == null,
+                    cueRevisions = state.subtitleCueRevisions,
+                )
+            },
+            onLoadFailed = {
+                showVersionSwitchMessage(PlayerMessage.Res(CommonR.string.player_notice_subtitlesFailedContinuing))
+            },
+        )
+    }
+
+    val secondarySubtitleState: StateFlow<SecondarySubtitles.State> =
+        secondarySubtitles?.state ?: MutableStateFlow(SecondarySubtitles.State())
+
+    /** The second subtitle's lines, for the video's subtitle layer. */
+    val secondarySubtitleTrack: StateFlow<ClockedCueTrack?> =
+        secondarySubtitles?.shownTrack ?: MutableStateFlow(null)
+
+    /** Null turns the second subtitle off. */
+    fun selectSecondarySubtitle(row: PlayerSubtitleInfo?) {
+        if (row == null) secondarySubtitles?.clear() else secondarySubtitles?.select(row)
+    }
 
     private val _subtitleTools = MutableStateFlow(SubtitleToolsUiState())
     val subtitleTools: StateFlow<SubtitleToolsUiState> = _subtitleTools.asStateFlow()
@@ -1354,7 +1883,9 @@ class PlayerViewModel(
     /** Cue revisions of the last subtitle mount, until Media3 selects its subtitle track. */
     private var mountedSubtitleCueRevisions: Map<String, Int> = emptyMap()
 
-    fun requestSubtitleSync(key: String) = subtitleSync.requestSync(key)
+    fun requestSubtitleSync(key: String) {
+        if (writesLibraryState) subtitleSync.requestSync(key)
+    }
 
     // Seek-bar thumbnails for the streamed file; the scrub bubble stays
     // text-only while this is null.
@@ -1369,7 +1900,9 @@ class PlayerViewModel(
         trickplay?.show(seconds)
     }
 
-    fun resetSubtitleTiming(key: String) = subtitleSync.resetTiming(key)
+    fun resetSubtitleTiming(key: String) {
+        if (writesLibraryState) subtitleSync.resetTiming(key)
+    }
 
     fun dismissSubtitleSyncNotice() = subtitleSyncFeedback.dismiss()
 
@@ -1390,13 +1923,14 @@ class PlayerViewModel(
         loadedSubtitleCueRevisions.update { it + revisions }
     }
 
-    private var aiStatusFetched = false
+    private var aiStatusJob: Job? = null
     private var searchJob: Job? = null
     private var aiJobHandle: Job? = null
 
     private var controlsHideJob: Job? = null
     // True while the seek bar is dragged; see onScrubbingChanged.
     private var scrubbing = false
+    private var menuOpen = false
     private var introObserverJob: Job? = null
     private var segmentObserverJob: Job? = null
     private var lifecycleObserverJob: Job? = null
@@ -1413,6 +1947,13 @@ class PlayerViewModel(
      * player-to-player navigation is somebody else's session.
      */
     private var retainedOwnedSessionId: String? = null
+
+    /** The session a room title change ended. The UI state names it until the next title has its own. */
+    private var endedRoomSessionId: String? = null
+
+    /** The session this player still has to end. */
+    private val ownedSessionId: String?
+        get() = (retainedOwnedSessionId ?: _uiState.value.sessionId)?.takeIf { it != endedRoomSessionId }
 
     /**
      * Makes this screen's teardown of the process-scoped lifecycle one-shot.
@@ -1442,6 +1983,8 @@ class PlayerViewModel(
      * finishes the title, as the server judges a streamed stop.
      */
     private var localEndCreditsStartSeconds: Double? = null
+    /** The playing download is an episode, known even without the server's details. */
+    private var localIsEpisode = false
     private val initialPlayerLoadGate = InitialPlayerLoadGate()
 
     fun claimInitialRouteLoad(): Boolean = initialPlayerLoadGate.claim()
@@ -1482,6 +2025,36 @@ class PlayerViewModel(
     /** What played when a version switch began, for the switch's own load. */
     private var pendingVersionSwitchCarry: org.siloserver.silo.model.playback.CarriedSeriesTrackChoices? = null
 
+    /**
+     * The tracks a downloaded file was playing when it failed. It has no
+     * session to remember them, and starts from its own defaults otherwise.
+     * [subtitle] is null until automatic selection has run.
+     */
+    private data class LocalTrackChoices(
+        val contentId: String,
+        val fileId: Int,
+        val audioPosition: Int,
+        val subtitle: SubtitleIdentity?,
+    )
+
+    /** Set by Retry for the load it makes. */
+    private var pendingLocalTrackChoices: LocalTrackChoices? = null
+
+    private fun localTrackChoices(state: PlayerUiState): LocalTrackChoices? {
+        val local = localSubtitleState?.takeIf { state.isLocalFilePlayback() } ?: return null
+        val fileId = state.mediaFileId ?: return null
+        return LocalTrackChoices(
+            contentId = state.contentId,
+            fileId = fileId,
+            audioPosition = desiredAudio?.takeIf { it.fileId == fileId }?.catalogOrdinal ?: state.selectedAudioIndex,
+            subtitle = if (local.autoSelectionPending) {
+                local.retained
+            } else {
+                state.pendingSubtitleIdentity ?: state.committedSubtitleIdentity
+            },
+        )
+    }
+
     init {
         // Reclaim-Watched must never delete the file the player is using
         // (reachable via PiP -> Downloads). Mirror the currently-playing file
@@ -1493,6 +2066,30 @@ class PlayerViewModel(
                 .map { it.mediaFileId }
                 .distinctUntilChanged()
                 .collect { org.siloserver.silo.common.player.ActivePlaybackFile.set(it) }
+        }
+        // Up Next follows Auto-play while it shows, whether the viewer changes
+        // it there, in the settings sheet or on another device.
+        viewModelScope.launch {
+            autoPlayNextEnabled.drop(1).collect { enabled ->
+                if (enabled) startUpNextCountdownOnCard() else cancelUpNextCountdown()
+            }
+        }
+        // Provider search results belong to one file. Clear them when the
+        // player moves to another (next episode, file-changing replan), even
+        // with the sheet open.
+        viewModelScope.launch {
+            _uiState
+                .map { it.mediaFileId }
+                .distinctUntilChanged()
+                .collect { fileId ->
+                    val searchedFileId = _subtitleTools.value.searchFileId
+                    if (searchedFileId != null && searchedFileId != fileId) {
+                        // Results from the old file's search or download never land here.
+                        searchJob?.cancel()
+                        subtitleDownloadGeneration++
+                    }
+                    _subtitleTools.update { it.searchOwnedBy(fileId) }
+                }
         }
         // The Quality menu reads the session's own preference, which comes
         // from the saved settings unless the viewer picked one.
@@ -1596,11 +2193,12 @@ class PlayerViewModel(
         lifecycleObserverJob = viewModelScope.launch {
             sessionLifecycle.state.collect { state ->
                 if (state is SessionState.Failed) {
-                    nextUpTransitionGate.cancel()
+                    val message = state.messageRes?.let { PlayerMessage.Res(it) } ?: PlayerMessage.Raw(state.message)
+                    if (returnToUpNext(message)) return@collect
                     _uiState.update { current ->
                         if (current.error == null) {
                             current.copy(
-                                error = state.messageRes?.let { PlayerMessage.Res(it) } ?: PlayerMessage.Raw(state.message),
+                                error = message,
                                 showUpNext = false,
                                 isNextUpTransitioning = false,
                             )
@@ -1617,29 +2215,7 @@ class PlayerViewModel(
             }
         }
         viewModelScope.launch {
-            sessionLifecycle.missingSessionEvents.collect { renewal ->
-                val state = _uiState.value
-                val params = renewal.startParams
-                if (
-                    !nextUpTransitionGate.isActive &&
-                    state.sessionId == renewal.staleSessionId &&
-                    state.contentId == params.contentId
-                ) {
-                    loadContent(
-                        contentId = params.contentId,
-                        preferredFileId = params.fileId,
-                        preferredQuality = params.qualityPreference,
-                        initialAudioTrackIndex = params.audioTrackIndex,
-                        initialSubtitleTrackIndex = params.subtitleTrackIndex,
-                        resumePositionOverride = renewal.positionSeconds,
-                        suppressResumeRewind = true,
-                        preserveRouteIntent = true,
-                        recoveryStartParams = params,
-                        room = roomRestartContext(renewal.positionSeconds),
-                        preservePaused = state.isPaused,
-                    )
-                }
-            }
+            sessionLifecycle.missingSessionEvents.collect(::replaceMissingSession)
         }
         viewModelScope.launch {
             capabilityDetector.outputRouteGeneration.drop(1).collect {
@@ -1654,22 +2230,31 @@ class PlayerViewModel(
             }
         }
 
-        // When the sleep timer fires, flip user intent to paused. PlayerScreen
-        // mirrors `isPaused` to `mediaController.playWhenReady`, so this is
-        // sufficient to halt playback without going through onPlayPause()
-        // (which is a *toggle* and would inadvertently resume a paused player).
         sleepTimer.configure {
-            playIntentRevision++
-            _uiState.update { it.copy(isPaused = true) }
-            // In a Watch Party the timer pauses only this device; the room
-            // keeps playing and hears nothing until the viewer resumes.
-            if (inRoom) beginRoomSuspension(RoomSuspensionReason.SleepTimer)
+            val group = remoteDevices?.takeIf { !inRoom && it.state.value.isGroupedOn(_uiState.value.contentId) }
+            if (group == null) {
+                remotePause()
+                // In a Watch Party the timer pauses only this device; the room
+                // keeps playing and hears nothing until the viewer resumes.
+                if (inRoom) beginRoomSuspension(RoomSuspensionReason.SleepTimer)
+            } else {
+                // A group pauses on the scheduled command, or this player pauses alone.
+                viewModelScope.launch { if (!group.pauseForSleep()) remotePause() }
+            }
         }
 
         viewModelScope.launch {
             playbackAnalytics.events.collect { event ->
                 _uiState.update { it.copy(stats = reducePlayerStats(it.stats, event)) }
             }
+        }
+    }
+
+    /** The mounted stream's network path, for the stats' Connection path row. */
+    fun onConnectionPath(path: org.siloserver.silo.common.player.ConnectionPathLabel?) {
+        _uiState.update {
+            // Nothing is mounted behind the Direct stop: a route that changes under it names no path.
+            if (it.error is PlayerMessage.DirectUnavailable) it else it.copy(stats = it.stats.copy(connectionPath = path))
         }
     }
 
@@ -1681,7 +2266,6 @@ class PlayerViewModel(
                     backendDisplayName = capabilities.displayName,
                     backendRoute = capabilities.route.displayName,
                     subtitleRendering = capabilities.subtitleRendering.name,
-                    hardContainers = if (capabilities.supportsHardContainers) "Yes" else "No",
                 ),
             )
         }
@@ -1701,10 +2285,14 @@ class PlayerViewModel(
                 serverUnreachable = false,
                 contentId = contentId,
                 nextEpisode = it.nextEpisode.takeIf { preservesNextUp },
+                nextUpLookup = NextUpLookup.NotRun,
                 showUpNext = it.showUpNext && preservesNextUp,
                 isNextUpTransitioning = preservesNextUp,
                 upNextVideoEnded = it.upNextVideoEnded && preservesNextUp,
+                upNextOverCredits = false,
+                upNextEarlyEnd = null,
                 upNextCountdownSeconds = null,
+                upNextStartFailure = null,
                 stats = PlayerStatsSnapshot(),
                 offlineAudioByPosition = false,
             )
@@ -1713,6 +2301,31 @@ class PlayerViewModel(
     }
 
     private var browseLibraryId: Int? = null
+
+    /**
+     * The viewer's answer to "play the download or stream". It is about that title
+     * only: a stream holds for its retries and version changes, a download for its
+     * retries. The next title plays its own download again.
+     */
+    private data class SourceChoice(val source: PlaySource, val contentId: String, val fileId: Int?) {
+        fun covers(contentId: String, fileId: Int?): Boolean =
+            contentId == this.contentId && (source == PlaySource.Stream || fileId == this.fileId)
+    }
+
+    private var sourceChoice: SourceChoice? = null
+
+    /** Called before the load it is about. [fileId] is the saved file for [PlaySource.Download]. */
+    fun choosePlaySource(source: PlaySource, contentId: String, fileId: Int?) {
+        sourceChoice = SourceChoice(source, contentId, fileId)
+    }
+
+    /** The chosen download is gone, and the viewer asked to stream the title instead. */
+    fun streamRemovedDownload() {
+        val args = lastLoadArgs ?: return
+        if (_uiState.value.error != DOWNLOAD_REMOVED_MESSAGE) return
+        choosePlaySource(PlaySource.Stream, args.contentId, args.preferredFileId)
+        replayLoad(args, force = false, playIntent = true)
+    }
 
     fun loadContent(
         contentId: String,
@@ -1740,7 +2353,7 @@ class PlayerViewModel(
         // route-level auto/explicit choices used for deep-link idempotence.
         preserveRouteIntent: Boolean = false,
         libraryId: Int? = browseLibraryId,
-        // Exact capability/context snapshot used only for a 404 renewal.
+        // What the missing session was started with, used only for a 404 renewal.
         recoveryStartParams: StartParams? = null,
         // Watch Party: the room's exact file and position. Defaults to the
         // current room context so every in-place restart keeps the room's
@@ -1750,7 +2363,25 @@ class PlayerViewModel(
         // renewal) unless the viewer explicitly changes play/pause intent
         // while the load is in flight or a Watch Party controls playback.
         preservePaused: Boolean? = null,
+        // Live TV: the tuned file and the channel's position. Defaults to this
+        // player's channel so every in-place restart stays a channel play.
+        channel: org.siloserver.silo.common.player.video.ChannelPlaybackContext? = currentChannel,
+        remoteAttempt: String? = null,
+        // Another screen sent this title here. It names the subtitle by the server's index.
+        remote: Boolean = remoteAttempt != null,
+        // False when [initialSubtitleTrackIndex] only names what played on that other screen.
+        subtitlePicked: Boolean = true,
+        // Never plays a download. A Remote group knows its screens by their server sessions.
+        streams: Boolean = remote,
+        // The viewer's Play or Resume, or an autoplay of the next item (Silo
+        // Direct's play intent); retries, renewals and restarts leave it false.
+        playIntent: Boolean = false,
+        // Takes a start that failed for this file instead of the error screen.
+        // An unreachable server, a Direct-only stop, another viewer and a start
+        // that something newer replaced keep their own.
+        onStartRefused: ((PlayerMessage) -> Unit)? = null,
     ) {
+        if (channel != null && currentChannel !== channel) bindChannel(channel)
         if (room != null &&
             (contentId != room.contentId || preferredFileId != room.fileId || libraryId != room.libraryId)
         ) {
@@ -1773,11 +2404,23 @@ class PlayerViewModel(
             )
             return
         }
+        loadAfterCast = null
         // Next Up or another title replaces a downloaded run: queue where it ended
         // before the new load resets the UI state and the run.
         submitDownloadRunPosition()
+        // A restart of the same playback (a retry, a renewal, another version)
+        // passes the track that was playing, which isn't a new pick.
+        if (!preserveRouteIntent) {
+            openedWithSubtitlePick = initialSubtitleTrackIndex != null && subtitlePicked
+            chosenSubtitles.remove(contentId)
+        }
         browseLibraryId = libraryId
+        sourceChoice = sourceChoice?.takeIf { it.covers(contentId, preferredFileId) }
+        // A Watch Party always streams the room's file, whatever was chosen before it.
+        val chosenSource = sourceChoice?.source.takeIf { room == null }
         aiPlaybackGeneration++
+        val keepsPaused = if (forgetAiJob()) false else preservePaused
+        val streamsOnly = streams || remoteDevices?.state?.value?.isGroupedOn(_uiState.value.contentId) == true
         val normalizedPreferredQuality = VideoPlayerRouteArgs.normalizeQuality(preferredQuality)
         routeIntentState.beginLoad(
             contentId = contentId,
@@ -1788,6 +2431,7 @@ class PlayerViewModel(
             resumePositionSeconds = VideoPlayerRouteArgs.parseResumePosition(
                 routeResumePositionSeconds?.toString(),
             ),
+            source = chosenSource,
             preserveCurrent = preserveRouteIntent,
         )
         val effectivePreferredQuality = routeIntentState.qualityForLoad(
@@ -1805,7 +2449,7 @@ class PlayerViewModel(
             room = room,
             currentRoom = currentRoomContext,
         )
-        if (room == null && !carriesPickedQuality) sessionQualityOverride = null
+        if (room == null && !carriesPickedQuality) clearSessionQualityOverride()
         val loadQuality = sessionQualityOverride.takeIf { carriesPickedQuality } ?: effectivePreferredQuality
         loadJob?.cancel()
         val loadOwner = loadOwners.begin(
@@ -1813,24 +2457,30 @@ class PlayerViewModel(
             preferredFileId = preferredFileId,
             preferredQuality = loadQuality,
         )
+        // A renewal of a pinned start stays pinned, also when retried.
+        val pinsVersion = versionChosen || recoveryStartParams?.allowAlternateVersions == false
         // Remember the exact request so a "Can't reach server" Retry / Try Anyway
         // can replay it faithfully (this screen has no other retry entry point).
         lastLoadArgs = LoadArgs(
             contentId = contentId,
             preferredFileId = preferredFileId,
-            // A renewal of a pinned start stays pinned when retried.
-            versionChosen = versionChosen || recoveryStartParams?.allowAlternateVersions == false,
+            versionChosen = pinsVersion,
             preferredQuality = effectivePreferredQuality,
             initialAudioTrackIndex = initialAudioTrackIndex,
             initialSubtitleTrackIndex = initialSubtitleTrackIndex,
             resumePositionOverride = resumePositionOverride,
             suppressResumeRewind = suppressResumeRewind,
+            preservePaused = keepsPaused,
             room = room,
+            remote = remote,
+            streams = streamsOnly,
         )
         // A version switch hands over what plays now; anything else starts
         // from the picks made in this player.
         val loadTrackChoices = pendingVersionSwitchCarry?.takeIf { it.contentId == contentId } ?: sessionTrackChoices
         pendingVersionSwitchCarry = null
+        val localTrackChoices = pendingLocalTrackChoices?.takeIf { it.contentId == contentId }
+        pendingLocalTrackChoices = null
         // A staged pick belongs to the playback it was made in. Only the
         // restart that a failed pick adoption performs hands it to the next
         // load; any other load (a retry, a renewal, Next Up) would otherwise
@@ -1840,8 +2490,7 @@ class PlayerViewModel(
         if (room != null) beginRoomLoad(room)
         // A fresh load resets any in-flight intro countdown / cancellation memory.
         // The previous item's observers stop first: they would keep feeding
-        // its ranges to the controllers while the load runs, and a download
-        // starts no intro observer to replace the old one.
+        // its ranges to the controllers while the load runs.
         introObserverJob?.cancel()
         segmentObserverJob?.cancel()
         introAutoSkipController.reset()
@@ -1850,7 +2499,11 @@ class PlayerViewModel(
         // New item: re-arm the once-per-episode auto-advance trigger. (The
         // AutoPlayGuard streak intentionally PERSISTS across episodes.)
         autoAdvanceHandled = false
+        // A renewed session or another version resumes the same episode, possibly inside its credits.
+        if (contentId != finishTrackedContentId || resumePositionOverride == 0.0) reachedCreditsOrEnd = false
+        finishTrackedContentId = contentId
         pendingApproachingEndVideoEnded = null
+        nextUpLookupRetried = false
         shuffleNextPartFileId = null
         shuffleRefreshedForPostRoll = false
         resetPlaybackRecoveryState()
@@ -1874,6 +2527,7 @@ class PlayerViewModel(
         finalPositionScope = null
         localPlaybackRunStartedAtMs = null
         localEndCreditsStartSeconds = null
+        localIsEpisode = false
         val loadStartPlayIntentRevision = playIntentRevision
         val newLoadJob = viewModelScope.launch {
             finalPositionScope = finalPlaybackPositionWriter.captureScope()
@@ -1885,17 +2539,33 @@ class PlayerViewModel(
                 // Title + duration are best-effort — we attempt the watch
                 // detail fetch but tolerate failure. A Watch Party always
                 // streams the room's file, so it never plays a download.
-                val localPlaybackStarted = room == null && tryLocalPlayback(
+                // A channel plays its scheduled file from the server, too.
+                // While the server is known to be down, any saved copy beats
+                // an error, whatever the viewer picked before it went. A 404
+                // renewal has just heard from the server, so it is not down.
+                val serverDown = recoveryStartParams == null && !serverReachabilityMonitor.state.value.canUseServer
+                val triesDownload = room == null && channel == null && !streamsOnly && (serverDown || chosenSource != PlaySource.Stream)
+                val localPlaybackStarted = triesDownload && tryLocalPlayback(
                     contentId = contentId,
                     preferredFileId = preferredFileId,
+                    allowOtherFile = chosenSource != PlaySource.Download && (serverDown || !pinsVersion),
                     resumePositionOverride = resumePositionOverride,
                     loadOwner = loadOwner,
-                    preservePaused = preservePaused,
+                    preservePaused = keepsPaused,
                     loadStartPlayIntentRevision = loadStartPlayIntentRevision,
+                    trackChoices = localTrackChoices,
                 )
                 if (!ownsLoad(loadOwner)) return@launch
                 if (localPlaybackStarted) {
-                    startIntroAutoSkipObserver(offerIntro = false)
+                    startIntroAutoSkipObserver()
+                    return@launch
+                }
+                // The viewer asked for the saved copy. Without it, only they may
+                // start a stream, which can cost them mobile data.
+                if (chosenSource == PlaySource.Download) {
+                    loadOwners.runIfOwned(loadOwner) {
+                        _uiState.update { it.copy(isLoading = false, error = DOWNLOAD_REMOVED_MESSAGE) }
+                    }
                     return@launch
                 }
 
@@ -1911,20 +2581,25 @@ class PlayerViewModel(
                 if (!ownsLoad(loadOwner)) return@launch
                 when (val playbackState = videoPlaybackCoordinator.start(
                     VideoPlaybackStartRequest(
+                        remoteAttempt = remoteAttempt,
                         libraryId = libraryId,
                         contentId = contentId,
                         preferredFileId = preferredFileId,
                         versionChosen = versionChosen,
                         preferredQualityOverride = loadQuality,
+                        pickedQuality = sessionPickedQuality.takeIf { carriesPickedQuality && sessionQualityOverride != null },
                         roomId = room?.roomId,
                         resumePositionOverride = resumePositionOverride,
                         audioTrackIndex = initialAudioTrackIndex,
                         subtitleTrackIndex = initialSubtitleTrackIndex,
+                        namesServerSubtitle = remote,
                         suppressResumeRewind = suppressResumeRewind,
                         force = force,
                         recoveryStartParams = recoveryStartParams,
                         room = room,
-                        carriedTrackChoices = loadTrackChoices,
+                        carriedTrackChoices = loadTrackChoices.takeIf { channel == null },
+                        channel = channel,
+                        playIntent = playIntent,
                     ),
                 )) {
                     is VideoPlayerUiState.Ready -> {
@@ -1948,23 +2623,46 @@ class PlayerViewModel(
                             initialAudioTrackIndex = initialAudioTrackIndex,
                             initialSubtitleTrackIndex = initialSubtitleTrackIndex,
                             isSessionRenewal = recoveryStartParams != null,
+                            namesServerSubtitle = remote,
                             loadOwner = loadOwner,
                             watchOwner = readyWatchOwner,
                             room = room,
                             carriedTrackChoices = loadTrackChoices,
-                            preservePaused = preservePaused,
+                            preservePaused = keepsPaused,
                             loadStartPlayIntentRevision = loadStartPlayIntentRevision,
                         )
                         unpublishedReadySessionId = null
                     }
                     is VideoPlayerUiState.Error -> {
+                        channelFailureTransient = org.siloserver.silo.common.player.video.channelStartFailureIsTransient(
+                            playbackState.terminalReason,
+                            playbackState.retryable,
+                            playbackState.diagnosticsCode,
+                        )
                         loadOwners.runIfOwned(loadOwner) {
-                            nextUpTransitionGate.cancel()
+                            val message = if (playbackState.directUnavailable) {
+                                directUnavailableMessage()
+                            } else {
+                                playbackState.messageRes?.let { PlayerMessage.Res(it) }
+                                    ?: MobilePlayerStartErrors.message(playbackState.message)
+                            }
+                            if (onStartRefused != null && !playbackState.directUnavailable &&
+                                !MobilePlayerStartErrors.concernsViewer(playbackState.message)
+                            ) {
+                                nextUpTransitionGate.cancel()
+                                onStartRefused(message)
+                                return@runIfOwned
+                            }
+                            // A refused start: Switch to Automatic asks for what it asked, never the clock.
+                            if (playbackState.directUnavailable) {
+                                directStopRestartAt = directStopRestartPosition(stoppedAt = null, requested = resumePositionOverride)
+                            }
+                            if (returnToUpNext(message)) return@runIfOwned
                             _uiState.update {
                                 it.copy(
                                     isLoading = false,
-                                    error = playbackState.messageRes?.let { PlayerMessage.Res(it) }
-                                        ?: MobilePlayerStartErrors.message(playbackState.message),
+                                    error = message,
+                                    finalError = message.takeUnless { playbackState.retryable },
                                     showUpNext = false,
                                     isNextUpTransitioning = false,
                                 )
@@ -1977,8 +2675,9 @@ class PlayerViewModel(
                         }
                     }
                     is VideoPlayerUiState.ServerUnreachable -> {
+                        channelFailureTransient = true
                         loadOwners.runIfOwned(loadOwner) {
-                            nextUpTransitionGate.cancel()
+                            if (returnToUpNext(SERVER_UNREACHABLE_MESSAGE)) return@runIfOwned
                             _uiState.update {
                                 it.copy(
                                     isLoading = false,
@@ -2000,7 +2699,12 @@ class PlayerViewModel(
                 if (!ownsLoad(loadOwner)) return@launch
                 Log.e(TAG, "Error loading content", e)
                 loadOwners.runIfOwned(loadOwner) {
-                    nextUpTransitionGate.cancel()
+                    if (onStartRefused != null) {
+                        nextUpTransitionGate.cancel()
+                        onStartRefused(PLAYBACK_FAILED_MESSAGE)
+                        return@runIfOwned
+                    }
+                    if (returnToUpNext(PLAYBACK_FAILED_MESSAGE)) return@runIfOwned
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -2012,7 +2716,7 @@ class PlayerViewModel(
                 }
             }
         }
-        loadJob = newLoadJob
+        loadJob = newLoadJob.endsDirectRecoveryWait()
         newLoadJob.invokeOnCompletion {
             if (loadJob === newLoadJob) loadJob = null
             refreshRoomObservation()
@@ -2033,13 +2737,65 @@ class PlayerViewModel(
         }
     }
 
+    /**
+     * Retry on the error screen: plays the last load again from where it
+     * failed ([retrying]). The failed session is stopped first, because a new
+     * load doesn't stop it.
+     */
+    fun retry() {
+        val args = lastLoadArgs ?: return
+        val failed = _uiState.value
+        if (failed.error == null) return
+        autoPlayGuard.recordUserAction()
+        // The failed stream still reports until the new load replaces it.
+        positionReportsBlockedForPendingLoad = true
+        _uiState.update { it.copy(error = null, isLoading = true) }
+        viewModelScope.launch {
+            // Through the lifecycle, whose stop carries the last position.
+            val sessionId = retainedOwnedSessionId ?: failed.sessionId
+            if (sessionId != null && !sessionLifecycle.stop(expectedSessionId = sessionId)) stopStaleReadySession(sessionId)
+            // Another load (the room's too) or the exit may have come first.
+            if (lastLoadArgs !== args || exitPrepared.get()) return@launch
+            replayLoad(args.retrying(failed), force = false)
+        }
+    }
+
+    /**
+     * These args for another try after [failed]. A title that had started goes
+     * on where it stopped, with the tracks picked since the launch, carried by
+     * identity as a version switch carries them. One that never played starts
+     * as it was asked to: [failed] still shows the previous episode's position.
+     */
+    private fun LoadArgs.retrying(failed: PlayerUiState): LoadArgs {
+        if (failed.startedContentId != contentId) return this
+        val picks = routeIntentState.current?.takeIf { it.contentId == contentId }
+        // A try that failed before it played shows no tracks, which would read as
+        // Off; the picks made in this player and automatic selection decide then.
+        pendingVersionSwitchCarry = if (hasRenderedFirstFrame) versionSwitchTrackChoices(failed) else null
+        pendingLocalTrackChoices = localTrackChoices(failed)
+        return copy(
+            initialAudioTrackIndex = initialAudioTrackIndex.takeIf { picks == null || it == picks.audioTrackIndex },
+            initialSubtitleTrackIndex = initialSubtitleTrackIndex.takeIf { picks == null || it == picks.subtitleTrackIndex },
+            // Also 0:00 after a skip back to the start, and never rewound from there.
+            resumePositionOverride = failed.position,
+            suppressResumeRewind = true,
+        )
+    }
+
     /** "Try Anyway" escape hatch: replay the last load bypassing the gate. */
     fun playIgnoringServerReachability() {
         val args = lastLoadArgs ?: return
         replayLoad(args, force = true)
     }
 
-    private fun replayLoad(args: LoadArgs, force: Boolean) {
+    /** Loads [args] again, unless the party has moved on from their title: its next one is on its way. */
+    private fun replayLoad(
+        args: LoadArgs,
+        force: Boolean,
+        preservePaused: Boolean? = null,
+        playIntent: Boolean = false,
+    ) {
+        if (!currentRoomContext.sameEpochAs(args.room)) return
         loadContent(
             contentId = args.contentId,
             preferredFileId = args.preferredFileId,
@@ -2049,22 +2805,19 @@ class PlayerViewModel(
             initialSubtitleTrackIndex = args.initialSubtitleTrackIndex,
             resumePositionOverride = args.resumePositionOverride,
             suppressResumeRewind = args.suppressResumeRewind,
+            preservePaused = preservePaused ?: args.preservePaused,
             force = force,
             preserveRouteIntent = true,
-            room = args.room?.let(::roomRetryContext),
+            // Where this player was, like an in-place restart; before this title had a session, the room's position.
+            room = args.room?.let { room ->
+                val state = _uiState.value
+                val played = endedRoomSessionId == null || state.sessionId != endedRoomSessionId
+                roomRestartContext(state.position.takeIf { played && it > 0.0 }) ?: room
+            },
+            remote = args.remote,
+            streams = args.streams,
+            playIntent = playIntent,
         )
-    }
-
-    /**
-     * The room context for a retry of [original]. Within the same epoch it
-     * resumes where this player was, like an in-place restart; before
-     * anything played it keeps the room position. A retry never carries an
-     * older epoch's position.
-     */
-    private fun roomRetryContext(original: WatchPartyPlaybackContext): WatchPartyPlaybackContext {
-        val current = currentRoomContext ?: return original
-        if (current.roomId != original.roomId || current.selectionRevision != original.selectionRevision) return original
-        return roomRestartContext(_uiState.value.position.takeIf { it > 0.0 }) ?: original
     }
 
     private fun ownsLoad(owner: MobilePlayerLoadOwner): Boolean = loadOwners.owns(owner)
@@ -2087,6 +2840,7 @@ class PlayerViewModel(
         currentPaused: Boolean,
     ): Boolean = when {
         inWatchParty -> true // A Watch Party prepares paused; only an accepted room command plays.
+        castOwnsPlayback -> true
         playIntentRevision != loadStartPlayIntentRevision -> currentPaused
         preservePaused != null -> preservePaused
         else -> false
@@ -2098,6 +2852,8 @@ class PlayerViewModel(
         initialAudioTrackIndex: Int?,
         initialSubtitleTrackIndex: Int?,
         isSessionRenewal: Boolean,
+        /** [initialSubtitleTrackIndex] is the server's index, not a row of the detail screen. */
+        namesServerSubtitle: Boolean,
         loadOwner: MobilePlayerLoadOwner,
         watchOwner: org.siloserver.silo.network.AuthScopeSnapshot?,
         room: WatchPartyPlaybackContext? = null,
@@ -2123,7 +2879,12 @@ class PlayerViewModel(
             stopStaleReadySession(playbackState.sessionId)
             return
         }
+        val channelPlay = currentChannel != null
         val versions = watchDetail?.versions?.takeIf { it.isNotEmpty() }
+            // A channel has one version: the one on air.
+            ?.let { all -> if (channelPlay) all.filter { it.fileId == playbackState.fileId }.takeIf { it.isNotEmpty() } else all }
+            // The versions the start chose from. A subtitle pick is a position in one of their lists.
+            ?: playbackState.versions.takeIf { it.isNotEmpty() }
             ?: playbackState.fileId
                 ?.let { fileId ->
                     listOf(
@@ -2148,10 +2909,9 @@ class PlayerViewModel(
         // Resolve the detail screen's explicit pick FIRST: the persisted/auto
         // chain below is suppressed only when the pick actually RESOLVES, so an
         // unmatchable pick falls through to persisted → auto instead of Off.
-        // The pick is an ordinal into the catalog subtitle list — translate it
-        // onto the mounted list before selecting (TV parity); using it raw
-        // either missed range (subtitles stayed off) or selected the wrong
-        // track. resolveInitialMobileSubtitleOrdinal returns null when a real
+        // The pick is a position in the catalog subtitle list, so it is found
+        // in the mounted list before selecting.
+        // resolveInitialMobileSubtitleOrdinal returns null when a real
         // pick can't be matched to the mounted list; it maps an explicit -1
         // (deliberate Off from the detail page) to -1, a resolved pick that is
         // honored and persisted like any other explicit choice.
@@ -2160,6 +2920,8 @@ class PlayerViewModel(
                 serverIndex = playbackState.playbackPlan?.selectedTracks?.subtitleIndex,
                 playbackTracks = playbackState.subtitleUrls,
             )
+        } else if (namesServerSubtitle) {
+            initialSubtitleTrackIndex?.let { authoritativePlaybackSubtitleOrdinal(it, playbackState.subtitleUrls) }
         } else {
             initialSubtitleTrackIndex?.let { requested ->
                 resolveInitialMobileSubtitleOrdinal(
@@ -2251,6 +3013,7 @@ class PlayerViewModel(
                 subtitleMode = playbackState.preferredSubtitleMode,
                 showForcedSubtitles = playbackState.showForcedSubtitles,
                 trackSignature = seriesSubtitleSignature,
+                fallbackLanguage = playbackState.fallbackTextLanguage,
             )
         } else {
             MobileSubtitleAutoSelection.NoChange
@@ -2318,6 +3081,7 @@ class PlayerViewModel(
                 playMethod = playbackState.playMethod,
                 playbackPlan = playbackState.playbackPlan,
                 requestHeaders = playbackState.requestHeaders,
+                authorizedMediaOriginSessionId = playbackState.authorizedMediaOriginSessionId,
                 delivery = playbackState.delivery,
                 streamUrl = playbackState.streamUrl,
                 container = playbackState.container,
@@ -2344,16 +3108,19 @@ class PlayerViewModel(
                 recap = playbackState.recap,
                 preview = playbackState.preview,
                 markerSegments = playbackState.markerSegments,
-                chapters = playbackState.chapters.ifEmpty { version?.chapters.orEmpty() },
+                // Chapters and the next episode belong to a library title.
+                chapters = if (channelPlay) emptyList() else playbackState.chapters.ifEmpty { version?.chapters.orEmpty() },
                 versions = versions,
                 selectedVersionIndex = versionIndex,
-                seriesId = watchDetail?.seriesId,
-                seasonNumber = watchDetail?.seasonNumber,
-                episodeNumber = watchDetail?.episodeNumber,
+                seriesId = watchDetail?.seriesId.takeIf { !channelPlay },
+                seasonNumber = watchDetail?.seasonNumber.takeIf { !channelPlay },
+                episodeNumber = watchDetail?.episodeNumber.takeIf { !channelPlay },
                 nextEpisode = it.nextEpisode.takeIf { preservesNextUp },
                 showUpNext = it.showUpNext && preservesNextUp,
                 isNextUpTransitioning = preservesNextUp,
                 upNextVideoEnded = it.upNextVideoEnded && preservesNextUp,
+                upNextOverCredits = false,
+                upNextEarlyEnd = null,
                 upNextCountdownSeconds = null,
                 // T11: clear the subtitle-refresh nonce on every fresh mount.
                 // It is bumped once per post-download refresh; without this
@@ -2363,6 +3130,7 @@ class PlayerViewModel(
                 subtitleRefreshNonce = 0,
                 preferredAudioLanguage = playbackState.preferredAudioLanguage,
                 preferredTextLanguage = playbackState.preferredTextLanguage,
+                offlineSubtitleLanguage = null,
                 offlineAudioByPosition = false,
                 )
             }
@@ -2389,6 +3157,9 @@ class PlayerViewModel(
                 context = mobileSubtitleContext(mountedState),
                 committedIdentity = committedIdentity,
             )
+            if (explicitSubtitlePickResolved && openedWithSubtitlePick) {
+                chosenSubtitles[playbackState.contentId] = ChosenSubtitle(mountedState.mediaFileId, committedIdentity)
+            }
             if (
                 explicitSubtitlePickResolved ||
                 initialAudioTrackIndex != null &&
@@ -2424,7 +3195,7 @@ class PlayerViewModel(
         // During an in-place Next Up handoff the old card remains authoritative
         // until the successor's own first frame. Fetching its following episode
         // earlier could replace that card while it is still masking the mount.
-        if (!nextUpTransitionGate.isActive) {
+        if (!nextUpTransitionGate.isActive && !channelPlay) {
             resolveNextEpisode()
             // Defer fetching the 100KB+ Home/On-Deck carousel until after the
             // first video frame renders so it never competes with player startup.
@@ -2435,16 +3206,14 @@ class PlayerViewModel(
         scheduleControlsHide()
     }
 
-    /**
-     * Starts the skip pills for the playback just published. [offerIntro] is
-     * false for a downloaded file, which has never offered the intro pill;
-     * its recap and credits pill still runs, as it did before it was timed.
-     */
-    private fun startIntroAutoSkipObserver(offerIntro: Boolean = true) {
+    /** Starts the skip pills for the playback just published, streamed or downloaded. */
+    private fun startIntroAutoSkipObserver() {
         // In a Watch Party an intro never skips on its own: the mode is pinned
         // to Ask, so the controller only offers the pill and the screen sends
         // its Skip as a room seek (or hides it from members who cannot seek).
         val introMode = if (inRoom) flowOf(IntroSkipMode.ASK) else playerSettingsStore.introSkipModeFlow
+        // Group membership can change while these observers are running.
+        val allowAutoSkip = { remoteDevices?.allowsAutomaticSkip(_uiState.value.sessionId) != false }
         // An episode may have several intros: the prompt follows the one that
         // last started, so an `always` undo survives the seek past its end.
         val introOccurrence = _uiState
@@ -2470,32 +3239,45 @@ class PlayerViewModel(
                 deliberatelyInactive = _uiState.map { it.isPaused },
             )
         introObserverJob?.cancel()
-        introObserverJob = if (offerIntro) {
-            introAutoSkipController.observe(
-                position = position,
-                introRange = introOccurrence,
-                mode = introMode,
-                introKey = playbackKey,
-                onSeek = { seekToSec -> onSeek(seekToSec) },
-                playbackActive = playbackActive,
-                controlsVisible = skipPillControlsVisible,
-            )
-        } else {
-            null
-        }
+        introObserverJob = introAutoSkipController.observe(
+            position = position,
+            introRange = introOccurrence,
+            mode = introMode,
+            introKey = playbackKey,
+            allowAutoSkip = allowAutoSkip,
+            onSeek = { seekToSec -> seekWithoutViewerAction(seekToSec) },
+            // Let automatic skips run while locked. Once the controller
+            // offers Undo, hold its timer until the viewer can act.
+            playbackActive = combine(playbackActive, touchLockActive, introSkipState) { active, locked, pill ->
+                active && !(locked && pill is IntroAutoSkipState.Skipped)
+            }.distinctUntilChanged(),
+            controlsVisible = skipPillControlsVisible,
+        )
         // The recap and credits pill freezes, or waits to start, while the
         // intro pill or Up Next covers it, so it shows with the time it had.
+        val autoSkipRecap = if (inRoom) flowOf(false) else playerSettingsStore.autoSkipRecapFlow
+        val autoSkipCredits = if (inRoom) flowOf(false) else playerSettingsStore.autoSkipCreditsFlow
+        // Keyed by the file, not the session, so a replan can't skip a range
+        // again that the viewer went back to watch.
+        val segmentKey = _uiState
+            .map { state -> "${state.contentId}:${state.versions.getOrNull(state.selectedVersionIndex)?.fileId}" }
+            .distinctUntilChanged()
         segmentObserverJob?.cancel()
         segmentObserverJob = segmentSkipController.observeSegmentPill(
-            position = position,
+            // A quick skip burst previews several targets before committing one.
+            position = position.filter { quickSkipAccumulator.pending == null },
             markers = _uiState.map { it.markerTimeline }.distinctUntilChanged(),
-            playbackKey = playbackKey,
+            playbackKey = segmentKey,
             playbackActive = combine(
                 playbackActive,
                 introAutoSkipController.state,
                 _uiState.map { it.showUpNext },
             ) { active, intro, upNext -> active && !intro.isVisible && !upNext },
             controlsVisible = skipPillControlsVisible,
+            autoSkipRecap = autoSkipRecap,
+            autoSkipCredits = autoSkipCredits,
+            allowAutoSkip = allowAutoSkip,
+            onSeek = { seekToSec -> if (!showUpNextOverCredits(seekToSec)) seekWithoutViewerAction(seekToSec) },
         )
     }
 
@@ -2506,11 +3288,23 @@ class PlayerViewModel(
      * reads differently than "DV Profile 7 not supported", and a single
      * "not supported" banner would hide both.
      */
-    fun onUnsupportedPlayback(reason: Playability, mediaMountGeneration: Long) {
+    fun onUnsupportedPlayback(
+        reason: Playability,
+        mediaMountGeneration: Long,
+        servicePlayer: androidx.media3.common.Player? = null,
+    ) {
         val state = _uiState.value
         if (mediaMountGeneration != state.mediaMountGeneration) return
+        if (state.error == DAMAGED_VIDEO) return
         if (state.isNextUpTransitioning && state.isLoading) return
         state.sessionId ?: return
+
+        if (reason is org.siloserver.silo.common.player.Playability.StartupStalled &&
+            damageRecovery.pending(mediaMountGeneration)
+        ) {
+            recoverDamagedVideo(state, servicePlayer, null)
+            return
+        }
 
         val notice = when (reason) {
             is Playability.UnsupportedDvProfile ->
@@ -2615,6 +3409,18 @@ class PlayerViewModel(
         if (state.isNextUpTransitioning && (state.isLoading || mediaMountGeneration == null)) {
             return
         }
+        // The room moved on and this session has been stopped: the error is
+        // the outgoing media's, and recovering it would load over the room's.
+        if (currentRoomContext != null && state.isLoading && loadJob?.isActive == true) return
+        // Up Next is back and its stream was stopped: what is still mounted has nothing to report.
+        if (state.upNextStartFailure != null) return
+        // The player is still reading a Silo Direct route that a newer open of
+        // its session replaced (a local 404); the plan that replaced it is on its
+        // way to the player, so this is no playback failure.
+        if (org.siloserver.silo.common.player.isRetiredDirectRouteError(error, state.streamUrl)) {
+            Log.i(TAG, "player_error ignored: retired Direct route error=${error.errorCodeName}")
+            return
+        }
         // The recovery request reports this to the server; it is never shown.
         val message = error.localizedMessage?.takeIf { msg -> msg.isNotBlank() }
             ?: "Playback failed. Please try again."
@@ -2636,6 +3442,23 @@ class PlayerViewModel(
             )
             DiagnosticsPlaybackLogger.seek(DiagnosticsSeekEvent.PlayerErrorIgnored, reason = error.errorCodeName)
             seekRecoveryRollbackInvalidated = true
+            return
+        }
+        if (state.error == DAMAGED_VIDEO) return
+        val resolved = error.resolveInProcessError(servicePlayer)
+        if (resolved.hasDamagedVideoSample() ||
+            (damageRecovery.pending(state.mediaMountGeneration) && resolved.failedDamageSkip())
+        ) {
+            // An unattributed callback cannot authorize a jump. Only surface
+            // a fatal error still held by the player before any replacement.
+            if (mediaMountGeneration == null) {
+                if (servicePlayer?.playerError === resolved && !damageRecovery.attempted(state.sessionId)) {
+                    stopDamagedVideo(servicePlayer)
+                }
+                return
+            }
+            if (resolved.hasDamagedVideoSample() && !resolved.claimDamagedVideoSample()) return
+            recoverDamagedVideo(state, servicePlayer, resolved.damagedSampleSeconds())
             return
         }
         val isAudioSinkFailure = error.errorCode in setOf(
@@ -2741,6 +3564,7 @@ class PlayerViewModel(
             }
             return
         }
+        if (returnToUpNext(PLAYBACK_FAILED_MESSAGE)) return
         _uiState.update {
             it.copy(
                 isLoading = false,
@@ -2749,6 +3573,56 @@ class PlayerViewModel(
                 isBuffering = false,
             )
         }
+    }
+
+    private fun recoverDamagedVideo(
+        state: PlayerUiState,
+        servicePlayer: androidx.media3.common.Player?,
+        sampleSeconds: Double?,
+    ) {
+        val start = damageRecovery.nextStart(
+            sessionId = state.sessionId,
+            plan = state.playbackPlan,
+            inRoom = inRoom,
+            playerSeconds = servicePlayer?.currentPosition?.div(1000.0) ?: state.startPosition,
+            sampleSeconds = sampleSeconds,
+            durationSeconds = state.serverDuration,
+            channelLiveSeconds = channelLiveSeconds(),
+        )
+        if (start != null) {
+            pendingApproachingEndVideoEnded = null
+            outageRecoveryJob?.cancel()
+            cancelPendingQuickSkip()
+            seekPresentationGuard.cancel()
+            activeSeekTargetSec = null
+            activeSeekId = null
+            pendingNativeSeekAfterMount = null
+            // The loader can fail just before the playback thread goes idle.
+            // Stop first so prepare on the replacement cannot be a no-op.
+            servicePlayer?.stop()
+            reopenSameRoute(state, "client_retry=damaged_video", endLoading = false, startOverride = start)
+            damageRecovery.expectMount(_uiState.value.mediaMountGeneration)
+            return
+        }
+        stopDamagedVideo(servicePlayer)
+    }
+
+    private fun stopDamagedVideo(servicePlayer: androidx.media3.common.Player?) {
+        resetPlaybackRecoveryState()
+        resetBufferingQuality()
+        nextUpTransitionGate.cancel()
+        _uiState.update {
+            it.copy(
+                error = DAMAGED_VIDEO,
+                isLoading = false,
+                isPlaying = false,
+                isBuffering = false,
+                showUpNext = false,
+                isNextUpTransitioning = false,
+            )
+        }
+        mobileSubtitleTransactions.invalidate()
+        servicePlayer?.stop()
     }
 
     /**
@@ -2761,10 +3635,11 @@ class PlayerViewModel(
         state: PlayerUiState,
         trace: String,
         endLoading: Boolean = true,
+        startOverride: Double? = null,
         edit: (PlaybackExecutionPlan) -> PlaybackExecutionPlan = { it },
     ) {
         val plan = state.playbackPlan?.let(edit) ?: return
-        val start = plan.timeline.playerPositionForSource(state.position) ?: plan.timeline.playerStartSeconds
+        val start = startOverride ?: plan.timeline.playerPositionForSource(state.position) ?: plan.timeline.playerStartSeconds
         val mountGeneration = expectNextMediaMount()
         bufferingReloadMount = mountGeneration
         _uiState.update {
@@ -2821,7 +3696,7 @@ class PlayerViewModel(
             Log.i(TAG, "outage: over after $attempt checks; reopening the same route")
             reopenedAfterOutage = true
             reopenSameRoute(_uiState.value, "client_retry=outage_end")
-        }
+        }.endsDirectRecoveryWait()
     }
 
     private suspend fun serverAnswers(): Boolean =
@@ -2844,6 +3719,7 @@ class PlayerViewModel(
         /** The buffering-quality controller's replan; see [requestBufferingQualityReplan]. */
         bufferingQuality: BufferingQualityReplan? = null,
     ): Job? {
+        if (_uiState.value.error == DAMAGED_VIDEO) return null
         val queuedRequest = MobileRecoveryReplan(classification, notice, subtitleTrackIndexOverride)
         if (recoveryJob?.isActive == true || serverSeekRecoveryInFlight) {
             // Never silently drop a user selection: queue it (newest wins) and
@@ -2918,6 +3794,10 @@ class PlayerViewModel(
                 clientPlaybackContext = playbackContext,
                 qualityPair = qualityPair,
                 bufferingQuality = bufferingQuality,
+                // A network move of the quality pair is not the user's change: it
+                // sends the playing plan's transport instead of asking Silo Direct.
+                userIntent = qualityPair == null &&
+                    PlaybackSessionManager.isUserIntentReplan(classification, bufferingQuality),
             )
             // Returning on a stale generation is not enough on its own. By the
             // time this call returns, the manager has already committed and
@@ -2948,11 +3828,11 @@ class PlayerViewModel(
             when (result) {
                 is ApiResult.Success -> when (val decision = result.data) {
                     is VideoSessionStartV3.Ready -> {
-                        val remountPosition = decision.plan.timeline
-                            .replanMountPositionForSource(state.position)
                         val effectiveFileId = decision.session.mediaFileId.takeIf { it > 0 }
                             ?: decision.plan.effectiveMediaFileId
                             ?: fileId
+                        val remountPosition = decision.plan.timeline
+                            .replanMountPositionForSource(currentChannel.placeIn(effectiveFileId, state.position))
                         val roomFileId = currentRoomContext?.fileId
                         if (roomFileId != null && effectiveFileId != roomFileId) {
                             // The room pins its file through every replan; a plan
@@ -2973,7 +3853,7 @@ class PlayerViewModel(
                         val effectiveVersions = if (catalogVersionIndex >= 0) {
                             state.versions
                         } else {
-                            state.versions + FileVersion(fileId = effectiveFileId)
+                            state.versions + (currentChannel?.version(effectiveFileId) ?: FileVersion(fileId = effectiveFileId))
                         }
                         val effectiveVersionIndex = catalogVersionIndex
                             .takeIf { it >= 0 }
@@ -3021,6 +3901,7 @@ class PlayerViewModel(
                         var adopted = false
                         try {
                             adopted = sessionLifecycle.adoptActiveSessionIfCurrent(
+                                replanOf = retainedOwnedSessionId ?: state.sessionId,
                                 params = StartParams(
                                     contentId = state.contentId,
                                     fileId = effectiveFileId,
@@ -3030,6 +3911,7 @@ class PlayerViewModel(
                                     qualityPreference = bufferingPickedQuality ?: currentMobileQualityPreference(),
                                     startPosition = decision.session.position,
                                     clientPlaybackContext = decision.clientPlaybackContext,
+                                    writesProgress = writesLibraryState,
                                 ),
                                 session = decision.session,
                                 isCurrent = {
@@ -3065,7 +3947,7 @@ class PlayerViewModel(
                         retainedOwnedSessionId = decision.session.sessionId
                         // Before the publication below, so the subtitle
                         // context and the Quality menu carry the lowered rung.
-                        bufferingPickedQuality?.let(::noteQualityCommitted)
+                        bufferingPickedQuality?.let { noteQualityCommitted(it, fromMenu = false) }
                         currentCoroutineContext().ensureActive()
                         if (recoveryGeneration != playbackRecoveryGeneration) return@launch
                         val before = _uiState.value
@@ -3115,6 +3997,7 @@ class PlayerViewModel(
                                 delivery = decision.plan.delivery,
                                 streamUrl = decision.plan.stream.url,
                                 requestHeaders = decision.plan.stream.effectiveRequestHeaders,
+                                authorizedMediaOriginSessionId = decision.plan.authorizedMediaOriginSessionId,
                                 container = decision.plan.stream.container
                                     ?: effectiveVersion?.container
                                     ?: current.container.takeIf { effectiveFileId == fileId },
@@ -3132,7 +4015,7 @@ class PlayerViewModel(
                                 ),
                                 duration = decision.session.durationSeconds ?: 0.0,
                                 serverDuration = decision.session.durationSeconds ?: 0.0,
-                                chapters = effectiveVersion?.chapters.orEmpty(),
+                                chapters = if (isChannelPlayback) emptyList() else effectiveVersion?.chapters.orEmpty(),
                                 position = remountPosition.sourcePositionSeconds,
                             )
                         }
@@ -3152,7 +4035,28 @@ class PlayerViewModel(
                         mobileSubtitleTransactions.restoreCommittedLocalMount()
                     }
                     is VideoSessionStartV3.Terminal -> {
+                        noteChannelTerminal(decision)
                         val failedSessionId = state.sessionId ?: return@launch
+                        val replacementArgs = lastLoadArgs?.takeIf {
+                            decision.reason == PlaybackSessionManager.REPLACEMENT_REQUIRED_REASON &&
+                                decision.retryable && replacementRestarts.take(it.contentId)
+                        }
+                        if (replacementArgs != null) {
+                            // A replayed replan the device may no longer use: the session
+                            // stops and a new attempt starts where it was, with no error.
+                            sessionLifecycle.stopTerminalSessionIfCurrent(
+                                expectedSessionId = failedSessionId,
+                                isCurrent = { recoveryGeneration == playbackRecoveryGeneration },
+                            )
+                            if (recoveryGeneration != playbackRecoveryGeneration) return@launch
+                            replayLoad(
+                                // The old stream played on while the replan was out.
+                                replacementArgs.resumingAt(_uiState.value.position),
+                                force = false,
+                                preservePaused = _uiState.value.isPaused,
+                            )
+                            return@launch
+                        }
                         val terminalMessage = terminalUserMessageRes(decision)?.let { PlayerMessage.Res(it) }
                             ?: PlayerMessage.Raw(serverTerminalUserMessage(decision.message))
                         val terminalStillCurrent = sessionLifecycle.stopTerminalSessionIfCurrent(
@@ -3166,30 +4070,17 @@ class PlayerViewModel(
                             return@launch
                         }
                         retainedOwnedSessionId = null
-                        nextUpTransitionGate.cancel()
-                        _uiState.update {
-                            it.copy(
-                                error = terminalMessage,
-                                showUpNext = false,
-                                isNextUpTransitioning = false,
-                                isLoading = false,
-                                isBuffering = false,
-                                isPlaying = false,
-                                isPaused = true,
-                                sessionId = null,
-                                playMethod = null,
-                                playbackPlan = null,
-                                delivery = null,
-                                streamUrl = null,
-                            )
-                        }
+                        if (returnToUpNext(terminalMessage)) return@launch
+                        endPlaybackWithError(terminalMessage, retryable = decision.retryable)
                         currentRoomContext?.let { room -> publishRoomRefusal(room, fileId, decision.reason) }
                     }
                     VideoSessionStartV3.ServerUpgradeRequired -> {
-                        nextUpTransitionGate.cancel()
+                        val message = PlayerMessage.Res(CommonR.string.player_error_recoveryUnsupported)
+                        if (returnToUpNext(message)) return@launch
                         _uiState.update {
                             it.copy(
-                                error = PlayerMessage.Res(CommonR.string.player_error_recoveryUnsupported),
+                                error = message,
+                                finalError = message,
                                 isLoading = false,
                                 isBuffering = false,
                                 showUpNext = false,
@@ -3200,9 +4091,14 @@ class PlayerViewModel(
                 }
                 is ApiResult.Error -> {
                     val serverEnd = result.playbackServerEnd()
-                    if (serverEnd != null) {
+                    if (result.isDirectUnavailable()) {
+                        state.sessionId?.let(::stopDirectUnavailable)
+                    } else if (serverEnd != null) {
                         leaveServerEndedSession(serverEnd)
-                    } else {
+                    } else if (
+                        classification in PlaybackSessionManager.USER_INVALIDATION_CLASSIFICATIONS ||
+                        !renewIfSessionMissing(result)
+                    ) {
                         onReplanRequestFailed(
                             classification,
                             notice,
@@ -3220,7 +4116,7 @@ class PlayerViewModel(
                         unreachable = true,
                     )
             }
-        }.also { job ->
+        }.endsDirectRecoveryWait().also { job ->
             // Cancellation means a content change / reset already cleared the
             // queue; only a completed flight re-drives a queued user selection.
             job.invokeOnCompletion { cause ->
@@ -3297,6 +4193,89 @@ class PlayerViewModel(
     }
 
     /**
+     * Recovery found the server no longer has this session, after a restart or
+     * a long pause: it is replaced as when the progress report finds that
+     * first ([replaceMissingSession]).
+     */
+    private fun renewIfSessionMissing(result: ApiResult.Error): Boolean {
+        val sessionId = _uiState.value.sessionId ?: return false
+        if (nextUpTransitionGate.isActive || !sessionLifecycle.isSessionMissing(sessionId, result)) return false
+        Log.i(TAG, "recovery found the session missing; renewing it")
+        sessionLifecycle.renewMissingSession(sessionId)
+        return true
+    }
+
+    /**
+     * Starts a new session for the one on screen, which the server no longer
+     * has, at the viewer's latest seek or where playback is, with the audio
+     * they confirmed. Once until something plays, so a title whose sessions
+     * keep vanishing ends in the error. Nothing stops the old one
+     * ([PlaybackSessionManager.dropLostSession]).
+     */
+    private fun replaceMissingSession(renewal: MissingSessionRenewal) {
+        val state = _uiState.value
+        val params = renewal.startParams
+        if (nextUpTransitionGate.isActive || state.error == DAMAGED_VIDEO ||
+            state.sessionId != renewal.staleSessionId || state.contentId != params.contentId
+        ) {
+            return
+        }
+        // The party's next title is on its way: the outgoing one is not renewed.
+        val room = currentRoomContext
+        if (room != null && (room.contentId != params.contentId || room.fileId != params.fileId)) return
+        if (!missingSessionRenewals.take(params.contentId)) {
+            Log.w(TAG, "the new session is missing too, before it played")
+            endPlaybackWithError(PLAYBACK_FAILED_MESSAGE)
+            // Only this app's own state is left to clear.
+            sessionLifecycle.stopAsync(expectedSessionId = renewal.staleSessionId)
+            return
+        }
+        val position = activeSeekTargetSec ?: state.position
+        // Audio switched on the player itself never reached the session's own parameters.
+        val confirmedAudio = selectedServerAudioTrackIndex(state.selectedAudioIndex, state.audioTracks)
+            ?.takeIf { state.mediaFileId == params.fileId }
+        loadContent(
+            contentId = params.contentId,
+            preferredFileId = params.fileId,
+            preferredQuality = params.qualityPreference,
+            initialAudioTrackIndex = confirmedAudio ?: params.audioTrackIndex,
+            initialSubtitleTrackIndex = params.subtitleTrackIndex
+                ?.let { state.catalogSubtitleTracks.catalogSubtitlePosition(it) },
+            resumePositionOverride = position,
+            suppressResumeRewind = true,
+            // The server has just answered; the reachability check may still call it away after an outage.
+            force = true,
+            preserveRouteIntent = true,
+            recoveryStartParams = params,
+            room = roomRestartContext(position),
+            preservePaused = state.isPaused,
+        )
+    }
+
+    /** Shows [message] in place of the playback on screen, whose session is already over. */
+    private fun endPlaybackWithError(message: PlayerMessage, retryable: Boolean = true) {
+        retainedOwnedSessionId = null
+        nextUpTransitionGate.cancel()
+        _uiState.update {
+            it.copy(
+                error = message,
+                finalError = message.takeUnless { retryable },
+                showUpNext = false,
+                isNextUpTransitioning = false,
+                isLoading = false,
+                isBuffering = false,
+                isPlaying = false,
+                isPaused = true,
+                sessionId = null,
+                playMethod = null,
+                playbackPlan = null,
+                delivery = null,
+                streamUrl = null,
+            )
+        }
+    }
+
+    /**
      * A replan HTTP failure is only fatal when the replan was recovering a
      * broken route. For a user track/quality/route change the old route is
      * still mounted and healthy, so a benign 409 or a network blip must not
@@ -3317,10 +4296,11 @@ class PlayerViewModel(
             _uiState.update { it.copy(isLoading = false, isBuffering = false) }
         } else {
             Log.w(TAG, "Recovery replan failed ($classification): $notice ($detail)")
-            nextUpTransitionGate.cancel()
+            val message = if (unreachable) SERVER_UNREACHABLE_MESSAGE else PLAYBACK_FAILED_MESSAGE
+            if (returnToUpNext(message)) return
             _uiState.update {
                 it.copy(
-                    error = if (unreachable) SERVER_UNREACHABLE_MESSAGE else PLAYBACK_FAILED_MESSAGE,
+                    error = message,
                     isLoading = false,
                     isBuffering = false,
                     showUpNext = false,
@@ -3350,6 +4330,7 @@ class PlayerViewModel(
     */
 
     private fun resetPlaybackRecoveryState() {
+        damageRecovery.cancelPending()
         // Invalidate callbacks before cancelling jobs. Some HTTP stacks can
         // still return a response while cancellation propagates; generation
         // checks prevent that response from adopting into the new content.
@@ -3375,6 +4356,7 @@ class PlayerViewModel(
         hasRenderedFirstFrame = false
         transientNetworkRetries = 0
         reopenedAfterOutage = false
+        playbackEnd.reset()
     }
 
     private fun cancelRecoveryJob() {
@@ -3390,6 +4372,7 @@ class PlayerViewModel(
     }
 
     private fun expectNextMediaMount(): Long {
+        damageRecovery.cancelPending()
         mediaMountSequence = if (mediaMountSequence == Long.MAX_VALUE) 1L else mediaMountSequence + 1L
         awaitingMediaMountGeneration = mediaMountSequence
         positionReportsBlockedForPendingLoad = false
@@ -3403,7 +4386,8 @@ class PlayerViewModel(
     fun shouldApplyMediaMount(generation: Long): Boolean =
         awaitingMediaMountGeneration == generation
 
-    fun claimSubtitleRefresh(nonce: Int): Boolean = subtitleRefreshGate.claim(nonce)
+    fun claimSubtitleRefresh(nonce: Int): Boolean =
+        _uiState.value.error != DAMAGED_VIDEO && subtitleRefreshGate.claim(nonce)
 
     fun onMediaMountApplied(generation: Long) {
         if (awaitingMediaMountGeneration == generation) {
@@ -3423,7 +4407,15 @@ class PlayerViewModel(
     }
 
     /** Called by the player when the current position changes. */
-    fun onPositionChanged(positionMs: Long, durationMs: Long, bufferedPositionMs: Long = 0L) {
+    fun onPositionChanged(
+        positionMs: Long,
+        durationMs: Long,
+        bufferedPositionMs: Long = 0L,
+        renderedFrames: Int? = null,
+        atEnd: Boolean = false,
+        /** The position jumped here: also true for a skip from Picture in Picture or a notification. */
+        fromSeek: Boolean = false,
+    ) {
         if (positionMs < 0) return
         // A recovery state update precedes the actual Media3 remount. Ignore
         // callbacks from the old media item during that gap so they cannot
@@ -3431,6 +4423,9 @@ class PlayerViewModel(
         if (positionReportsBlockedForPendingLoad || awaitingMediaMountGeneration != null) return
 
         val currentState = _uiState.value
+        // The error screen keeps the place it failed at. The failed stream still
+        // reports, and once its plan is gone those are seconds into the stream.
+        if (currentState.error != null) return
         val timeline = currentState.playbackPlan?.timeline
         // Clamp reports against the server-declared runtime, never against
         // state.duration: while a server transcode/remux is still running the
@@ -3442,8 +4437,7 @@ class PlayerViewModel(
         val rawPositionSec = positionMs / 1000.0
         val rawDurationSec = durationMs / 1000.0
         val rawBufferedSec = bufferedPositionMs / 1000.0
-        val mappedPositionSec = (timeline?.sourcePositionForPlayer(rawPositionSec) ?: rawPositionSec)
-            .let { position -> serverDuration?.let { position.coerceAtMost(it) } ?: position }
+        val mappedPositionSec = currentState.titlePosition(rawPositionSec)
         val mappedDurationSec = if (currentState.playbackPlan != null) {
             // V3 forbids substituting a stream-local engine duration when the
             // plan omitted source.duration_seconds.
@@ -3453,14 +4447,18 @@ class PlayerViewModel(
         } else {
             0.0
         }
-        val mappedBufferedSec = (timeline?.sourcePositionForPlayer(rawBufferedSec) ?: rawBufferedSec)
-            .let { position -> serverDuration?.let { position.coerceAtMost(it) } ?: position }
+        val mappedBufferedSec = currentState.titlePosition(rawBufferedSec)
         val nowMs = SystemClock.elapsedRealtime()
-        val positionDecision = seekPresentationGuard.onPositionReport(
-            positionMs = (mappedPositionSec * 1_000.0).toLong().coerceAtLeast(0L),
-            nowElapsedRealtimeMs = nowMs,
-        )
-        if (positionDecision is SeekPositionDecision.Suppress) {
+        // Until a burst of skips is over, a report can be from before its first tap or from between two.
+        val positionDecision = if (quickSkipAccumulator.pending != null) {
+            null
+        } else {
+            seekPresentationGuard.onPositionReport(
+                positionMs = (mappedPositionSec * 1_000.0).toLong().coerceAtLeast(0L),
+                nowElapsedRealtimeMs = nowMs,
+            )
+        }
+        if (positionDecision == null || positionDecision is SeekPositionDecision.Suppress) {
             _uiState.update { state ->
                 state.copy(
                     duration = maxOf(state.duration, mappedDurationSec),
@@ -3470,9 +4468,19 @@ class PlayerViewModel(
             return
         }
         val positionSec = (positionDecision as SeekPositionDecision.Publish).positionMs / 1000.0
+        val skippingDamage = damageRecovery.pending(currentState.mediaMountGeneration)
+        if (skippingDamage) {
+            // A requested start is not a resume point until video actually advances.
+            if ((!currentState.isPlaying && !atEnd) ||
+                !damageRecovery.resumed(currentState.mediaMountGeneration, rawPositionSec, renderedFrames)
+            ) return
+            if (!atEnd) {
+                showVersionSwitchMessage(PlayerMessage.Res(CommonR.string.player_notice_skippedDamage))
+            }
+        }
         val durationSec = mappedDurationSec
         val bufferedSec = mappedBufferedSec
-        val seekWasActive = activeSeekTargetSec != null
+        val seekWasActive = skippingDamage || activeSeekTargetSec != null
         activeSeekTargetSec?.let { target ->
             val landed = kotlin.math.abs(positionSec - target) <= 2.0
             if (!serverSeekRecoveryInFlight &&
@@ -3517,6 +4525,15 @@ class PlayerViewModel(
             onApproachingEnd()
         }
 
+        // Playing into the closing credits finishes the episode for the series
+        // page, though Up Next waits for its own point. Once Play Now has
+        // started the handoff, the outgoing episode no longer decides.
+        if (!fromSeek && !seekWasActive && !nextUpTransitionGate.isActive) {
+            _uiState.value.markerTimeline.finalCreditsStart()?.let { creditsStart ->
+                if (previousPosition < creditsStart && positionSec >= creditsStart) reachedCreditsOrEnd = true
+            }
+        }
+
         // Forward to the lifecycle so its 10s reporter has a fresh sample.
         // Recovery (404/outage) is fully owned by the lifecycle.
         sessionLifecycle.reportPosition(
@@ -3531,6 +4548,12 @@ class PlayerViewModel(
         // content-time delta so it fires ~every 10s of playback, not per tick.
         maybeRecordPosition(positionSec, _uiState.value.duration)
         refreshRoomObservation()
+    }
+
+    /** The title's time at the mounted player's [playerSeconds], never past the length the server gave. */
+    private fun PlayerUiState.titlePosition(playerSeconds: Double): Double {
+        val position = playbackPlan?.timeline?.sourcePositionForPlayer(playerSeconds) ?: playerSeconds
+        return if (serverDuration > 0.0) position.coerceAtMost(serverDuration) else position
     }
 
     private var lastRecordedKey: String? = null
@@ -3601,7 +4624,11 @@ class PlayerViewModel(
      * otherwise a buffering glitch flips the pause icon and defeats scheduleControlsHide.
      */
     fun onPlayingChanged(isPlaying: Boolean) {
-        if (isPlaying) reopenedAfterOutage = false
+        if (isPlaying) {
+            reopenedAfterOutage = false
+            // Audio alone, or behind a locked screen, plays without drawing a frame.
+            missingSessionRenewals.played()
+        }
         if (inRoom) roomEngineIsPlaying = isPlaying
         _uiState.update { it.copy(isPlaying = isPlaying) }
         if (isPlaying && !_uiState.value.isPaused && _uiState.value.showControls) {
@@ -3626,9 +4653,12 @@ class PlayerViewModel(
         }
     }
 
-    fun onFirstVideoFrameRendered(mediaMountGeneration: Long?) {
+    fun onFirstVideoFrameRendered(mediaMountGeneration: Long?, renderedFrames: Int? = null) {
         if (mediaMountGeneration != _uiState.value.mediaMountGeneration) return
+        damageRecovery.onFrame(_uiState.value.mediaMountGeneration, renderedFrames)
         hasRenderedFirstFrame = true
+        replacementRestarts.played()
+        missingSessionRenewals.played()
         _uiState.update { it.copy(startedContentId = it.contentId) }
         playbackSessionManager.reportFirstVideoFrame(_uiState.value.stats)
         if (nextUpTransitionGate.completeOnFirstFrame(mediaMountGeneration)) {
@@ -3638,6 +4668,7 @@ class PlayerViewModel(
                     showUpNext = false,
                     isNextUpTransitioning = false,
                     upNextVideoEnded = false,
+                    upNextOverCredits = false,
                     upNextCountdownSeconds = null,
                 )
             }
@@ -3666,6 +4697,7 @@ class PlayerViewModel(
 
     /** Toggle play/pause — tracks user intent; PlayerScreen mirrors this to playWhenReady. */
     fun onPlayPause() {
+        if (_uiState.value.finishedBehindUpNext) return playUpNextNow()
         autoPlayGuard.recordUserAction() // deliberate interaction resets the pass-out streak
         // A deliberate pause while the Up Next countdown is running opts out of
         // auto-advance: stop the countdown but keep the card so Play Now /
@@ -3678,6 +4710,27 @@ class PlayerViewModel(
         if (_uiState.value.showControls) {
             scheduleControlsHide()
         }
+    }
+
+    /**
+     * Playback was paused or resumed outside this screen: the notification, a
+     * headset, picture-in-picture, lost audio focus, unplugged headphones.
+     * [byViewer] is a deliberate press, which counts as one here too. Over an
+     * item that is over for good, Play is Up Next's own button.
+     */
+    fun onOutsidePlayPause(paused: Boolean, byViewer: Boolean) {
+        if (_uiState.value.finishedBehindUpNext) {
+            if (!paused && byViewer) playUpNextNow()
+            return
+        }
+        if (_uiState.value.isPaused == paused) return
+        if (byViewer) {
+            autoPlayGuard.recordUserAction()
+            if (paused) cancelUpNextCountdown()
+        }
+        playIntentRevision++
+        _uiState.update { it.copy(isPaused = paused) }
+        if (!paused && _uiState.value.showControls) scheduleControlsHide()
     }
 
     /** Seek to a specific position (in seconds). */
@@ -3701,15 +4754,28 @@ class PlayerViewModel(
         beginAndExecuteSeek(position)
     }
 
-    /** Apple-parity quick skip: preview every tap, commit one engine command
-     * after the 200ms trailing edge, and base repeats on the pending target. */
+    /** Automatic intro/recap skip seeks without resetting the pass-out streak. */
+    private fun seekWithoutViewerAction(position: Double) {
+        pendingApproachingEndVideoEnded = null
+        cancelPendingQuickSkip()
+        beginAndExecuteSeek(position)
+    }
+
+    /**
+     * Sends the first skip to the player at once, and rapid taps after it as one
+     * seek 200 ms after the last. Every tap is previewed and builds on the one
+     * before. For a remux or transcode the server would start again at every
+     * target, so those wait for the last tap.
+     */
     fun onSkipBy(deltaSeconds: Double) {
+        damageRecovery.cancelPending()
         autoPlayGuard.recordUserAction()
         pendingApproachingEndVideoEnded = null
         if (_uiState.value.showUpNext) dismissUpNext()
         val state = _uiState.value
         val nowMs = SystemClock.elapsedRealtime()
-        if (quickSkipAccumulator.pending == null) {
+        val startsBurst = quickSkipAccumulator.pending == null
+        if (startsBurst) {
             quickSkipOriginMs = (state.position * 1_000.0).toLong().coerceAtLeast(0L)
             activeSeekId = ++seekSequence
             sameRouteSeekRecoveryAttempted = false
@@ -3718,17 +4784,23 @@ class PlayerViewModel(
             deltaMs = (deltaSeconds * 1_000.0).toLong(),
             enginePositionMs = (state.position * 1_000.0).toLong().coerceAtLeast(0L),
             bounds = SeekBoundsMs(
-                endPositionMs = state.duration.takeIf { it > 0.0 }
+                // A channel's skips stop at the channel's position.
+                endPositionMs = listOfNotNull(state.duration.takeIf { it > 0.0 }, channelLiveSeconds())
+                    .minOrNull()
                     ?.let { (it * 1_000.0).toLong() },
             ),
             nowElapsedRealtimeMs = nowMs,
         )
+        val targetSec = pending.targetPositionMs / 1_000.0
         armSeekPresentation(
-            originSourceMs = quickSkipOriginMs,
+            originSourceMs = pending.committedPositionMs ?: quickSkipOriginMs,
             targetSourceMs = pending.targetPositionMs,
             nowMs = nowMs,
         )
-        _uiState.update { it.copy(position = pending.targetPositionMs / 1_000.0) }
+        _uiState.update { it.copy(position = targetSec) }
+        if (startsBurst && canSeekAtOnce(targetSec)) {
+            quickSkipAccumulator.commitNow()?.let { commit -> executeSeekTarget(commit.targetPositionMs / 1_000.0) }
+        }
         quickSkipCommitJob?.cancel()
         quickSkipCommitJob = viewModelScope.launch {
             delay((pending.commitAtElapsedRealtimeMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
@@ -3739,6 +4811,18 @@ class PlayerViewModel(
                 executeSeekTarget(commit.targetPositionMs / 1_000.0)
             }
         }
+    }
+
+    /** Whether the player has the original file, and [executeSeekTarget] would seek in it right away. */
+    private fun canSeekAtOnce(targetSourceSec: Double): Boolean {
+        if (serverSeekRecoveryInFlight || recoveryJob?.isActive == true ||
+            positionReportsBlockedForPendingLoad || awaitingMediaMountGeneration != null
+        ) {
+            return false
+        }
+        val plan = _uiState.value.playbackPlan ?: return true
+        return plan.delivery == PlaybackDelivery.ORIGINAL_HTTP &&
+            plan.timeline.decideSeek(targetSourceSec) is PlaybackSeekDecision.NativeSeek
     }
 
     /**
@@ -3763,11 +4847,15 @@ class PlayerViewModel(
         immediate: Boolean = false,
         mountedSeekableSourceRange: ClosedRange<Double>? = null,
     ) {
+        damageRecovery.cancelPending()
         val state = _uiState.value
         val target = position
             .takeIf { it.isFinite() }
             ?.coerceAtLeast(0.0)
             ?.let { value -> if (state.duration > 0.0) value.coerceAtMost(state.duration) else value }
+            // Every seek comes through here or through a quick skip: scrub,
+            // remote and session-control seeks, a chapter jump, Go to live.
+            ?.let(::clampToChannel)
             ?: return
         val nowMs = SystemClock.elapsedRealtime()
         activeSeekId = ++seekSequence
@@ -3793,10 +4881,14 @@ class PlayerViewModel(
     }
 
     private fun executeSeekTarget(
-        targetSourceSec: Double,
+        requestedSourceSec: Double,
         immediate: Boolean = false,
         mountedSeekableSourceRange: ClosedRange<Double>? = null,
     ) {
+        // The channel moved on while a quick skip waited to commit: clamp again.
+        val targetSourceSec = clampToChannel(requestedSourceSec)
+        // A room moves its members itself once a new stream is mounted.
+        if (!inRoom) mobileSubtitleTransactions.moveTo(targetSourceSec)
         val state = _uiState.value
         val mountPending = positionReportsBlockedForPendingLoad || awaitingMediaMountGeneration != null
         if (mountPending && (state.sessionId == null || state.playbackPlan == null)) {
@@ -3924,8 +5016,8 @@ class PlayerViewModel(
 
         if (serverSeekRecoveryInFlight) {
             // One slot is intentional: seeks are absolute source positions, so
-            // only the newest target remains useful. The running HTTP request is
-            // allowed to complete and is discarded before adoption.
+            // only the newest target remains useful. Let the running HTTP
+            // request complete so we can keep any route it already opened.
             val queued = queuedServerSeek
             if (request.mode == ServerSeekRecoveryMode.PINNED_FALLBACK &&
                 queued != null && queued.seekId >= request.seekId
@@ -3980,7 +5072,6 @@ class PlayerViewModel(
                     "seek_id" to request.seekId.toString(),
                     "seek_reason" to request.reason,
                 )
-                var readyDecision: VideoSessionStartV3.Ready? = null
                 var pinnedRequest = if (request.mode == ServerSeekRecoveryMode.PINNED_FALLBACK) {
                     PinnedSeekRecoveryRequest(
                         classification = request.classification ?: "seek_failure",
@@ -3994,11 +5085,15 @@ class PlayerViewModel(
                 }
                 var failureMessage: PlayerMessage? = null
 
+                val seekRequest = request
                 if (request.mode == ServerSeekRecoveryMode.REANCHOR) {
                     val result = playbackSessionManager.reanchorActiveVideoSession(
                         positionSeconds = request.targetSourceSec,
                         diagnostics = operationDiagnostics,
+                        isCurrent = { isCurrentServerSeek(seekRequest, recoveryGeneration) },
                     )
+                    if (recoveryGeneration != playbackRecoveryGeneration) return
+                    adoptSeekResultIfReady(result, before, request, recoveryGeneration)
                     if (recoveryGeneration != playbackRecoveryGeneration) return
                     val latestAfterReanchor = queuedServerSeek
                     if (latestAfterReanchor != null) {
@@ -4010,8 +5105,9 @@ class PlayerViewModel(
 
                     when (result) {
                         is ApiResult.Success -> when (val decision = result.data) {
-                            is VideoSessionStartV3.Ready -> readyDecision = decision
+                            is VideoSessionStartV3.Ready -> return
                             is VideoSessionStartV3.Terminal -> {
+                                noteChannelTerminal(decision)
                                 pinnedRequest = PinnedSeekRecoveryRequest(
                                     classification = "seek_reanchor_terminal",
                                     notice = decision.message,
@@ -4027,6 +5123,12 @@ class PlayerViewModel(
                         is ApiResult.Error -> if (result.playbackServerEnd() == PlaybackServerEnd.PAUSED_TIMEOUT) {
                             // The session is over; a fallback replan would get the same answer.
                             leaveServerEndedSession(PlaybackServerEnd.PAUSED_TIMEOUT)
+                            return
+                        } else if (result.isDirectUnavailable()) {
+                            // A Direct-only device: no fallback over the regular path.
+                            _uiState.value.sessionId?.let(::stopDirectUnavailable)
+                            return
+                        } else if (renewIfSessionMissing(result)) {
                             return
                         } else if (result.error == "seek_reanchor_not_supported") {
                             failureMessage = SEEK_UNSUPPORTED_MESSAGE
@@ -4049,24 +5151,6 @@ class PlayerViewModel(
 
                 if (failureMessage != null) {
                     publishSeekFailure(request, recoveryGeneration, failureMessage)
-                    return
-                }
-
-                val reanchoredDecision = readyDecision
-                if (reanchoredDecision != null) {
-                    adoptSeekRecoveryDecision(
-                        decision = reanchoredDecision,
-                        before = before,
-                        request = request,
-                        recoveryGeneration = recoveryGeneration,
-                    )
-                    if (recoveryGeneration != playbackRecoveryGeneration) return
-                    val latestAfterAdoption = queuedServerSeek
-                    if (latestAfterAdoption != null) {
-                        queuedServerSeek = null
-                        request = latestAfterAdoption
-                        continue
-                    }
                     return
                 }
 
@@ -4100,7 +5184,10 @@ class PlayerViewModel(
                     diagnostics = fallback.diagnostics,
                     capabilities = refreshedCapabilities,
                     clientPlaybackContext = refreshedContext,
+                    isCurrent = { isCurrentServerSeek(seekRequest, recoveryGeneration) },
                 )
+                if (recoveryGeneration != playbackRecoveryGeneration) return
+                adoptSeekResultIfReady(fallbackResult, before, request, recoveryGeneration)
                 if (recoveryGeneration != playbackRecoveryGeneration) return
                 val latestAfterFallback = queuedServerSeek
                 if (latestAfterFallback != null) {
@@ -4112,19 +5199,16 @@ class PlayerViewModel(
 
                 when (fallbackResult) {
                     is ApiResult.Success -> when (val decision = fallbackResult.data) {
-                        is VideoSessionStartV3.Ready -> adoptSeekRecoveryDecision(
-                            decision = decision,
-                            before = before,
-                            request = request,
-                            recoveryGeneration = recoveryGeneration,
-                        )
+                        is VideoSessionStartV3.Ready -> return
                         is VideoSessionStartV3.Terminal -> {
+                            noteChannelTerminal(decision)
                             publishSeekFailure(
                                 request,
                                 recoveryGeneration,
                                 SEEK_FAILED_MESSAGE.also {
                                     Log.w(TAG, "Seek recovery ended: ${decision.reason}: ${decision.message}")
                                 },
+                                retryable = decision.retryable,
                             )
                             currentRoomContext?.let { room ->
                                 publishRoomRefusal(room, room.fileId, decision.reason)
@@ -4141,6 +5225,11 @@ class PlayerViewModel(
                             leaveServerEndedSession(PlaybackServerEnd.PAUSED_TIMEOUT)
                             return
                         }
+                        if (fallbackResult.isDirectUnavailable()) {
+                            _uiState.value.sessionId?.let(::stopDirectUnavailable)
+                            return
+                        }
+                        if (renewIfSessionMissing(fallbackResult)) return
                         publishSeekFailure(
                             request,
                             recoveryGeneration,
@@ -4160,13 +5249,6 @@ class PlayerViewModel(
                     )
                 }
 
-                if (recoveryGeneration != playbackRecoveryGeneration) return
-                val latestAfterFallbackAdoption = queuedServerSeek
-                if (latestAfterFallbackAdoption != null) {
-                    queuedServerSeek = null
-                    request = latestAfterFallbackAdoption
-                    continue
-                }
                 return
             }
         } finally {
@@ -4176,6 +5258,7 @@ class PlayerViewModel(
                 // A user track/quality change queued behind this seek recovery
                 // can run now that the in-flight guard is released.
                 redriveQueuedInvalidationReplan()
+                playbackSessionManager.directRecoveryMayStart()
             }
             refreshRoomObservation()
         }
@@ -4185,16 +5268,37 @@ class PlayerViewModel(
         request: ServerSeekRecoveryRequest,
         recoveryGeneration: Long,
         message: PlayerMessage,
+        retryable: Boolean = true,
     ) {
         if (!isCurrentServerSeek(request, recoveryGeneration)) return
+        val state = _uiState.value
+        val url = state.streamUrl
+        val sessionId = state.sessionId
+        fun gatewayLost(url: String) = isLoopbackMediaUrl(url) && DirectGatewayRoutes.routeFor(url) == null
+        if (sessionId != null && url != null && gatewayLost(url)) {
+            // A failed open can itself close the route it was replacing.
+            // Take any replacement already on its way, or stop the lost
+            // session. Never roll back to a gateway that has gone away.
+            awaitingMediaMountGeneration = null
+            val replacement = playbackSessionManager.takeRouteChange(sessionId)
+            if (replacement is org.siloserver.silo.common.player.VideoRouteReturn.Reopened &&
+                !gatewayLost(replacement.plan.stream.url)
+            ) {
+                applyRouteChange(sessionId, replacement)
+            } else if (playbackSessionManager.isDirectOnly) {
+                stopDirectUnavailable(sessionId)
+            } else {
+                endSessionForDirect(sessionId, restart = false, failure = message)
+            }
+            return
+        }
         if (request.mode == ServerSeekRecoveryMode.REANCHOR &&
             request.rollbackAllowed &&
             !seekRecoveryRollbackInvalidated
         ) {
-            // A policy re-anchor is transactional: until a replacement is
-            // adopted, the old Media3 item remains valid. A temporary API
-            // failure therefore cancels the optimistic seek and leaves
-            // playback running instead of replacing it with a fatal screen.
+            // Undo only this seek's preview. An earlier Direct result may
+            // still be waiting for PlayerScreen to apply its mount. Clearing
+            // that generation here would strand Media3 on the retired URLs.
             val rollback = seekPresentationGuard.cancel()?.originPositionMs
                 ?.div(1_000.0)
                 ?: _uiState.value.position
@@ -4203,7 +5307,8 @@ class PlayerViewModel(
             sameRouteSeekRecoveryAttempted = false
             seekRecoveryRollbackInvalidated = false
             positionReportsBlockedForPendingLoad = false
-            awaitingMediaMountGeneration = null
+            // A change still being made starts where the viewer is again.
+            if (!inRoom) mobileSubtitleTransactions.moveTo(rollback)
             Log.w(TAG, "seek_recovery action=rollback message=${message.debugText}")
             DiagnosticsPlaybackLogger.seek(DiagnosticsSeekEvent.RolledBack)
             _uiState.update {
@@ -4213,10 +5318,15 @@ class PlayerViewModel(
                     error = null,
                 )
             }
+            // The seek is over, so an end the video reached behind it counts now.
+            serverSeekRecoveryInFlight = false
+            endedWhileBlocked?.let { onApproachingEnd(videoEnded = true, servicePlayer = it) }
             return
         }
         DiagnosticsPlaybackLogger.seek(DiagnosticsSeekEvent.Failed)
-        _uiState.update { it.copy(isBuffering = false, error = message) }
+        _uiState.update {
+            it.copy(isBuffering = false, error = message, finalError = message.takeUnless { retryable })
+        }
     }
 
     private fun isCurrentServerSeek(
@@ -4226,13 +5336,17 @@ class PlayerViewModel(
         activeSeekId == request.seekId &&
         queuedServerSeek == null
 
-    private suspend fun adoptSeekRecoveryDecision(
-        decision: VideoSessionStartV3.Ready,
+    /** Settle a ready result before dequeuing the next seek, including one queued during adoption. */
+    private suspend fun adoptSeekResultIfReady(
+        result: ApiResult<VideoSessionStartV3>,
         before: PlayerUiState,
         request: ServerSeekRecoveryRequest,
         recoveryGeneration: Long,
     ) {
-        if (!isCurrentServerSeek(request, recoveryGeneration)) return
+        val decision = (result as? ApiResult.Success)?.data as? VideoSessionStartV3.Ready ?: return
+        fun ownsSession() = recoveryGeneration == playbackRecoveryGeneration &&
+            _uiState.value.sessionId == decision.session.sessionId
+        if (!ownsSession()) return
         val fileId = before.versions.getOrNull(before.selectedVersionIndex)?.fileId ?: return
         val expectedFileId = before.playbackPlan?.effectiveMediaFileId ?: fileId
         val actualFileId = decision.plan.effectiveMediaFileId ?: expectedFileId
@@ -4244,7 +5358,7 @@ class PlayerViewModel(
             )
             return
         }
-        val sourcePosition = decision.plan.timeline.sourceStartSeconds
+        val plannedPosition = decision.plan.timeline.sourceStartSeconds
             .takeIf { it.isFinite() && it >= 0.0 }
             ?: request.targetSourceSec
         val catalogVersion = before.versions.getOrNull(before.selectedVersionIndex)
@@ -4263,39 +5377,40 @@ class PlayerViewModel(
             ?: SubtitleIdentity.Off
         val returnedAudioIndex = decision.plan.selectedTracks.audio?.index
             ?: decision.session.audioTrackIndex
-        seekRecoveryRollbackInvalidated = false
-        // Conditional, evaluated inside the lifecycle lock. An unconditional
-        // adopt only checks currency before and after, so a seek superseded
-        // while this awaited the lock still handed the lifecycle a session this
-        // screen had stopped owning.
-        val adopted = sessionLifecycle.adoptActiveSessionIfCurrent(
-            params = StartParams(
-                contentId = before.contentId,
-                fileId = actualFileId,
-                capabilities = decision.capabilities,
-                audioTrackIndex = returnedAudioIndex,
-                subtitleTrackIndex = returnedSubtitleIndex ?: -1,
-                qualityPreference = currentMobileQualityPreference(),
-                startPosition = sourcePosition,
-                clientPlaybackContext = decision.clientPlaybackContext,
-            ),
-            session = decision.session.copy(subtitleUrls = authoritativeSubtitles),
-            isCurrent = { isCurrentServerSeek(request, recoveryGeneration) },
-        )
-        // Deliberately no stop on refusal, unlike the replan paths. A seek
-        // re-anchor is validated to reuse the SAME session id — the manager
-        // rejects any response that changes it — so there is no disposable
-        // candidate here. The id names the session still playing, and the
-        // ordinary reason for refusal is that a newer seek was queued, which
-        // needs that very session as its base.
-        if (!adopted) return
-        // Same rule as the other two adoption paths: the exit token names what
-        // the lifecycle owns, from the moment it owns it. Supersession or
-        // cancellation before the UI publication below would otherwise leave
-        // exit naming the predecessor and the replacement running.
+        // Seek responses reuse the session. A refused result has no separate
+        // candidate to stop, and a queued seek still needs this session.
+        val mountAt = decision.plan.timeline.adoptMobileSeekMount(
+            plannedSourceSeconds = plannedPosition,
+            openedDirect = decision.plan.directSource != null,
+            ownsSession = ::ownsSession,
+            isCurrentSeek = { isCurrentServerSeek(request, recoveryGeneration) },
+            latestTarget = { queuedServerSeek?.takeIf { it.seekId == activeSeekId }?.targetSourceSec ?: activeSeekTargetSec },
+        ) { sourcePosition, isCurrent ->
+            sessionLifecycle.adoptActiveSessionIfCurrent(
+                replanOf = retainedOwnedSessionId ?: before.sessionId,
+                params = StartParams(
+                    contentId = before.contentId,
+                    fileId = actualFileId,
+                    capabilities = decision.capabilities,
+                    audioTrackIndex = returnedAudioIndex,
+                    subtitleTrackIndex = returnedSubtitleIndex ?: -1,
+                    qualityPreference = currentMobileQualityPreference(),
+                    startPosition = sourcePosition,
+                    clientPlaybackContext = decision.clientPlaybackContext,
+                    writesProgress = writesLibraryState,
+                ),
+                session = decision.session.copy(subtitleUrls = authoritativeSubtitles),
+                isCurrent = { sessionLifecycle.ownsSession(decision.session.sessionId) && isCurrent() },
+            )
+        } ?: return
         retainedOwnedSessionId = decision.session.sessionId
-        if (!isCurrentServerSeek(request, recoveryGeneration)) return
+        if (!ownsSession()) return
         currentCoroutineContext().ensureActive()
+        val sourcePosition = mountAt.sourcePositionSeconds
+        // A newer seek's preview started on the retired item. Its rollback
+        // must land on this mount's position, even before Media3 applies it.
+        if (!isCurrentServerSeek(request, recoveryGeneration)) seekPresentationGuard.cancel()
+        seekRecoveryRollbackInvalidated = false
         val mountGeneration = expectNextMediaMount()
         _uiState.update { current ->
             current.copy(
@@ -4308,8 +5423,9 @@ class PlayerViewModel(
                 delivery = decision.plan.delivery,
                 streamUrl = decision.plan.stream.url,
                 requestHeaders = decision.plan.stream.effectiveRequestHeaders,
+                authorizedMediaOriginSessionId = decision.plan.authorizedMediaOriginSessionId,
                 container = decision.plan.stream.container ?: current.container,
-                startPosition = decision.plan.timeline.playerStartSeconds,
+                startPosition = mountAt.playerPositionSeconds,
                 mediaMountGeneration = mountGeneration,
                 position = sourcePosition,
                 bufferedPosition = sourcePosition,
@@ -4360,6 +5476,98 @@ class PlayerViewModel(
     enum class RoomSuspensionReason { AudioFocus, TransientAudioFocus, SleepTimer, Background }
 
     private var currentRoomContext: WatchPartyPlaybackContext? = null
+
+    // ---- Live TV channel playback ---------------------------------------------
+    // Set by the first load of a channel's player and kept for its life: each
+    // program of a channel gets its own player and view model.
+    private var currentChannel: org.siloserver.silo.common.player.video.ChannelPlaybackContext? = null
+
+    /** This player plays a Live TV channel: no library affordance applies and nothing is written. */
+    val isChannelPlayback: Boolean get() = currentChannel != null
+
+    private val _channelEnded = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+
+    /** The channel's file played to its end; the channel decides what follows. */
+    val channelEnded: kotlinx.coroutines.flow.SharedFlow<Unit> = _channelEnded.asSharedFlow()
+
+    private val _channelBroke = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+
+    /**
+     * The channel's stream ended short of its file. The channel treats it as
+     * a play that failed and starts again from where the channel is by then.
+     */
+    val channelBroke: kotlinx.coroutines.flow.SharedFlow<Unit> = _channelBroke
+
+    /** False on a channel: nothing this player does may change the library ([playbackWritesLibraryState]). */
+    private val writesLibraryState: Boolean
+        get() = org.siloserver.silo.common.player.video.playbackWritesLibraryState(currentChannel)
+
+    /**
+     * Whether the start that just failed may work if tried again in a moment
+     * (a server error, an unreachable server). False for a refusal, which
+     * fails the same way until the schedule moves on.
+     */
+    @Volatile
+    var channelFailureTransient: Boolean = true
+        private set
+
+    /** A replan the server refused: whether the channel may try the same start again. */
+    private fun noteChannelTerminal(terminal: VideoSessionStartV3.Terminal) {
+        channelFailureTransient = org.siloserver.silo.common.player.video.channelStartFailureIsTransient(
+            terminal.reason,
+            terminal.retryable,
+            diagnosticsCode = null,
+        )
+    }
+
+    /** The channel's position in the file, the furthest any seek may go; null for library playback. */
+    private fun channelLiveSeconds(): Double? = currentChannel?.livePositionSeconds()
+
+    /** [targetSeconds] kept at or before the channel's position; unchanged for library playback. */
+    private fun clampToChannel(targetSeconds: Double): Double {
+        val live = channelLiveSeconds() ?: return targetSeconds
+        return org.siloserver.silo.livetv.clampSeekToLive(targetSeconds, live) ?: targetSeconds
+    }
+
+    /** Back to where the channel is now, playing. */
+    fun goToLive() {
+        val live = channelLiveSeconds() ?: return
+        seekImmediate(live)
+        if (_uiState.value.isPaused) onPlayPause()
+    }
+
+    private fun bindChannel(channel: org.siloserver.silo.common.player.video.ChannelPlaybackContext) {
+        currentChannel = channel
+        // Seeks that never pass through this view model (a media session, the
+        // picture-in-picture action) are held to the same point.
+        org.siloserver.silo.common.player.LiveSeekLimit.claim(this) {
+            val live = channel.livePositionSeconds()
+            val timeline = _uiState.value.playbackPlan?.timeline
+            val player = if (timeline != null) timeline.playerPositionForSource(live) else live
+            player?.takeIf { it.isFinite() }?.let { (it * 1_000.0).toLong() }
+        }
+        // Whatever changes the version, a replan or going back from one, the channel's position goes with it.
+        viewModelScope.launch {
+            _uiState.map { it.mediaFileId }.distinctUntilChanged().collect { id -> id?.let(channel::play) }
+        }
+    }
+
+    suspend fun confirmPartyPlayback(sessionId: String): Boolean {
+        if (_uiState.value.sessionId != sessionId) return false
+        val prepared = currentRoomContext ?: return false
+        val mount = _uiState.value.mediaMountGeneration
+        fun stillMounted() = currentRoomContext === prepared &&
+            _uiState.value.sessionId == sessionId && _uiState.value.mediaMountGeneration == mount
+        if (!sessionLifecycle.confirmPartyPlayback(sessionId, ::stillMounted) || !stillMounted()) return false
+        currentRoomContext = prepared.copy(preparation = null)
+        return true
+    }
     private val inRoom: Boolean get() = inWatchTogetherRoom || currentRoomContext != null
     private val roomSuspensions = mutableSetOf<RoomSuspensionReason>()
     private val _roomSuspended = MutableStateFlow(false)
@@ -4432,6 +5640,17 @@ class PlayerViewModel(
     // Quality menu or the lower-quality offer).
     private var sessionQualityOverride: String? = null
 
+    /** Last committed menu pick, retained while a reload has no active attempt. */
+    private var sessionPickedQuality: PickedQuality? = null
+
+    private fun clearSessionQualityOverride() {
+        sessionQualityOverride = null
+        sessionPickedQuality = null
+    }
+
+    /** The [loadJob] that is ending one of the room's titles before it loads another. */
+    private var roomTitleChange: Job? = null
+
     /**
      * Prepares the room's playback epoch. A context for the epoch already
      * loading or playing (the screen collecting again after recreation) is a
@@ -4439,13 +5658,15 @@ class PlayerViewModel(
      */
     fun startRoomPlayback(context: WatchPartyPlaybackContext) {
         val current = currentRoomContext
-        if (current != null &&
-            current.roomId == context.roomId &&
-            current.selectionRevision == context.selectionRevision &&
-            current.fileId == context.fileId
-        ) {
-            return
+        if (current.sameEpochAs(context)) return
+        if (roomTitleChange?.isActive == true || (current != null && _uiState.value.contentId != context.contentId)) {
+            changeRoomTitle(context)
+        } else {
+            loadRoom(context)
         }
+    }
+
+    private fun loadRoom(context: WatchPartyPlaybackContext) {
         loadContent(
             contentId = context.contentId,
             preferredFileId = context.fileId,
@@ -4454,13 +5675,46 @@ class PlayerViewModel(
         )
     }
 
+    /**
+     * Ends the outgoing title, with its last position, before the room's next
+     * one loads: a profile limited to one stream would otherwise be refused.
+     * This is the [loadJob] meanwhile, so an exit or a newer load ends it. The
+     * stop still finishes then, and a newer title waits for it.
+     */
+    private fun changeRoomTitle(context: WatchPartyPlaybackContext) {
+        submitFinalPosition()
+        val outgoingLoad = loadJob
+        loadOwners.invalidate()
+        outgoingLoad?.cancel()
+        resetPlaybackRecoveryState()
+        mobileSubtitleTransactions.invalidate()
+        beginRoomLoad(context)
+        _uiState.update { it.copy(isLoading = true, error = null, serverUnreachable = false) }
+        val change = viewModelScope.launch {
+            withContext(NonCancellable) {
+                outgoingLoad?.join()
+                mobileSubtitleTransactions.persistCommittedSelectionAndFlush()
+                ownedSessionId?.let {
+                    sessionLifecycle.stop(expectedSessionId = it)
+                    endedRoomSessionId = it
+                    retainedOwnedSessionId = null
+                }
+            }
+            // An exit during the stop leaves the room context in place.
+            ensureActive()
+            if (currentRoomContext === context) loadRoom(context)
+        }
+        roomTitleChange = change
+        loadJob = change.endsDirectRecoveryWait()
+    }
+
     private fun beginRoomLoad(room: WatchPartyPlaybackContext) {
         val previous = currentRoomContext
         if (previous == null ||
             previous.roomId != room.roomId ||
             previous.selectionRevision != room.selectionRevision
         ) {
-            sessionQualityOverride = null
+            clearSessionQualityOverride()
         }
         currentRoomContext = room
         syncBufferingQualityEnabled()
@@ -4581,9 +5835,11 @@ class PlayerViewModel(
         roomEngineIsPlaying = isPlaying
         roomEngineState = roomPlayerState(playbackState)
         // Samples from media that is being replaced say nothing about the
-        // stream the room will see.
-        if (positionMs >= 0L && !positionReportsBlockedForPendingLoad && awaitingMediaMountGeneration == null) {
-            val state = _uiState.value
+        // stream the room will see, and a failed one is off the player.
+        val state = _uiState.value
+        if (positionMs >= 0L && state.error == null &&
+            !positionReportsBlockedForPendingLoad && awaitingMediaMountGeneration == null
+        ) {
             val playerSec = positionMs / 1000.0
             val serverDuration = state.serverDuration.takeIf { it > 0.0 }
             roomEnginePlayerSec = playerSec
@@ -4615,6 +5871,9 @@ class PlayerViewModel(
         val playerSec = positionMs.coerceAtLeast(0L) / 1000.0
         return _uiState.value.playbackPlan?.timeline?.sourcePositionForPlayer(playerSec) ?: playerSec
     }
+
+    /** [sourceSecondsForPlayerMs], or null while the position still belongs to outgoing media. */
+    fun groupSourcePosition(positionMs: Long): Double? = if (isRoomMediaMounting()) null else sourceSecondsForPlayerMs(positionMs)
 
     /** True while media is loading or mounting, when Media3 callbacks describe outgoing media. */
     fun isRoomMediaMounting(): Boolean =
@@ -4662,7 +5921,7 @@ class PlayerViewModel(
     fun lowerRoomQuality(): Boolean {
         val label = lowerRoomQualityLabel() ?: return false
         mobileSubtitleTransactions.updatePlaybackContext(mobileSubtitleContext(_uiState.value))
-        mobileSubtitleTransactions.selectQuality(label)
+        mobileSubtitleTransactions.selectQuality(label, fromMenu = false)
         return true
     }
 
@@ -4701,9 +5960,12 @@ class PlayerViewModel(
      * Keeps a committed quality for later replans, seek recoveries and
      * restarts of this title, which otherwise fall back to the route's.
      */
-    private fun noteQualityCommitted(committed: String?) {
+    private fun noteQualityCommitted(committed: String?, fromMenu: Boolean) {
         if (committed == null || committed == currentMobileQualityPreference()) return
         sessionQualityOverride = committed
+        // Only a menu pick carries its cap: a rung an offer or the buffering
+        // controller moved to keeps the saved one on a later start.
+        sessionPickedQuality = if (fromMenu) playbackSessionManager.activeVideoPickedQuality(committed) else null
         if (inRoom) _roomQualityChanges.tryEmit(Unit)
     }
 
@@ -4738,10 +6000,21 @@ class PlayerViewModel(
 
     /**
      * The app left the foreground with this player open, and its process may
-     * die there. Saves the playing plan's summary so far; the next launch sends
-     * it unless the plan ends here first and sends its own.
+     * die there. Saves the position now, and the playing plan's summary so far;
+     * the next launch sends that unless the plan ends here first and sends its
+     * own. While [casting], the player here is paused where the receiver took
+     * over, and saving that again would put it over the receiver's position.
      */
-    fun onAppLeftForeground() {
+    fun onAppLeftForeground(casting: Boolean) {
+        if (!casting) {
+            sessionLifecycle.reportNow()
+            // A paused download saved its place when it paused. Saved again it would count as
+            // newer than what another device has played since.
+            val position = _uiState.value.position
+            if (kotlin.math.abs(position - lastRecordedPositionSec) >= 1.0) {
+                maybeRecordPosition(position, _uiState.value.duration, force = true)
+            }
+        }
         bufferingQualityController.runningSummary()?.let(playbackSessionManager::savePlanSummary)
     }
 
@@ -4935,6 +6208,8 @@ class PlayerViewModel(
             sampledAtMs = roomEngineSampledAtMs,
             playbackSpeed = roomEngineSpeed,
             mountGeneration = state.mediaMountGeneration,
+            preparingParty = room.preparation != null,
+            bufferedAheadSeconds = (roomEngineBufferedPlayerSec - roomEnginePlayerSec).coerceAtLeast(0.0),
         )
     }
 
@@ -4943,12 +6218,49 @@ class PlayerViewModel(
         _uiState.update { it.copy(isPaused = true) }
     }
     fun remoteUnpause() {
+        if (_uiState.value.finishedBehindUpNext) {
+            // One that stopped early isn't over: resuming it is Keep Watching.
+            if (_uiState.value.upNextEarlyEnd != null) dismissUpNext()
+            return
+        }
         playIntentRevision++
         _uiState.update { it.copy(isPaused = false) }
     }
+
+    /** Play or Pause in a Remote group. Not [byViewer] when this player only catches up with the others. */
+    fun applyGroupPlaying(playing: Boolean, byViewer: Boolean) {
+        if (byViewer) {
+            autoPlayGuard.recordUserAction()
+            if (!playing) cancelUpNextCountdown()
+        }
+        if (playing) remoteUnpause() else remotePause()
+    }
+
+    /** A seek in a Remote group: a person's, or an automatic correction toward the leader. */
+    fun applyGroupSeek(position: Double, byViewer: Boolean) {
+        if (byViewer) {
+            autoPlayGuard.recordUserAction()
+            pendingApproachingEndVideoEnded = null
+            if (_uiState.value.showUpNext) dismissUpNext()
+        }
+        seekImmediate(position)
+    }
+
+    internal val autoAdvances: Int get() = autoPlayGuard.consecutiveAutoAdvances
+
+    /** The Up Next card waits for a viewer, because nobody has touched this player for a while. */
+    internal val asksIfWatching: Boolean get() = _uiState.value.showUpNext && autoPlayGuard.shouldGate()
+
+    /** This player continues what the group played here. Called once, before the route's first load. */
+    fun continueUnattended(autoAdvances: Int) = autoPlayGuard.carryOver(autoAdvances)
+
     fun remoteTogglePlayPause() { onPlayPause() }
-    fun remoteSeek(positionSeconds: Double) { seekImmediate(positionSeconds) }
-    fun remoteStop(notice: String? = null) { _remoteStopRequests.tryEmit(notice?.let(UiText::Raw)) }
+    fun remoteSeek(positionSeconds: Double) {
+        // The fixed countdown over skipped credits would cut off what they went back to.
+        if (_uiState.value.showUpNext && _uiState.value.upNextOverCredits) dismissUpNext()
+        seekImmediate(positionSeconds)
+    }
+    fun remoteStop(notice: UiText? = null) { _remoteStopRequests.tryEmit(notice) }
 
     /**
      * The server ended this session for good: an administrator stopped it
@@ -4962,8 +6274,8 @@ class PlayerViewModel(
     }
     // Carry a monotonic id so an identical message repeated within the toast
     // window still re-triggers (StateFlow would dedup equal values otherwise).
-    fun remoteDisplayMessage(message: String) {
-        _remoteMessage.value = RemoteMessage(++remoteMessageCounter, message)
+    fun showRemoteNotice(notice: RemoteCommandNotice) {
+        _remoteMessage.value = RemoteMessage(++remoteMessageCounter, notice)
     }
     fun clearRemoteMessage() { _remoteMessage.value = null }
 
@@ -5048,6 +6360,7 @@ class PlayerViewModel(
      * Naming the file makes the server fill that version's on-demand markers.
      */
     fun reconcileMarkers(expectedSessionId: String) {
+        if (isChannelPlayback) return
         val state = _uiState.value
         val fileId = state.mediaFileId ?: return
         if (state.sessionId != expectedSessionId) return
@@ -5098,6 +6411,7 @@ class PlayerViewModel(
         preview: TimeRange?,
         markerSegments: List<MarkerSegment>?,
     ) {
+        if (isChannelPlayback) return
         markerReconciliationFence.invalidate()
         _uiState.update {
             it.copy(intro = intro, credits = credits, recap = recap, preview = preview, markerSegments = markerSegments)
@@ -5166,7 +6480,8 @@ class PlayerViewModel(
                 ),
             )
         }
-        noteQualityCommitted(snapshot.transition.committed.qualityPreference)
+        val committed = snapshot.transition.committed
+        noteQualityCommitted(committed.qualityPreference, committed.qualityFromMenu)
         // A failure while a newer pick is queued is the older pick's, which settles nothing.
         // Any failure counts, as on TV: a pick of the committed preference changes no quality.
         if (snapshot.failureMessage != null && !mobileSubtitleTransactions.hasActiveTransaction) {
@@ -5184,6 +6499,7 @@ class PlayerViewModel(
         val committed = adoption.committed
         val ready = playback.ready ?: return MobileSubtitleAdoptionResult.Adopted
         val before = _uiState.value
+        if (before.error == DAMAGED_VIDEO) return MobileSubtitleAdoptionResult.Superseded
         val predecessorFileId = before.mediaFileId
             ?: return MobileSubtitleAdoptionResult.Superseded
         val effectiveFileId = ready.session.mediaFileId.takeIf { it > 0 }
@@ -5197,7 +6513,7 @@ class PlayerViewModel(
         val effectiveVersions = if (catalogVersionIndex >= 0) {
             before.versions
         } else {
-            before.versions + FileVersion(fileId = effectiveFileId)
+            before.versions + (currentChannel?.version(effectiveFileId) ?: FileVersion(fileId = effectiveFileId))
         }
         val effectiveVersionIndex = catalogVersionIndex.takeIf { it >= 0 }
             ?: effectiveVersions.lastIndex
@@ -5222,11 +6538,12 @@ class PlayerViewModel(
             ?: ready.session.audioTrackIndex
         val returnedSubtitleIndex = ready.plan.resolvedSelectedSubtitleIndex()
         val remountPosition = ready.plan.timeline.replanMountPositionForSource(
-            adoption.requestedSourcePositionSeconds,
+            currentChannel.placeIn(effectiveFileId, adoption.requestedSourcePositionSeconds),
         )
         val sourcePosition = remountPosition.sourcePositionSeconds
         if (!adoption.isCurrent()) return MobileSubtitleAdoptionResult.Superseded
         val lifecycleAdopted = sessionLifecycle.adoptActiveSessionIfCurrent(
+            replanOf = retainedOwnedSessionId ?: before.sessionId,
             params = StartParams(
                 contentId = before.contentId,
                 fileId = effectiveFileId,
@@ -5236,6 +6553,7 @@ class PlayerViewModel(
                 qualityPreference = committed.qualityPreference,
                 startPosition = sourcePosition,
                 clientPlaybackContext = ready.clientPlaybackContext,
+                writesProgress = writesLibraryState,
             ),
             session = ready.session.copy(subtitleUrls = effectiveSubtitles),
             isCurrent = adoption::isCurrent,
@@ -5301,6 +6619,7 @@ class PlayerViewModel(
                 delivery = ready.plan.delivery,
                 streamUrl = ready.plan.stream.url,
                 requestHeaders = ready.plan.stream.effectiveRequestHeaders,
+                authorizedMediaOriginSessionId = ready.plan.authorizedMediaOriginSessionId,
                 container = ready.plan.stream.container
                     ?: effectiveVersion.container
                     ?: current.container.takeIf { effectiveFileId == predecessorFileId },
@@ -5322,7 +6641,7 @@ class PlayerViewModel(
                     effectiveSubtitles,
                 ) ?: current.selectedSubtitleIndex,
                 committedSubtitleIdentity = committed.identity,
-                chapters = effectiveVersion.chapters.orEmpty(),
+                chapters = if (isChannelPlayback) emptyList() else effectiveVersion.chapters.orEmpty(),
                 pendingSubtitleIdentity = pendingIdentity,
                 localSubtitleMountIdentity = null,
                 subtitleApplying = pendingIdentity != null,
@@ -5370,7 +6689,9 @@ class PlayerViewModel(
                 ?.takeIf { it.explicit && it.fileId == state.mediaFileId }
                 ?.catalogOrdinal
                 ?: state.selectedAudioIndex,
-            initialSubtitleTrackIndex = state.selectedSubtitleIndex,
+            initialSubtitleTrackIndex = state.catalogSubtitleTracks.catalogSubtitlePosition(
+                state.subtitleTracks.getOrNull(state.selectedSubtitleIndex)?.index ?: -1,
+            ),
             resumePositionOverride = state.position,
             suppressResumeRewind = true,
             preserveRouteIntent = true,
@@ -5383,6 +6704,8 @@ class PlayerViewModel(
     fun onSelectSubtitle(index: Int) {
         val state = _uiState.value
         if (index != -1 && index !in state.subtitleTracks.indices) return
+        liveSubtitles.dismiss()
+        pendingAuthoritativeSubtitleDownloadId = null
         // The viewer chose: a later local track discovery must not auto-select over it.
         localSubtitleState = localSubtitleState?.copy(autoSelectionPending = false)
         val identity = state.subtitleTracks
@@ -5390,6 +6713,7 @@ class PlayerViewModel(
             ?.let(::mobileSubtitleIdentity)
             ?: SubtitleIdentity.Off
         // Staged before the change starts, so its commit finds it.
+        chosenSubtitles[state.contentId] = ChosenSubtitle(state.mediaFileId, identity)
         rememberSeriesSubtitleChoice(state, index, identity)
         // The route intent is begun as the pick is staged: a network move in
         // flight publishes its own tracks when it lands, which would clear an
@@ -5418,6 +6742,8 @@ class PlayerViewModel(
      * there is carried within this player but not saved.
      */
     private fun rememberSeriesSubtitleChoice(state: PlayerUiState, index: Int, identity: SubtitleIdentity) {
+        // A pick made on a channel is for that play, not for the title in the library.
+        if (!writesLibraryState) return
         val key = trackChoiceKey(state) ?: return
         val choice = if (index == -1) {
             org.siloserver.silo.model.playback.SeriesSubtitleChoice.Off
@@ -5464,6 +6790,7 @@ class PlayerViewModel(
      * [selectAudio] without it.
      */
     private fun rememberSeriesAudioChoice(state: PlayerUiState, catalogOrdinal: Int) {
+        if (!writesLibraryState) return
         val key = trackChoiceKey(state) ?: return
         // A download that lists the file's own tracks by position describes
         // them differently from the catalog the server matches against.
@@ -5489,12 +6816,17 @@ class PlayerViewModel(
      * What a version switch carries to the target file, by identity: the
      * picks made in this player, else the subtitle that plays now — restored
      * from this device's memory, chosen by Auto, or a pick that could not be
-     * described as a series choice. Null when there is nothing to carry.
+     * described as a series choice. A forced track the viewer didn't pick
+     * stays behind: carried, its language would count as wanted, and a file
+     * without that forced track would start a full one. Null when there is
+     * nothing to carry.
      */
     private fun versionSwitchTrackChoices(state: PlayerUiState): org.siloserver.silo.model.playback.CarriedSeriesTrackChoices? {
         val picks = sessionTrackChoices?.takeIf { it.seriesKey == trackChoiceKey(state) }
+        val picked = chosenSubtitles[state.contentId]?.identity?.playsAs(state.committedSubtitleIdentity) == true
         val playingSubtitle = if (state.pendingSubtitleIdentity == null) {
             org.siloserver.silo.model.playback.SeriesSubtitleChoice.of(state.committedSubtitleIdentity, state.subtitleTracks)
+                ?.takeUnless { it.trackSignature?.forced == true && !picked }
         } else {
             null
         }
@@ -5906,6 +7238,9 @@ class PlayerViewModel(
     }
 
     private fun persistDesiredAudio(catalogOrdinal: Int) {
+        // An audio pick on a channel is for that play; the file's remembered
+        // tracks stay as the library left them.
+        if (!writesLibraryState) return
         val state = _uiState.value
         // A prepared download's rows describe its own re-encoded tracks, whose
         // fingerprints would not match the source's tracks online.
@@ -5932,24 +7267,19 @@ class PlayerViewModel(
 
     // ---- Subtitle suite: search / download / AI translate -----------------------
 
-    /**
-     * Lazy one-shot AI status probe, mirroring the web: fetched the first time
-     * the TracksSheet opens; on failure both flags stay false and the
-     * "Translate with AI…" row is hidden (no error surfaced).
-     */
     fun onTracksSheetOpened() {
         // Opening re-reads sync state so a job that finished meanwhile shows.
         subtitleSync.reload()
+        refreshSubtitleTools()
+    }
+
+    fun refreshSubtitleTools() {
         // Search needs a live session; downloaded playback never shows it.
         if (_uiState.value.sessionId != null && _uiState.value.mediaFileId != null) refreshSubtitleProviderStatus()
-        if (aiStatusFetched) return
-        aiStatusFetched = true
-        viewModelScope.launch {
-            val status = when (val r = subtitlesRepository.aiStatus()) {
-                is ApiResult.Success -> r.data
-                else -> SubtitleAiStatus(enabled = false, transcribeEnabled = false)
-            }
-            _subtitleTools.update { it.copy(aiStatus = status) }
+        if (_subtitleTools.value.aiStatus != null || aiStatusJob?.isActive == true) return
+        aiStatusJob = viewModelScope.launch {
+            val result = withTimeoutOrNull(SUBTITLE_PROVIDER_STATUS_TIMEOUT_MS) { subtitlesRepository.aiStatus() }
+            if (result is ApiResult.Success) _subtitleTools.update { it.copy(aiStatus = result.data) }
         }
     }
 
@@ -5975,10 +7305,13 @@ class PlayerViewModel(
 
     /** Provider search for the active version's media file. */
     fun searchSubtitles(language: String) {
+        // A downloaded subtitle is added to the library file for every later play.
+        if (!writesLibraryState) return
         val mediaFileId = _uiState.value.mediaFileId ?: return
         searchJob?.cancel()
         _subtitleTools.update {
-            it.copy(
+            it.searchOwnedBy(mediaFileId).copy(
+                searchFileId = mediaFileId,
                 searchLoading = true,
                 searchAttempted = true,
                 searchError = null,
@@ -6009,8 +7342,13 @@ class PlayerViewModel(
     private var subtitleDownloadGeneration = 0L
 
     fun downloadSubtitle(result: SubtitleResult) {
+        if (!writesLibraryState) return
         val mediaFileId = _uiState.value.mediaFileId ?: return
         val sessionId = _uiState.value.sessionId
+        // A result found for another file must never be stored on this one,
+        // including a row still on screen after a new search cleared it.
+        val tools = _subtitleTools.value
+        if (tools.searchFileId != mediaFileId || result !in tools.searchResults) return
         if (_subtitleTools.value.downloadingKey != null) return
         val key = "${result.provider}:${result.id}"
         _subtitleTools.update { it.copy(downloadingKey = key, searchError = null) }
@@ -6032,6 +7370,7 @@ class PlayerViewModel(
                 is ApiResult.Success -> {
                     // Follows the automatic sync the server starts for a new download.
                     subtitleSync.remember(r.data.subtitle)
+                    liveSubtitles.dismiss()
                     doRefreshSubtitles(autoSelectSubtitleId = r.data.subtitle.id)
                     if (generation != subtitleDownloadGeneration || _uiState.value.mediaFileId != mediaFileId || _uiState.value.sessionId != sessionId) return@launch
                     _subtitleTools.update { it.copy(downloadingKey = null, downloadCompleted = true) }
@@ -6089,7 +7428,7 @@ class PlayerViewModel(
         if (subtitleId != null && pendingAuthoritativeSubtitleDownloadId == subtitleId) {
             val selected = added
                 ?.let(::mobileSubtitleIdentity)
-                ?.let { mobileSubtitleTransactions.selectFromRefresh(owner, it) }
+                ?.let { selectAddedSubtitle(owner, it) }
                 ?: false
             if (selected) pendingAuthoritativeSubtitleDownloadId = null
         }
@@ -6146,14 +7485,14 @@ class PlayerViewModel(
         // session-scoped subtitle URLs to merge into).
         val sessionId = state.sessionId ?: return
         if (state.playbackPlan != null) {
-            pendingAuthoritativeSubtitleDownloadId = autoSelectSubtitleId
+            if (autoSelectSubtitleId != null) pendingAuthoritativeSubtitleDownloadId = autoSelectSubtitleId
             val readyRow = autoSelectSubtitleId?.let { id ->
                 authoritativeSubtitleReadyRows[sessionId to id]
             }
             if (readyRow != null) {
                 mobileSubtitleTransactions.updatePlaybackContext(mobileSubtitleContext(state))
                 val owner = mobileSubtitleTransactions.beginRefresh()
-                if (mobileSubtitleTransactions.selectFromRefresh(owner, mobileSubtitleIdentity(readyRow))) {
+                if (selectAddedSubtitle(owner, mobileSubtitleIdentity(readyRow))) {
                     pendingAuthoritativeSubtitleDownloadId = null
                 }
             }
@@ -6185,13 +7524,21 @@ class PlayerViewModel(
         autoIndex
             ?.let(merged::getOrNull)
             ?.let(::mobileSubtitleIdentity)
-            ?.let { identity ->
-                mobileSubtitleTransactions.selectFromRefresh(owner, identity)
-            }
+            ?.let { identity -> selectAddedSubtitle(owner, identity) }
     }
+
+    /** Turns on a subtitle the viewer just added, which counts as their pick. */
+    private fun selectAddedSubtitle(owner: MobileSubtitleRefreshOwner, identity: SubtitleIdentity): Boolean {
+        val state = _uiState.value
+        chosenSubtitles[state.contentId] = ChosenSubtitle(state.mediaFileId, identity)
+        return mobileSubtitleTransactions.selectFromRefresh(owner, identity)
+    }
+
+    private var aiQuotaRevision = 0L
 
     /** Refresh the transcription quota; non-limited / failed lookups hide the counter (web parity). */
     fun refreshAiQuota() {
+        val revision = ++aiQuotaRevision
         viewModelScope.launch {
             val owner = subtitlesRepository.captureJobAuthority() ?: return@launch
             val quota = when (val r = subtitlesRepository.aiQuota()) {
@@ -6199,6 +7546,7 @@ class PlayerViewModel(
                 else -> null
             }
             val now = subtitlesRepository.captureJobAuthority()
+            if (revision != aiQuotaRevision) return@launch
             if (owner.isSameIdentityAs(now) && owner.profileId == now?.profileId && owner.profileToken == now?.profileToken)
                 _subtitleTools.update { it.copy(quota = quota) }
         }
@@ -6207,33 +7555,125 @@ class PlayerViewModel(
     /**
      * Start an AI job and poll it to a terminal state. Android passes the
      * current playhead as start_position and the playback session as
-     * session_id, so the server can run it as a foreground job; we still poll
-     * for completion instead of showing live cues (SubtitleTranslateRequest doc).
+     * session_id, so the server streams the lines as it makes them
+     * ([liveSubtitles]); polling decides how the job ends. The job belongs to
+     * the media file, so a replan that changes the session keeps it.
      */
     private var aiPlaybackGeneration = 0L
-    private var playIntentRevision = 0L
+    private var playIntentRevision: Long
+        get() = playIntents.value
+        set(value) { playIntents.value = value }
+
+    /** Chromecast is playing instead of this phone, whose own player then stays paused whatever it loads. */
+    internal var castOwnsPlayback = false
+
+    /** Starts this phone's playback again after [handOffToCast] ended it. */
+    private var loadAfterCast: LoadArgs? = null
+
+    /**
+     * Whether [state] plays [fileId] from a session of this phone's own that
+     * [handOffToCast] can end. A Live TV channel plays on this phone only, also
+     * while a receiver has the same file.
+     */
+    internal fun canHandOffToCast(state: PlayerUiState, fileId: Int): Boolean =
+        !inRoom && !isChannelPlayback && state.sessionId != null && state.mediaFileId == fileId && !state.isLoading &&
+            state.error == null && !state.showUpNext && !state.isNextUpTransitioning
+
+    /**
+     * The receiver has loaded [fileId], so this phone's own session for it
+     * ends: left open, it stays paused on the server beside the receiver's.
+     * The title and its tracks stay on screen for [resumeAfterCast]. Returns
+     * whether the stream here is over.
+     */
+    internal fun handOffToCast(fileId: Int): Boolean {
+        val state = _uiState.value
+        val args = lastLoadArgs ?: return false
+        val sessionId = ownedSessionId
+        if (sessionId == null || exitPrepared.get() || !canHandOffToCast(state, fileId)) return false
+        // Reads what is playing, so before anything below is reset.
+        val again = args.retrying(state)
+        // A replan can have left the file first asked for. The track numbers
+        // asked for belong to that file: take the audio that plays now, and
+        // leave the subtitle to the choice [retrying] carries by identity.
+        loadAfterCast = if (fileId == args.preferredFileId) {
+            again
+        } else {
+            again.copy(
+                preferredFileId = fileId,
+                initialAudioTrackIndex = desiredAudio?.takeIf { it.explicit && it.fileId == fileId }?.catalogOrdinal
+                    ?: state.selectedAudioIndex.takeIf { it in state.audioTracks.indices },
+                initialSubtitleTrackIndex = null,
+            )
+        }
+        submitFinalPosition()
+        bufferingQualityController.onNewAttempt()
+        loadOwners.invalidate()
+        loadJob?.cancel()
+        loadJob = null
+        mobileSubtitleTransactions.invalidate()
+        resetPlaybackRecoveryState()
+        retainedOwnedSessionId = null
+        _uiState.update {
+            it.copy(
+                sessionId = null,
+                playMethod = null,
+                playbackPlan = null,
+                delivery = null,
+                streamUrl = null,
+                isBuffering = false,
+                isPlaying = false,
+                isPaused = true,
+            )
+        }
+        // Outlives this screen, which the viewer may close while casting.
+        sessionLifecycle.stopAsync(expectedSessionId = sessionId)
+        return true
+    }
+
+    /**
+     * Casting ended: plays on here from [positionSeconds], where the receiver
+     * was, in a new session. False when this phone still has its own.
+     */
+    internal fun resumeAfterCast(positionSeconds: Double): Boolean {
+        val args = loadAfterCast ?: return false
+        if (exitPrepared.get()) return false
+        playIntentRevision++
+        // Retry goes on from the position on screen, should this start be refused.
+        if (positionSeconds > 0.0) _uiState.update { it.copy(position = positionSeconds) }
+        replayLoad(
+            args.copy(
+                resumePositionOverride = positionSeconds.takeIf { it > 0.0 } ?: args.resumePositionOverride,
+                suppressResumeRewind = true,
+            ),
+            force = false,
+            preservePaused = false,
+        )
+        return true
+    }
     private var aiCreationInFlight = false
     private var aiCancelOwner: Pair<Long, org.siloserver.silo.network.AuthScopeSnapshot>? = null
 
     fun startAiJob(kind: String, sourceIndex: Int, sourceLanguage: String, targetLanguage: String) {
-        val generation = aiPlaybackGeneration
+        // A generated subtitle is added to the library file as well.
+        if (!writesLibraryState) return
         val state = _uiState.value
         val mediaFileId = state.mediaFileId ?: return
         if (aiCreationInFlight || _subtitleTools.value.activeJob != null || _subtitleTools.value.translateSubmitting) return
         aiCreationInFlight = true
-        _subtitleTools.update { it.copy(translateSubmitting = true, translateError = null, jobJustCompleted = false) }
+        _subtitleTools.update { it.copy(translateSubmitting = true, translateError = null) }
         aiJobHandle?.cancel()
         aiJobHandle = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             val owner = subtitlesRepository.captureJobAuthority() ?: run {
                 _subtitleTools.update { it.copy(translateSubmitting = false, translateError = PlayerMessage.Res(CommonR.string.player_subtitleTools_signInRequired)) }
                 return@launch
             }
-            fun samePlayback() = generation == aiPlaybackGeneration && _uiState.value.mediaFileId == mediaFileId && _uiState.value.sessionId == state.sessionId
+            fun samePlayback() = _uiState.value.mediaFileId == mediaFileId
             suspend fun ownsRequest(): Boolean {
                 val now = subtitlesRepository.captureJobAuthority()
                 return samePlayback() && owner.isSameIdentityAs(now) && owner.profileId == now?.profileId && owner.profileToken == now?.profileToken
             }
             if (!ownsRequest()) return@launch
+            liveSubtitles.begin(mediaFileId)
             val result = subtitlesRepository.translate(
                 SubtitleTranslateRequest(
                     mediaFileId = mediaFileId,
@@ -6246,35 +7686,45 @@ class PlayerViewModel(
                 ),
                 owner,
             )
-            if (!ownsRequest()) return@launch
+            if (!ownsRequest()) return@launch liveSubtitles.ended()
             when (result) {
                 is ApiResult.Success -> {
                     val job = result.data.job
                     val note = PlayerMessage.Res(CommonR.string.player_subtitleTools_processingInBackground)
                         .takeIf { !result.data.liveDeliveryAttached && job.progressMessage.isBlank() }
                     aiCancelOwner = job.id to owner
+                    liveSubtitles.accepted(job.id, live = result.data.liveDeliveryAttached)
                     _subtitleTools.update { it.copy(translateSubmitting = false, activeJob = job, activeJobNote = note) }
                     val outcome = subtitlesRepository.pollJob(job.id, expectedScope = owner) { update ->
                         if (samePlayback()) _subtitleTools.update { it.copy(activeJob = update, activeJobNote = null) }
                     }
-                    if (!ownsRequest()) return@launch
+                    if (!ownsRequest()) return@launch liveSubtitles.ended()
+                    // The server may give this job's allowance back while the sheet is open.
+                    val transcribes = kind == SubtitleAiJobKind.Transcribe || kind == SubtitleAiJobKind.TranscribeTranslate
+                    if (transcribes && outcome !is SubtitlesRepository.SubtitleJobOutcome.Completed) refreshAiQuota()
                     when (outcome) {
                         is SubtitlesRepository.SubtitleJobOutcome.Completed -> {
-                            doRefreshSubtitles(autoSelectSubtitleId = outcome.resultSubtitleId)
-                            if (ownsRequest()) _subtitleTools.update { it.copy(activeJob = null, activeJobNote = null, jobJustCompleted = true) }
+                            selectFinishedAiSubtitle(outcome.resultSubtitleId)
+                            if (ownsRequest()) _subtitleTools.update { it.copy(activeJob = null, activeJobNote = null, completedJobs = it.completedJobs + 1) }
                         }
                         is SubtitlesRepository.SubtitleJobOutcome.Failed -> {
-                            val message = outcome.message?.let(PlayerMessage::Raw)
-                                ?: PlayerMessage.Res(CommonR.string.player_subtitleTools_jobFailed)
+                            val interrupted = liveSubtitles.state.value.track != null
+                            liveSubtitles.ended()
+                            val message = outcome.message?.let(PlayerMessage::Raw) ?: PlayerMessage.Res(
+                                if (interrupted) CommonR.string.player_liveSubtitles_interrupted
+                                else CommonR.string.player_subtitleTools_jobFailed,
+                            )
                             _subtitleTools.update { it.copy(activeJob = null, activeJobNote = null, translateError = message) }
                             _aiJobFailure.value = AiJobFailure(++aiJobFailureCounter, message)
                         }
-                        SubtitlesRepository.SubtitleJobOutcome.Cancelled -> _subtitleTools.update {
-                            it.copy(activeJob = null, activeJobNote = null)
+                        SubtitlesRepository.SubtitleJobOutcome.Cancelled -> {
+                            liveSubtitles.ended()
+                            _subtitleTools.update { it.copy(activeJob = null, activeJobNote = null) }
                         }
                     }
                 }
                 is ApiResult.Error -> {
+                    liveSubtitles.ended()
                     // 429 = quota exhausted while our counter was stale — refresh
                     // so the banner and disabled button match the error shown.
                     if (result.code == 429) refreshAiQuota()
@@ -6282,17 +7732,50 @@ class PlayerViewModel(
                         it.copy(translateSubmitting = false, translateError = result.subtitleToolsError(CommonR.string.player_subtitleTools_startFailed))
                     }
                 }
-                is ApiResult.NetworkError -> _subtitleTools.update {
-                    it.copy(translateSubmitting = false, translateError = result.subtitleToolsError(CommonR.string.player_subtitleTools_startFailed))
+                is ApiResult.NetworkError -> {
+                    liveSubtitles.ended()
+                    _subtitleTools.update {
+                        it.copy(translateSubmitting = false, translateError = result.subtitleToolsError(CommonR.string.player_subtitleTools_startFailed))
+                    }
                 }
             }
         }.also { job -> job.invokeOnCompletion { aiCreationInFlight = false } }
     }
 
+    /** Selects the stored subtitle unless the viewer chose another meanwhile; its live lines stay until it is on. */
+    private suspend fun selectFinishedAiSubtitle(subtitleId: Int?) {
+        val before = _uiState.value.committedSubtitleIdentity
+        val select = liveSubtitles.finished()
+        doRefreshSubtitles(autoSelectSubtitleId = subtitleId.takeIf { select })
+        if (!select) return
+        viewModelScope.launch {
+            withTimeoutOrNull(LiveSubtitleCoordinator.HANDOVER_TIMEOUT_MS) {
+                _uiState.first { it.committedSubtitleIdentity != before }
+                liveSubtitles.handedOver()
+            }
+        }
+    }
+
+    /**
+     * A new load leaves the job to the server, which lists the subtitle once it
+     * is stored. Returns whether the player was paused only for its first lines.
+     */
+    private fun forgetAiJob(): Boolean {
+        aiJobHandle?.cancel()
+        val pausedForLines = liveSubtitles.reset()
+        _subtitleTools.update {
+            it.copy(translateSubmitting = false, translateError = null, activeJob = null, activeJobNote = null)
+        }
+        return pausedForLines
+    }
+
+    fun applySubtitleTranslation(event: PlaybackSubtitleTranslation) = liveSubtitles.onEvent(event)
+
     /** Cancel the in-flight AI job server-side; the poll loop then sees the terminal cancelled status. */
     fun cancelAiJob() {
         val job = _subtitleTools.value.activeJob ?: return
         val owner = aiCancelOwner?.takeIf { it.first == job.id }?.second ?: return
+        liveSubtitles.ended()
         viewModelScope.launch { subtitlesRepository.cancelJob(job.id, owner) }
     }
 
@@ -6308,25 +7791,11 @@ class PlayerViewModel(
     /** Translate sheet dismissed — clear transient state. A running job keeps polling in the background. */
     fun onTranslateSheetClosed() {
         _subtitleTools.update {
-            it.copy(translateSubmitting = false, translateError = null, jobJustCompleted = false)
+            it.copy(translateSubmitting = false, translateError = null)
         }
     }
 
-    /**
-     * The intro pill's primary action — a tap on it. The controller decides
-     * where it goes: the intro's end for the `ask` offer, its start for
-     * `always`'s undo. A no-op when no pill is showing.
-     */
-    fun onSelectIntroPrompt() {
-        val target = introAutoSkipController.select() ?: return
-        onSeek(target)
-    }
-
-    /**
-     * The intro pill's Select in a Watch Party: resolves the pill and returns
-     * where to go, so the screen can send it as a room seek instead of moving
-     * this player alone.
-     */
+    /** Resolve Skip or Undo. The screen routes the target to the active player, group or room. */
     fun selectIntroPromptTarget(): Double? = introAutoSkipController.select()
 
     /**
@@ -6393,18 +7862,21 @@ class PlayerViewModel(
         // shuffle stays on the server for another device to continue. An
         // advance, part change, or Pick Another still running must not move
         // the shuffle or load over the On Deck item.
-        if (shuffleAdvanceJob?.isActive == true) {
-            shuffleAdvanceJob?.cancel()
-            // An advance may already hold the transition for its pick.
-            nextUpTransitionGate.cancel()
-        }
+        shuffleAdvanceJob?.cancel()
         shufflePickJob?.cancel()
         shufflePlayback = null
-        _uiState.update { it.copy(showUpNext = false, upNextCountdownSeconds = null, shuffle = null) }
+        // Nor may a next item that is still starting, or its time limit.
+        nextUpTransitionGate.cancel()
+        upNextReturn = null
+        upNextDeadlineJob?.cancel()
+        _uiState.update {
+            it.copy(showUpNext = false, isNextUpTransitioning = false, upNextCountdownSeconds = null, shuffle = null)
+        }
         viewModelScope.launch {
             val outgoingSession = retainedOwnedSessionId ?: _uiState.value.sessionId
             if (!sessionLifecycle.stop(expectedSessionId = outgoingSession)) return@launch
-            loadContent(contentId = contentId, libraryId = null)
+            isShufflePick = false
+            loadContent(contentId = contentId, libraryId = null, playIntent = true)
         }
     }
 
@@ -6421,20 +7893,15 @@ class PlayerViewModel(
         // previous episode landing after an in-place reload swapped the content.
         val forContentId = state.contentId
         resolveNextEpisodeJob?.cancel()
+        _uiState.update { it.copy(nextUpLookup = NextUpLookup.Loading) }
         resolveNextEpisodeJob = viewModelScope.launch {
-            val currentSeasonEpisodes =
-                (catalogRepository.getEpisodes(seriesId, curSeason, libraryId = browseLibraryId) as? ApiResult.Success)
-                    ?.data?.episodes ?: return@launch
-            val pool = currentSeasonEpisodes.toMutableList()
-            val nextRegularSeason = (catalogRepository.getSeasons(seriesId, libraryId = browseLibraryId) as? ApiResult.Success)
-                ?.data?.seasons
-                ?.filter { !it.isSpecials && it.seasonNumber > curSeason }
-                ?.minByOrNull { it.seasonNumber }
-            if (nextRegularSeason != null) {
-                (catalogRepository.getEpisodes(seriesId, nextRegularSeason.seasonNumber, libraryId = browseLibraryId) as? ApiResult.Success)
-                    ?.data?.episodes?.let { pool += it }
+            val answer = lookUpEpisodeAfter(seriesId, curSeason, curEpisode)
+            val next = (answer as? ApiResult.Success)?.data
+            if (next == null) {
+                val lookup = if (answer is ApiResult.Success) NextUpLookup.Nothing else NextUpLookup.Failed
+                _uiState.update { if (it.contentId != forContentId) it else it.copy(nextUpLookup = lookup) }
+                return@launch
             }
-            val next = nextEpisodeAfter(pool, curSeason, curEpisode) ?: return@launch
             val info = NextEpisodeInfo(
                 contentId = next.contentId,
                 seasonNumber = next.seasonNumber,
@@ -6467,6 +7934,37 @@ class PlayerViewModel(
     }
 
     /**
+     * The episode after [episode], or null at the end of the series. A list
+     * that couldn't be read is an error, since it may hold the next episode.
+     */
+    private suspend fun lookUpEpisodeAfter(
+        seriesId: String,
+        season: Int,
+        episode: Int,
+    ): ApiResult<org.siloserver.silo.model.catalog.EpisodeListItem?> {
+        val current = when (val result = catalogRepository.getEpisodes(seriesId, season, libraryId = browseLibraryId)) {
+            is ApiResult.Success -> result.data.episodes
+            is ApiResult.Error -> return result
+            is ApiResult.NetworkError -> return result
+        }
+        nextEpisodeAfter(current, season, episode)?.let { return ApiResult.Success(it) }
+        val seasons = when (val result = catalogRepository.getSeasons(seriesId, libraryId = browseLibraryId)) {
+            is ApiResult.Success -> result.data.seasons
+            is ApiResult.Error -> return result
+            is ApiResult.NetworkError -> return result
+        }
+        val following = seasons
+            .filter { !it.isSpecials && it.seasonNumber > season }
+            .minByOrNull { it.seasonNumber }
+            ?: return ApiResult.Success(null)
+        return when (val result = catalogRepository.getEpisodes(seriesId, following.seasonNumber, libraryId = browseLibraryId)) {
+            is ApiResult.Success -> ApiResult.Success(nextEpisodeAfter(result.data.episodes, season, episode))
+            is ApiResult.Error -> result
+            is ApiResult.NetworkError -> result
+        }
+    }
+
+    /**
      * The Next Up point before the end was crossed, or the stream ended —
      * surface the Up Next card. When auto-play is on and the consecutive-auto-advance streak is
      * below the pass-out threshold, the card runs a countdown that plays the
@@ -6478,10 +7976,49 @@ class PlayerViewModel(
      * [videoEnded] is true on STATE_ENDED — the card reads "Playing Next"; a
      * repeat call while the card is showing only upgrades that flag.
      */
-    fun onApproachingEnd(videoEnded: Boolean = false) {
+    fun onApproachingEnd(videoEnded: Boolean = false, servicePlayer: androidx.media3.common.Player? = null) {
+        if (_uiState.value.error == DAMAGED_VIDEO) return
+        if (damageRecovery.pending(_uiState.value.mediaMountGeneration)) {
+            if (!videoEnded || servicePlayer == null || !damageRecovery.replacementEnded(servicePlayer)) return
+            // ENDED clears isPlaying before the last position tick. Reconcile
+            // the verified replacement before deciding whether Up Next applies.
+            onPositionChanged(
+                servicePlayer.currentPosition,
+                servicePlayer.duration,
+                renderedFrames = servicePlayer.renderedVideoFrames(),
+                atEnd = true,
+            )
+            if (damageRecovery.pending(_uiState.value.mediaMountGeneration)) {
+                stopDamagedVideo(servicePlayer)
+                return
+            }
+        }
+        if (currentChannel != null) {
+            // A channel has no Up Next: its schedule brings the next program.
+            val state = _uiState.value
+            when (
+                org.siloserver.silo.common.player.video.channelStop(
+                    videoEnded = videoEnded,
+                    awaitingFirstFrame = state.awaitingFirstFrame,
+                    hasError = state.error != null,
+                    positionSeconds = state.position,
+                    durationSeconds = state.duration,
+                )
+            ) {
+                org.siloserver.silo.common.player.video.ChannelStop.Ended -> _channelEnded.tryEmit(Unit)
+                org.siloserver.silo.common.player.video.ChannelStop.Broke -> _channelBroke.tryEmit(Unit)
+                org.siloserver.silo.common.player.video.ChannelStop.Ignored -> Unit
+            }
+            return
+        }
         if (nextUpTransitionGate.isActive) return
+        if (videoEnded) {
+            if (servicePlayer != null && !settleAtEnd(servicePlayer)) return
+            if (handleEarlyEnd()) return
+        }
         // Watch Party is authoritative — never auto-advance a room member.
         if (remoteTransportSuppressed) return
+        if (videoEnded) reachedCreditsOrEnd = true
         if (shufflePlayback != null) {
             // A multi-part pick plays its later parts before the shuffle moves on.
             shuffleNextPartFileId?.let { fileId ->
@@ -6493,6 +8030,11 @@ class PlayerViewModel(
                 refreshShuffleNext()
             }
         }
+        // When `playback.next_up_enabled` is false (Next episode = Off), a
+        // regular episode plays to the end without a Next Up card or
+        // auto-advance and closes cleanly on stream end. Shuffle keeps its own
+        // queue and still advances.
+        if (skipAutomaticNextUp(videoEnded)) return
         if (autoAdvanceHandled) {
             if (videoEnded) {
                 // Keep Watching dismisses the before-end prompt, but finishing the
@@ -6517,13 +8059,120 @@ class PlayerViewModel(
                 _uiState.update {
                     it.copy(showUpNext = true, upNextVideoEnded = true, upNextCountdownSeconds = null)
                 }
+                // One more try: the lookup ran when the episode started, and
+                // the fault may have passed since.
+                if (_uiState.value.nextUpLookup == NextUpLookup.Failed && !nextUpLookupRetried) {
+                    nextUpLookupRetried = true
+                    resolveNextEpisode()
+                }
             }
             return
         }
         commitApproachingEnd(next, videoEnded)
     }
 
-    private fun commitApproachingEnd(next: NextEpisodeInfo, videoEnded: Boolean) {
+    /**
+     * Skip Credits is about to jump to [skipToSeconds]. Credits that run to
+     * the end of the file leave nothing to seek to: with a next episode, Up
+     * Next opens now over the credits instead. False when the caller should
+     * seek, which at the end finishes the item.
+     */
+    private fun showUpNextOverCredits(skipToSeconds: Double): Boolean {
+        val state = _uiState.value
+        if (state.duration <= 0.0 || skipToSeconds < state.duration - CREDITS_TO_END_TOLERANCE_SECONDS) return false
+        // A shuffle picks its next title when the file ends, and a card the
+        // viewer already dismissed comes back only then.
+        if (shufflePlayback != null || nextUpTransitionGate.isActive || autoAdvanceHandled) return false
+        val next = state.nextEpisode ?: return false
+        if (skipAutomaticNextUp(videoEnded = false)) return false
+        commitApproachingEnd(next, videoEnded = false, overCredits = true)
+        return true
+    }
+
+    /**
+     * Takes the place where the player itself stopped. The last report is a
+     * little older, and a skip shows its target before the player gets there.
+     * False when the end is not the playing video's: another one has replaced
+     * it, or a load or skip on its way decides what plays next.
+     */
+    private fun settleAtEnd(player: androidx.media3.common.Player): Boolean {
+        if (!player.hasEnded(_uiState.value.mediaMountGeneration)) return false
+        if (serverSeekRecoveryInFlight || positionReportsBlockedForPendingLoad || awaitingMediaMountGeneration != null) {
+            endedWhileBlocked = player
+            return false
+        }
+        seekPresentationGuard.cancel()
+        activeSeekTargetSec = null
+        _uiState.update { it.copy(position = it.titlePosition(player.currentPosition / 1000.0)) }
+        val state = _uiState.value
+        sessionLifecycle.reportPosition(
+            positionSec = state.position,
+            durationSec = state.duration,
+            isPaused = state.isPaused,
+            expectedSessionId = state.sessionId,
+        )
+        maybeRecordPosition(state.position, state.duration, force = true)
+        return true
+    }
+
+    /**
+     * The player ended before the title did: true once that is taken care of. A
+     * stream the server makes opens again where it stopped, and so does any
+     * stream in a Watch Party, which plays on. Anything else has nothing left
+     * to play, so Up Next opens with the reason, also when it is turned off,
+     * and waits. The title does not count as finished.
+     */
+    private fun handleEarlyEnd(): Boolean {
+        val state = _uiState.value
+        val plan = state.playbackPlan
+        val outcome = playbackEnd.outcome(
+            position = state.position,
+            duration = state.serverDuration,
+            // An older download may not have stored its own.
+            endCreditsStart = localEndCreditsStartSeconds
+                ?: state.markerTimeline.endCreditsStart(state.serverDuration, isEpisode = state.contentType == "episode"),
+            canReopen = plan?.delivery.isMadeByServer() || inRoom,
+        )
+        when (outcome) {
+            PlaybackEnd.Outcome.FINISHED -> return false
+            PlaybackEnd.Outcome.REOPEN -> {
+                Log.w(TAG, "the stream ended at ${state.position} of ${state.serverDuration}; reopening it there")
+                reopenSameRoute(state, "client_retry=early_end")
+            }
+            PlaybackEnd.Outcome.STOPPED_EARLY -> {
+                Log.w(TAG, "playback ended at ${state.position} of ${state.serverDuration}")
+                // The room decides what follows for a member.
+                if (remoteTransportSuppressed) return true
+                cancelUpNextCountdown()
+                // A next episode found from now on only fills the card.
+                pendingApproachingEndVideoEnded = null
+                _uiState.update {
+                    it.copy(
+                        showUpNext = true,
+                        upNextEarlyEnd = if (plan != null) EarlyEndReason.CONNECTION_LOST else EarlyEndReason.DOWNLOAD_INCOMPLETE,
+                    )
+                }
+            }
+        }
+        return true
+    }
+
+    private fun skipAutomaticNextUp(videoEnded: Boolean): Boolean {
+        if (shufflePlayback != null) return false
+        val contentType = _uiState.value.contentType
+        // Nothing follows a trailer or other extra, so it closes whatever the setting.
+        if (!isExtraItemType(contentType)) {
+            if (nextUpEnabled.value) return false
+            if (contentType != "episode" && !localIsEpisode) return false
+        }
+        pendingApproachingEndVideoEnded = null
+        if (videoEnded) _closeOnPlaybackEnd.trySend(Unit)
+        return true
+    }
+
+    private fun commitApproachingEnd(next: NextEpisodeInfo, videoEnded: Boolean, overCredits: Boolean = false) {
+        // The next episode may have resolved after the end event.
+        if (skipAutomaticNextUp(videoEnded)) return
         autoAdvanceHandled = true
         pendingApproachingEndVideoEnded = null
         // Gate check happens at commit; recordAutoAdvance only on the unattended
@@ -6531,22 +8180,37 @@ class PlayerViewModel(
         // after N unattended advances the (N+1)th card appears without a countdown.
         val gated = autoPlayGuard.shouldGate()
         val autoCountdown = autoPlayNextEnabled.value && !gated
-        val current = _uiState.value
-        // Pre-end commits anchor the countdown to the remaining playback time
-        // (see startUpNextCountdown); only an at-end commit uses the wall clock.
-        val initialCountdown = when {
-            !autoCountdown -> null
-            videoEnded -> UP_NEXT_COUNTDOWN_SECONDS
-            else -> kotlin.math.ceil((current.duration - current.position).coerceAtLeast(0.0)).toInt()
-        }
         _uiState.update {
             it.copy(
                 showUpNext = true,
                 upNextVideoEnded = videoEnded,
-                upNextCountdownSeconds = initialCountdown,
-            )
+                upNextOverCredits = overCredits,
+            ).withUpNextCountdown(running = autoCountdown)
         }
         if (autoCountdown) startUpNextCountdown()
+    }
+
+    /** The countdown is a fixed wait at the end or over skipped credits, else the playback time left. */
+    private val PlayerUiState.upNextOnWallClock: Boolean get() = upNextVideoEnded || upNextOverCredits
+
+    /** The state a countdown starts from (see [startUpNextCountdown]). */
+    private fun PlayerUiState.withUpNextCountdown(running: Boolean): PlayerUiState = copy(
+        upNextCountdownSeconds = when {
+            !running -> null
+            upNextOnWallClock -> UP_NEXT_COUNTDOWN_SECONDS
+            else -> kotlin.math.ceil((duration - position).coerceAtLeast(0.0)).toInt()
+        },
+    )
+
+    /** Auto-play was turned on: start the countdown if Up Next is showing something to play. */
+    private fun startUpNextCountdownOnCard() {
+        val state = _uiState.value
+        if (!state.showUpNext || state.nextEpisode == null || upNextCountdownJob?.isActive == true) return
+        if (state.upNextStartFailure != null || state.upNextEarlyEnd != null) return
+        if (remoteTransportSuppressed || nextUpTransitionGate.isActive || shuffleAdvanceJob?.isActive == true) return
+        if (autoPlayGuard.shouldGate()) return
+        _uiState.update { it.withUpNextCountdown(running = true) }
+        startUpNextCountdown()
     }
 
     private fun startUpNextCountdown() {
@@ -6563,14 +8227,36 @@ class PlayerViewModel(
             //  - Card committed AT the end (STATE_ENDED with no earlier crossing):
             //    there is no playback left to anchor to, so a short wall-clock
             //    countdown gives the user a window to cancel before auto-play.
-            val startedAtEnd = _uiState.value.upNextVideoEnded
+            //    Credits the viewer skips count the same way: waiting out the
+            //    playback time left would play them after all.
+            var onWallClock = _uiState.value.upNextOnWallClock
             var wallRemaining = UP_NEXT_COUNTDOWN_SECONDS
+            var lastPosition = _uiState.value.position
             while (true) {
                 delay(1_000)
                 val state = _uiState.value
                 // Bail if something dismissed the card underneath us.
                 if (!state.showUpNext) return@launch
-                val remaining = if (startedAtEnd) {
+                // Another screen joined: a group skips nothing on its own, and moving
+                // on early here would take every screen along. Count the playback left.
+                if (state.upNextOverCredits && !state.upNextVideoEnded &&
+                    remoteDevices?.allowsAutomaticSkip(state.sessionId) == false
+                ) {
+                    onWallClock = false
+                    lastPosition = state.position
+                    _uiState.update { it.copy(upNextOverCredits = false).withUpNextCountdown(running = true) }
+                    continue
+                }
+                // The notification, lock screen and headset rewind the player itself,
+                // so only the position tells. A seek may settle a little early.
+                if (state.upNextOverCredits && state.position < lastPosition - 1.0) {
+                    dismissUpNext()
+                    continue
+                }
+                lastPosition = state.position
+                // Over credits that still have time left, a pause holds the clock.
+                if (state.upNextOverCredits && !state.upNextVideoEnded && !state.isPlaying) continue
+                val remaining = if (onWallClock) {
                     wallRemaining -= 1
                     wallRemaining.coerceAtLeast(0)
                 } else {
@@ -6581,7 +8267,7 @@ class PlayerViewModel(
                 }
                 if (!_uiState.value.showUpNext) return@launch
                 val playbackEnded =
-                    if (startedAtEnd) wallRemaining <= 0 else _uiState.value.upNextVideoEnded
+                    if (onWallClock) wallRemaining <= 0 else _uiState.value.upNextVideoEnded
                 if (!playbackEnded) continue
                 // Unattended countdown-expiry advance: increment the pass-out streak
                 // so a long unattended binge eventually trips the gate. An explicit
@@ -6602,13 +8288,39 @@ class PlayerViewModel(
     /**
      * Up Next dismiss — cancel the countdown and stay on the current playback.
      * Suppress further before-end prompts; playback end still reopens the card.
+     * After an early end the stream opens again where it stopped, and Up Next
+     * still has its turn. A download has no more to play there, so it waits.
      */
     fun dismissUpNext() {
         if (nextUpTransitionGate.isActive) return
-        autoAdvanceHandled = true
+        val state = _uiState.value
+        val earlyEnd = state.upNextEarlyEnd
+        // After a failed start nothing plays behind the card, but an early end leaves more to watch.
+        if (state.upNextStartFailure != null && earlyEnd == null) return
+        if (earlyEnd == null) autoAdvanceHandled = true
+        segmentSkipController.keepCurrentRange()
         upNextCountdownJob?.cancel()
         upNextCountdownJob = null
-        _uiState.update { it.copy(showUpNext = false, upNextCountdownSeconds = null) }
+        _uiState.update {
+            it.copy(
+                showUpNext = false,
+                upNextCountdownSeconds = null,
+                upNextEarlyEnd = null,
+                isPaused = it.isPaused || earlyEnd == EarlyEndReason.DOWNLOAD_INCOMPLETE,
+            )
+        }
+        when {
+            earlyEnd == null -> Unit
+            // Moving on had ended this item's playback, so it starts again where it stopped.
+            state.upNextStartFailure != null -> lastLoadArgs?.let { args ->
+                replayLoad(
+                    args.resumingAt(state.position),
+                    force = false,
+                    preservePaused = earlyEnd == EarlyEndReason.DOWNLOAD_INCOMPLETE,
+                )
+            }
+            earlyEnd == EarlyEndReason.CONNECTION_LOST -> reopenSameRoute(state, "client_retry=early_end")
+        }
     }
 
     /**
@@ -6624,16 +8336,59 @@ class PlayerViewModel(
     }
 
     /**
-     * Loads the resolved next episode in place, starting from the beginning.
-     *
-     * The finished episode's session/player are torn down FIRST: this player
-     * reloads in place (the same ViewModel persists), so without an explicit
-     * stop the old server session is orphaned and a late STATE_ENDED from the
-     * old media could fire [onApproachingEnd] again on the next episode (which
-     * has already re-armed [autoAdvanceHandled]) and double-count the streak.
-     * Starting at 0.0 with rewind suppressed gives a true fresh start rather
-     * than inheriting the next episode's saved resume position.
+     * The item Up Next moved on to did not start. Up Next comes back over the
+     * item that finished, with [reason], and nothing starts by itself: the
+     * viewer tries again, picks something from On Deck or leaves. False when
+     * no such start is under way, or when only the error screen can help: it
+     * holds the switch to Automatic for a device set to Direct only.
      */
+    private fun returnToUpNext(reason: PlayerMessage): Boolean {
+        val moving = nextUpTransitionGate.isActive
+        nextUpTransitionGate.cancel()
+        val left = upNextReturn.also { upNextReturn = null }
+        if (!moving || left == null || left.finished.nextEpisode == null || reason is PlayerMessage.DirectUnavailable) return false
+        val finished = left.finished
+        Log.w(TAG, "next item did not start: ${reason.debugText}")
+        resetPlaybackRecoveryState()
+        resetBufferingQuality()
+        // The one that failed may still hold a stream on the server.
+        retainedOwnedSessionId?.takeIf(sessionLifecycle::ownsSession)?.let { failed ->
+            viewModelScope.launch { withContext(NonCancellable) { sessionLifecycle.stop(expectedSessionId = failed) } }
+        }
+        retainedOwnedSessionId = null
+        // A download that failed must not write its run as the finished item's.
+        localPlaybackRunStartedAtMs = null
+        localEndCreditsStartSeconds = null
+        autoAdvanceHandled = true
+        reachedCreditsOrEnd = left.reachedCreditsOrEnd
+        finishTrackedContentId = finished.contentId
+        lastLoadArgs = left.loadArgs
+        _uiState.update { current ->
+            finished.copy(
+                isLoading = false,
+                isBuffering = false,
+                isPlaying = false,
+                // The finished item's stream may still be mounted.
+                isPaused = true,
+                error = null,
+                showUpNext = true,
+                isNextUpTransitioning = false,
+                upNextCountdownSeconds = null,
+                upNextStartFailure = reason,
+                shuffle = current.shuffle,
+                onDeckItems = current.onDeckItems,
+                sessionId = null,
+                playMethod = null,
+                playbackPlan = null,
+                delivery = null,
+                streamUrl = null,
+                mediaMountGeneration = current.mediaMountGeneration,
+            )
+        }
+        return true
+    }
+
+    /** Plays the resolved next episode, or a running shuffle's next pick. */
     private fun advanceToNextEpisode() {
         upNextCountdownJob?.cancel()
         upNextCountdownJob = null
@@ -6645,18 +8400,52 @@ class PlayerViewModel(
             advanceShuffle()
             return
         }
-        val nextContentId = _uiState.value.nextEpisode?.contentId ?: return
+        playInPlace(_uiState.value.nextEpisode?.contentId ?: return)
+    }
+
+    /**
+     * Loads [nextContentId] in place, starting from the beginning.
+     *
+     * The finished episode's session/player are torn down FIRST: this player
+     * reloads in place (the same ViewModel persists), so without an explicit
+     * stop the old server session is orphaned and a late STATE_ENDED from the
+     * old media could fire [onApproachingEnd] again on the next episode (which
+     * has already re-armed [autoAdvanceHandled]) and double-count the streak.
+     * Starting at 0.0 with rewind suppressed gives a true fresh start rather
+     * than inheriting the next episode's saved resume position.
+     *
+     * From here on the next item has [UP_NEXT_START_TIMEOUT_MS] to get
+     * something to play, as on Apple, so a silent server ends in a choice
+     * wherever it stops answering.
+     */
+    private fun playInPlace(nextContentId: String) {
         if (!nextUpTransitionGate.begin(nextContentId)) return
+        val left = UpNextReturn(_uiState.value, reachedCreditsOrEnd, lastLoadArgs)
+        upNextReturn = left
         _uiState.update {
             it.copy(
                 showUpNext = true,
                 isNextUpTransitioning = true,
                 upNextCountdownSeconds = null,
+                upNextStartFailure = null,
             )
+        }
+        upNextDeadlineJob?.cancel()
+        upNextDeadlineJob = viewModelScope.launch {
+            // Real time, like the load it limits: tests run the main dispatcher ahead of the clock.
+            withContext(Dispatchers.Default) { delay(UP_NEXT_START_TIMEOUT_MS) }
+            if (!nextUpTransitionGate.awaitsMount) return@launch
+            // The load stops a session that arrives from now on.
+            loadJob?.cancel()
+            loadOwners.invalidate()
+            returnToUpNext(PlayerMessage.Res(CommonR.string.player_error_serverNoResponse))
         }
         viewModelScope.launch {
             val outgoingSession = retainedOwnedSessionId ?: _uiState.value.sessionId
-            if (!sessionLifecycle.stop(expectedSessionId = outgoingSession)) {
+            val stopped = sessionLifecycle.stop(expectedSessionId = outgoingSession)
+            // The time ran out meanwhile, and the viewer may be trying again.
+            if (upNextReturn !== left) return@launch
+            if (!stopped) {
                 nextUpTransitionGate.cancel()
                 _uiState.update { it.copy(showUpNext = false, isNextUpTransitioning = false) }
                 return@launch
@@ -6666,6 +8455,7 @@ class PlayerViewModel(
                 contentId = nextContentId,
                 resumePositionOverride = 0.0,
                 suppressResumeRewind = true,
+                playIntent = true,
             )
         }
     }
@@ -6681,6 +8471,7 @@ class PlayerViewModel(
         if (shuffleId.isNullOrBlank() || shufflePlayback?.shuffleId == shuffleId) return
         val store = shuffleFeatureStore ?: return
         shufflePlayback = store.playback(shuffleId)
+        isShufflePick = true
         _uiState.update { it.copy(shuffle = ShuffleUiState()) }
     }
 
@@ -6700,6 +8491,7 @@ class PlayerViewModel(
             publishShuffleNext(forContentId)
             return
         }
+        _uiState.update { it.copy(nextUpLookup = NextUpLookup.Loading) }
         resolveNextEpisodeJob = viewModelScope.launch {
             shuffle.refresh()
             publishShuffleNext(forContentId)
@@ -6720,6 +8512,8 @@ class PlayerViewModel(
     private fun publishShuffleNext(forContentId: String) {
         val shuffle = shufflePlayback ?: return
         if (_uiState.value.contentId != forContentId || nextUpTransitionGate.isActive) return
+        // Play tries the pick that failed again, so it stays the offer.
+        if (_uiState.value.upNextStartFailure != null && !shuffle.exhausted) return
         val info = shuffle.nextPickAfter(forContentId)?.let { pick ->
             NextEpisodeInfo(
                 contentId = pick.contentId,
@@ -6741,15 +8535,17 @@ class PlayerViewModel(
         _uiState.update {
             it.copy(
                 nextEpisode = info,
+                // Never read: something may still be left to play.
+                nextUpLookup = if (shuffle.latest == null && !shuffle.exhausted) NextUpLookup.Failed else NextUpLookup.Nothing,
                 shuffle = it.shuffle?.copy(scopeLabel = shuffle.scopeLabel ?: it.shuffle.scopeLabel),
             )
         }
-        val countingDownAtEnd = upNextCountdownJob?.isActive == true && _uiState.value.upNextVideoEnded
+        val countingDownOnClock = upNextCountdownJob?.isActive == true && _uiState.value.upNextOnWallClock
         when {
             info == null -> cancelUpNextCountdown()
             // A different pick, such as Pick Another, gets the full countdown
             // rather than whatever was left of the previous one.
-            previous != null && previous.contentId != info.contentId && countingDownAtEnd -> {
+            previous != null && previous.contentId != info.contentId && countingDownOnClock -> {
                 _uiState.update { it.copy(upNextCountdownSeconds = UP_NEXT_COUNTDOWN_SECONDS) }
                 startUpNextCountdown()
             }
@@ -6782,6 +8578,7 @@ class PlayerViewModel(
                 resumePositionOverride = 0.0,
                 suppressResumeRewind = true,
                 preserveRouteIntent = true,
+                playIntent = true,
             )
         }
     }
@@ -6809,23 +8606,7 @@ class PlayerViewModel(
                 if (shuffle.exhausted) publishShuffleNext(fromContentId) else showShuffleMessage(SHUFFLE_CONTINUE_FAILED)
                 return@launch
             }
-            if (!nextUpTransitionGate.begin(target)) return@launch
-            _uiState.update {
-                it.copy(showUpNext = true, isNextUpTransitioning = true, upNextCountdownSeconds = null)
-            }
-            val outgoingSession = retainedOwnedSessionId ?: _uiState.value.sessionId
-            if (!sessionLifecycle.stop(expectedSessionId = outgoingSession)) {
-                nextUpTransitionGate.cancel()
-                _uiState.update { it.copy(showUpNext = false, isNextUpTransitioning = false) }
-                return@launch
-            }
-            if (!nextUpTransitionGate.isActive) return@launch
-            loadContent(
-                contentId = target,
-                // Like the first pick, every shuffled item plays from the start.
-                resumePositionOverride = 0.0,
-                suppressResumeRewind = true,
-            )
+            playInPlace(target)
         }
     }
 
@@ -6924,7 +8705,12 @@ class PlayerViewModel(
     }
 
     fun onSetAutoPlayNext(value: Boolean) {
-        viewModelScope.launch { playerSettingsStore.setAutoPlayNext(value) }
+        autoPlayGuard.recordUserAction() // deliberate interaction resets the pass-out streak
+        // Stop at once: the countdown must not run out while the setting saves.
+        if (!value) cancelUpNextCountdown()
+        viewModelScope.launch {
+            playerSettingsStore.setNextEpisodeMode(if (value) NextEpisodeMode.AutoPlay else NextEpisodeMode.Ask)
+        }
     }
 
     fun onSetHdrEnabled(value: Boolean) {
@@ -6992,36 +8778,45 @@ class PlayerViewModel(
      */
     fun onSelectVersion(index: Int) = startVersionPlayback(index)
 
-    /**
-     * Starts playback of [versions][index]. [isRecovery] marks a re-start of the
-     * previously-playing version after a failed switch: it skips the "already on
-     * this version" dedupe (recovery re-selects the version the failed attempt
-     * had already written into selectedVersionIndex) and tells
-     * [failVersionSwitch] that a further failure is terminal. Recovery never
-     * writes an invalid selectedVersionIndex — the dedupe is bypassed by the
-     * flag, not by a sentinel.
-     */
-    private fun startVersionPlayback(index: Int, isRecovery: Boolean = false) {
+    /** What played before a version switch, to go back to when the picked version can't start. */
+    private class PlayingVersion(
+        val state: PlayerUiState,
+        val fileId: Int,
+        val pinned: Boolean,
+        val qualityOverride: String?,
+        val pickedQuality: PickedQuality?,
+        val playIntentRevision: Long,
+    )
+
+    private fun startVersionPlayback(index: Int) {
         // A Watch Party plays exactly the room's file; switching versions is refused.
         if (inRoom) return
+        if (index == _uiState.value.selectedVersionIndex || index !in _uiState.value.versions.indices) return
+        // The wait for an AI subtitle's first lines ends here. Its pause must not come
+        // back with the version that plays now when the picked one can't start.
+        if (forgetAiJob()) remoteUnpause()
         val state = _uiState.value
-        val version = state.versions.getOrNull(index) ?: return
-        if (!isRecovery && index == state.selectedVersionIndex) return
-        if (isRecovery) {
-            routeIntentState.recoverVersionSelection(state.contentId)
-        } else {
-            versionPinnedBeforeSwitch = sessionLifecycle.sessionPinsVersion
-            routeIntentState.beginVersionSelection(state.contentId, version.fileId)
-            // Choosing a file drops a picked quality: a quality served by
-            // another version would move playback straight off this one.
-            sessionQualityOverride = null
-            // A pick: once its plan plays, it is a quality change (adoptBufferingQualityPlan).
-            cancelBufferingRestore()
-            lastVersionPick = bufferingPicks.sent(
-                matches = { it.fileId == version.fileId },
-                outstanding = { loadJob?.isActive == true || _uiState.value.isLoading },
+        val version = state.versions[index]
+        val playing = state.versions.getOrNull(state.selectedVersionIndex)?.let { current ->
+            PlayingVersion(
+                state = state,
+                fileId = current.fileId,
+                pinned = sessionLifecycle.sessionPinsVersion,
+                qualityOverride = sessionQualityOverride,
+                pickedQuality = sessionPickedQuality,
+                playIntentRevision = playIntentRevision,
             )
         }
+        routeIntentState.beginVersionSelection(state.contentId, version.fileId)
+        // Choosing a file drops a picked quality: a quality served by
+        // another version would move playback straight off this one.
+        clearSessionQualityOverride()
+        // A pick: once its plan plays, it is a quality change (adoptBufferingQualityPlan).
+        cancelBufferingRestore()
+        lastVersionPick = bufferingPicks.sent(
+            matches = { it.fileId == version.fileId },
+            outstanding = { loadJob?.isActive == true || _uiState.value.isLoading },
+        )
         pendingVersionSwitchCarry = versionSwitchTrackChoices(state)
         val currentVersion = state.versions.getOrNull(state.selectedVersionIndex)
         val carriedAudioIndex = desiredAudio
@@ -7041,8 +8836,7 @@ class PlayerViewModel(
             loadContent(
                 contentId = state.contentId,
                 preferredFileId = version.fileId,
-                // The viewer's pick; the file it was switching from only as pinned as it was.
-                versionChosen = !isRecovery || versionPinnedBeforeSwitch,
+                versionChosen = true,
                 // A catalog ordinal belongs to one file. Carry only an
                 // explicit choice that semantically resolves on the target;
                 // otherwise let that file's persisted/language/default chain
@@ -7056,43 +8850,35 @@ class PlayerViewModel(
                 resumePositionOverride = state.position,
                 suppressResumeRewind = true,
                 preserveRouteIntent = true,
+                onStartRefused = playing?.let { { reason: PlayerMessage -> restorePlayingVersion(it, reason) } },
             )
         }
     }
 
     /**
-     * Handles a failed quality/version switch. The requested version's session
-     * was already stopped.
-     *
-     * On the FIRST failure ([isRecovery] false) we surface a dismissable pill
-     * and restart the version that was playing via
-     * [startVersionPlayback]`(previousIndex, isRecovery = true)`. If that
-     * recovery restart ALSO fails ([isRecovery] true) the player is genuinely
-     * dead — no session, stale streamUrl — so we raise a persistent error
-     * screen (pre-PR behavior) rather than a transient pill that leaves a
-     * black player behind.
+     * The picked version could not start, and [playing] has already been stopped
+     * for it: say why and start that one again as it was. If it can't start
+     * either, its load shows the error screen as any other does.
      */
-    private fun failVersionSwitch(previousIndex: Int, rawReason: String, isRecovery: Boolean) {
-        if (isRecovery) {
-            versionSwitchMessageJob?.cancel()
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    versionSwitchMessage = null,
-                    error = PlayerMessage.Res(CommonR.string.player_error_versionSwitchFailed, listOf(rawReason)),
-                )
-            }
-            return
-        }
-        showVersionSwitchMessage(humanizeVersionSwitchFailure(rawReason))
-        // The pick failed; the restart below plays the version that was playing.
+    private fun restorePlayingVersion(playing: PlayingVersion, reason: PlayerMessage) {
+        val state = playing.state
+        showVersionSwitchMessage(reason)
         bufferingPicks.refused(lastVersionPick)
-        val versions = _uiState.value.versions
-        if (previousIndex in versions.indices) {
-            startVersionPlayback(previousIndex, isRecovery = true)
-        } else {
-            _uiState.update { it.copy(isLoading = false) }
-        }
+        routeIntentState.recoverVersionSelection(state.contentId)
+        sessionQualityOverride = playing.qualityOverride
+        sessionPickedQuality = playing.pickedQuality
+        pendingVersionSwitchCarry = versionSwitchTrackChoices(state)
+        loadContent(
+            contentId = state.contentId,
+            preferredFileId = playing.fileId,
+            versionChosen = playing.pinned,
+            // The same file, so the track that played is named by its own index.
+            initialAudioTrackIndex = selectedServerAudioTrackIndex(state.selectedAudioIndex, state.audioTracks),
+            resumePositionOverride = state.position,
+            suppressResumeRewind = true,
+            preserveRouteIntent = true,
+            preservePaused = if (playIntentRevision == playing.playIntentRevision) state.isPaused else _uiState.value.isPaused,
+        )
     }
 
     /**
@@ -7110,15 +8896,6 @@ class PlayerViewModel(
         }
     }
 
-    private fun humanizeVersionSwitchFailure(raw: String): PlayerMessage = when {
-        raw.contains("No lower resolution version", ignoreCase = true) ->
-            PlayerMessage.Res(CommonR.string.player_notice_qualityUnavailable)
-        raw.contains("transcod", ignoreCase = true) ->
-            PlayerMessage.Res(CommonR.string.player_notice_qualityNoTranscoding)
-        raw.isBlank() -> PlayerMessage.Res(CommonR.string.player_notice_qualitySwitchFailed)
-        else -> PlayerMessage.Res(CommonR.string.player_notice_qualitySwitchFailedReason, listOf(raw))
-    }
-
     /** Dismisses the transient version-switch message. */
     fun dismissVersionSwitchMessage() {
         versionSwitchMessageJob?.cancel()
@@ -7133,6 +8910,11 @@ class PlayerViewModel(
         }
     }
 
+    fun showControls() {
+        _uiState.update { it.copy(showControls = true) }
+        scheduleControlsHide()
+    }
+
     /**
      * Holds the controls on screen while the seek bar is dragged: an auto-hide
      * mid-drag would remove the bar and drop the seek. The timer restarts when
@@ -7144,9 +8926,52 @@ class PlayerViewModel(
         scheduleControlsHide()
     }
 
+    /**
+     * Holds the controls while a menu is open, so closing it returns to them
+     * with their full time instead of to a bare picture. Moving from one menu
+     * to another counts as one open menu.
+     */
+    fun onMenuOpenChanged(open: Boolean) {
+        if (menuOpen == open) return
+        menuOpen = open
+        if (open) controlsHideJob?.cancel() else showControls()
+    }
+
+    /** Queues where the title on screen ended. A room title change does it once, before the state names the next title. */
+    private fun submitFinalPosition() {
+        // A channel play never touches where the title resumes.
+        if (!writesLibraryState) return
+        if (roomTitleChange?.isCompleted == false) return
+        val state = _uiState.value
+        val cid = state.contentId.takeIf { it.isNotBlank() }
+        val fid = currentFileId()
+        val scope = finalPositionScope
+        val runStartedAtMs = localPlaybackRunStartedAtMs
+        // A sequenced stream is the server's to track: clear older local samples,
+        // such as a download position still queued, so they stop overriding it.
+        val serverTrackedAtMs = if (runStartedAtMs == null) {
+            playbackSessionManager.serverTrackedExitTime(ownedSessionId, currentRoomContext)
+        } else null
+        if ((runStartedAtMs != null || serverTrackedAtMs != null) && scope != null && cid != null && fid != null) {
+            finalPlaybackPositionWriter.submit(
+                FinalPlaybackPosition(
+                    scope = scope,
+                    contentId = cid,
+                    fileId = fid,
+                    positionSeconds = state.position,
+                    durationSeconds = state.duration.takeIf { it > 0.0 },
+                    serverTrackedAtMs = serverTrackedAtMs,
+                    runStartedAtMs = runStartedAtMs,
+                    reachedEndCredits = reachedEndCredits(state.position),
+                )
+            )
+        }
+    }
+
     /** Called when the user exits the player. */
     fun onExit() {
         if (!exitPrepared.compareAndSet(false, true)) return
+        recordSeriesPlaybackReturn()
         nextUpTransitionGate.cancel()
         routeIntentState.clear()
         resetPlaybackRecoveryState()
@@ -7168,8 +8993,9 @@ class PlayerViewModel(
         // point: reading UI first inside it names the predecessor, the lifecycle
         // rightly refuses to stop a session it no longer owns, and the one-shot
         // gate stops onCleared from trying again. The replacement runs on.
-        val ownedSessionId = retainedOwnedSessionId ?: _uiState.value.sessionId
+        val ownedSessionId = ownedSessionId
         retainedOwnedSessionId = ownedSessionId
+        if (ownedSessionId != null) lifecycleTeardown.announceStop()
         viewModelScope.launch {
             mobileSubtitleTransactions.persistCommittedSelectionAndFlush()
             // Never unqualified. A null expectedSessionId disables the ownership
@@ -7178,29 +9004,7 @@ class PlayerViewModel(
             // business stopping anyone's.
             ownedSessionId?.let { lifecycleTeardown.stopOrdered(expectedSessionId = it) }
         }
-        val state = _uiState.value
-        val cid = state.contentId.takeIf { it.isNotBlank() }
-        val fid = currentFileId()
-        val scope = finalPositionScope
-        val runStartedAtMs = localPlaybackRunStartedAtMs
-        // A sequenced stream is the server's to track: clear older local samples,
-        // such as a download position still queued, so they stop overriding it.
-        val serverTrackedAtMs = System.currentTimeMillis()
-            .takeIf { runStartedAtMs == null && ownedSessionId?.let(playbackSessionManager::isSequenced) == true }
-        if ((runStartedAtMs != null || serverTrackedAtMs != null) && scope != null && cid != null && fid != null) {
-            finalPlaybackPositionWriter.submit(
-                FinalPlaybackPosition(
-                    scope = scope,
-                    contentId = cid,
-                    fileId = fid,
-                    positionSeconds = state.position,
-                    durationSeconds = state.duration.takeIf { it > 0.0 },
-                    serverTrackedAtMs = serverTrackedAtMs,
-                    runStartedAtMs = runStartedAtMs,
-                    reachedEndCredits = reachedEndCredits(state.position),
-                )
-            )
-        }
+        submitFinalPosition()
         controlsHideJob?.cancel()
         introObserverJob?.cancel()
         segmentObserverJob?.cancel()
@@ -7225,9 +9029,33 @@ class PlayerViewModel(
         }
     }
 
+    /** Hands the series page the episode to land on. Runs before [onExit] clears the state it reads. */
+    private fun recordSeriesPlaybackReturn() {
+        val openedUnder = openedUnderIdentity ?: return
+        val state = _uiState.value
+        val seriesId = state.seriesId?.takeIf { it.isNotBlank() && state.contentId.isNotBlank() }
+        val next = state.nextEpisode?.let { SeriesPlaybackReturn.Episode(it.contentId, it.seasonNumber) }
+        // While the next episode loads, the state already names it but still
+        // has the season of the one before.
+        val current = next?.takeIf { it.contentId == state.contentId }
+            ?: SeriesPlaybackReturn.Episode(state.contentId, state.seasonNumber)
+        seriesPlaybackReturns?.record(
+            seriesId?.let {
+                SeriesPlaybackReturn(
+                    seriesId = it,
+                    episode = current,
+                    // A shuffle's or a Watch Party's next pick is not the series' next episode.
+                    finished = reachedCreditsOrEnd && !isShufflePick && !inRoom,
+                    next = next.takeIf { episode -> episode != current },
+                )
+            },
+            openedUnder,
+        )
+    }
+
     private fun scheduleControlsHide() {
         controlsHideJob?.cancel()
-        if (scrubbing) return
+        if (scrubbing || menuOpen) return
         controlsHideJob = viewModelScope.launch {
             delay(CONTROLS_AUTO_HIDE_MS)
             val state = _uiState.value
@@ -7293,10 +9121,13 @@ class PlayerViewModel(
     private suspend fun tryLocalPlayback(
         contentId: String,
         preferredFileId: Int?,
+        /** False when the viewer picked [preferredFileId]: a saved copy of another version is not it. */
+        allowOtherFile: Boolean,
         resumePositionOverride: Double?,
         loadOwner: MobilePlayerLoadOwner,
         preservePaused: Boolean? = null,
         loadStartPlayIntentRevision: Long = playIntentRevision,
+        trackChoices: LocalTrackChoices? = null,
     ): Boolean {
         val watchOwner = catalogRepository.captureWatchAuthority()
         if (!ownsLoad(loadOwner)) return false
@@ -7312,6 +9143,7 @@ class PlayerViewModel(
                 profileId = profileId,
                 contentId = contentId,
                 requestedFileId = preferredFileId,
+                allowFallback = allowOtherFile,
             )
         }
         if (!ownsLoad(loadOwner)) return false
@@ -7359,8 +9191,9 @@ class PlayerViewModel(
             )
         val selectedIndex = versions.indexOfFirst { it.fileId == fileId }
             .coerceAtLeast(0)
-        // Markers belong to one file; never borrow another version's.
-        val localVersion = versions.firstOrNull { it.fileId == fileId }
+        // Markers belong to one file; never borrow another version's. Without the
+        // server's row for this file, the ones saved with the download stand in.
+        val serverVersion = watchDetail?.versions?.firstOrNull { it.fileId == fileId }
         // A local position exists only while it is still waiting to reach the
         // server, so it is the newest this device knows; otherwise the server's,
         // and offline the server's last answer this device saved.
@@ -7392,7 +9225,11 @@ class PlayerViewModel(
         } else {
             versions
         }
-        val localSelectedAudio = offlineTracks?.defaultAudioPosition() ?: 0
+        // Another try at the same file goes on with the tracks it failed with.
+        val retained = trackChoices?.takeIf { it.fileId == fileId }
+        val localSelectedAudio = retained?.audioPosition?.takeIf { it in localAudioTracks.indices }
+            ?: offlineTracks?.defaultAudioPosition()
+            ?: 0
         val sidecarSubtitles = withContext(Dispatchers.IO) {
             offlineSidecarSubtitleRows(offlineTracks?.subtitles.orEmpty())
         }
@@ -7403,6 +9240,7 @@ class PlayerViewModel(
             trackChoiceOwner = localTrackChoiceOwner
             localPlaybackRunStartedAtMs = System.currentTimeMillis()
             localEndCreditsStartSeconds = offlineTracks?.endCreditsStartSeconds
+            localIsEpisode = sidecar.mediaType == DownloadMediaType.TvShow.wire
             val mountGeneration = expectNextMediaMount()
             val preservesNextUp = nextUpTransitionGate.expectMount(
                 contentId = contentId,
@@ -7434,6 +9272,7 @@ class PlayerViewModel(
                 playMethod = org.siloserver.silo.model.playback.PlayMethod.DIRECT,
                 playbackPlan = null,
                 requestHeaders = emptyMap(),
+                authorizedMediaOriginSessionId = null,
                 delivery = null,
                 container = sidecar.container,
                 serverUrl = "",   // unused for local files
@@ -7442,10 +9281,10 @@ class PlayerViewModel(
                 mediaMountGeneration = mountGeneration,
                 position = startPos,
                 bufferedPosition = 0.0,
-                duration = watchDetail?.versions?.firstOrNull { v -> v.fileId == fileId }?.duration
+                duration = serverVersion?.duration
                     ?: sidecar.durationSeconds
                     ?: 0.0,
-                serverDuration = watchDetail?.versions?.firstOrNull { v -> v.fileId == fileId }?.duration
+                serverDuration = serverVersion?.duration
                     ?: sidecar.durationSeconds
                     ?: 0.0,
                 isPlaying = !resolvedPaused,
@@ -7465,11 +9304,11 @@ class PlayerViewModel(
                 localSubtitleMountIdentity = null,
                 subtitleApplying = false,
                 offlineAudioByPosition = offlineAudioByPosition,
-                intro = localVersion?.intro,
-                credits = localVersion?.credits,
-                recap = localVersion?.recap,
-                preview = localVersion?.preview,
-                markerSegments = localVersion?.markerSegments,
+                intro = serverVersion?.intro,
+                credits = serverVersion?.credits,
+                recap = serverVersion?.recap,
+                preview = serverVersion?.preview,
+                markerSegments = if (serverVersion != null) serverVersion.markerSegments else offlineTracks?.markers,
                 chapters = versions[selectedIndex].chapters.orEmpty().ifEmpty { sidecar.chapters.orEmpty() },
                 seriesId = watchDetail?.seriesId,
                 seasonNumber = watchDetail?.seasonNumber,
@@ -7478,9 +9317,12 @@ class PlayerViewModel(
                 showUpNext = it.showUpNext && preservesNextUp,
                 isNextUpTransitioning = preservesNextUp,
                 upNextVideoEnded = it.upNextVideoEnded && preservesNextUp,
+                upNextOverCredits = false,
+                upNextEarlyEnd = null,
                 upNextCountdownSeconds = null,
                 preferredAudioLanguage = null,
                 preferredTextLanguage = null,
+                offlineSubtitleLanguage = subtitlePreferences.preferredLanguage,
                 subtitleRefreshNonce = 0,
                 )
             }
@@ -7488,6 +9330,7 @@ class PlayerViewModel(
                 contentId = contentId,
                 mountGeneration = mountGeneration,
                 preferences = subtitlePreferences,
+                retained = retained?.subtitle,
             )
             mobileSubtitleTransactions.resetContent(
                 context = mobileSubtitleContext(_uiState.value),
@@ -7518,6 +9361,8 @@ class PlayerViewModel(
         // current. That is precisely the session a replacement screen may have
         // just adopted.
         val clearedSessionId = retainedOwnedSessionId ?: _uiState.value.sessionId
+        org.siloserver.silo.common.player.LiveSeekLimit.release(this)
+        playbackSessionManager.detachDirectRecoveryTarget(directRecovery)
         org.siloserver.silo.common.player.debug.PlaybackDebugState.screenError = null
         org.siloserver.silo.common.player.ActivePlaybackFile.clear(_uiState.value.mediaFileId)
         loadOwners.invalidate()
@@ -7558,6 +9403,8 @@ class PlayerViewModel(
         val contentId: String,
         val mountGeneration: Long,
         val preferences: OfflineSubtitlePreferences,
+        /** What this file showed before a retry, Off included; it replaces the auto-selection. */
+        val retained: SubtitleIdentity? = null,
         val embeddedTracks: List<MountedSubtitleTrack>? = null,
         val autoSelectionPending: Boolean = true,
     )
@@ -7603,25 +9450,36 @@ class PlayerViewModel(
         localSubtitleState = current.copy(autoSelectionPending = false)
 
         val published = _uiState.value
+        val identity = current.retained
+            ?.takeIf { resolveMobileSubtitleOrdinal(it, published.subtitleTracks) != null }
+            ?: autoSelectedLocalSubtitle(published, current.preferences)
+            ?: return
+        if (identity == published.committedSubtitleIdentity) return
+        Log.i(TAG, "local subtitle selection applied")
+        mobileSubtitleTransactions.updatePlaybackContext(mobileSubtitleContext(published))
+        mobileSubtitleTransactions.select(identity)
+    }
+
+    private fun autoSelectedLocalSubtitle(
+        published: PlayerUiState,
+        preferences: OfflineSubtitlePreferences,
+    ): SubtitleIdentity? {
         val selection = resolveMobileAutoSubtitleSelection(
             audioTracks = published.audioTracks,
             selectedAudioIndex = published.selectedAudioIndex,
             subtitles = published.subtitleTracks,
-            preferredLanguage = current.preferences.preferredLanguage,
-            subtitleMode = current.preferences.mode,
-            showForcedSubtitles = current.preferences.showForced,
+            preferredLanguage = preferences.preferredLanguage,
+            subtitleMode = preferences.mode,
+            showForcedSubtitles = preferences.showForced,
+            fallbackLanguage = preferences.fallbackLanguage,
         )
-        val identity = when (selection) {
+        return when (selection) {
             is MobileSubtitleAutoSelection.Select ->
                 published.subtitleTracks.getOrNull(selection.ordinal)?.let(::mobileSubtitleIdentity)
             MobileSubtitleAutoSelection.Disable,
             MobileSubtitleAutoSelection.NoChange,
             -> null
-        } ?: return
-        if (identity == published.committedSubtitleIdentity) return
-        Log.i(TAG, "local subtitle auto-selection applied")
-        mobileSubtitleTransactions.updatePlaybackContext(mobileSubtitleContext(published))
-        mobileSubtitleTransactions.select(identity)
+        }
     }
 
     /**
@@ -7634,7 +9492,8 @@ class PlayerViewModel(
     private suspend fun offlineSubtitlePreferences(
         watchDetail: org.siloserver.silo.model.catalog.WatchDetail?,
     ): OfflineSubtitlePreferences {
-        val language = watchDetail?.effectiveSubtitleLanguage.orNullIfBlank()
+        // Empty is the viewer's own None, which the profile's language must not replace.
+        val language = watchDetail?.effectiveSubtitleLanguage
         val mode = watchDetail?.effectiveSubtitleMode.orNullIfBlank()
         val forced = watchDetail?.effectiveShowForcedSubtitles
         val profile = if (language == null || mode == null || forced == null) {
@@ -7644,9 +9503,14 @@ class PlayerViewModel(
             null
         }
         return OfflineSubtitlePreferences(
-            preferredLanguage = language ?: profile?.subtitleLanguage.orNullIfBlank(),
+            preferredLanguage = (language ?: profile?.subtitleLanguage).orNullIfBlank(),
             mode = mode ?: profile?.subtitleMode.orNullIfBlank(),
             showForced = forced ?: profile?.showForcedSubtitles ?: true,
+            fallbackLanguage = if (watchDetail != null) {
+                watchDetail.effectiveSubtitleFallbackLanguage
+            } else {
+                profile?.subtitleFallbackLanguage
+            }.orNullIfBlank(),
         )
     }
 
