@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.siloserver.silo.model.section.ResolvedSection
 
 /**
- * Omniplay "Not interested": the movies and series the active profile never
+ * OmniPlay Media "Not interested": the movies and series the active profile never
  * wants suggested. Home and For You leave them out of every row, together with
  * a hidden series' episodes. The apps load and save the list.
  */

@@ -36,7 +36,7 @@ import org.siloserver.silo.repository.MembershipActions
 import org.siloserver.silo.repository.port.MembershipPort
 
 /**
- * Omniplay folders ("Christmas movies"): the profile's own hand-picked Silo
+ * OmniPlay Media folders ("Christmas movies"): the profile's own hand-picked Silo
  * collections, so they are on every device and on the web. Adding a title to
  * the Watchlist or Favorites offers to put it in one; the Folders button on
  * those lists opens and manages them.

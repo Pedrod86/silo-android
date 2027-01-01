@@ -47,7 +47,7 @@ data class ThemeTarget(
 )
 
 /**
- * Omniplay: finds a title's theme music. Silo's own theme comes first, then
+ * OmniPlay Media: finds a title's theme music. Silo's own theme comes first, then
  * the one a connected Plex, Emby or Jellyfin server holds for the same title.
  */
 object ShowThemes {
@@ -184,7 +184,7 @@ data class OnlineTheme(val videoId: String, val title: String, val loop: Boolean
 data class TitleTheme(val audio: ThemeSelection? = null, val online: OnlineTheme? = null)
 
 /**
- * Omniplay: [own], the theme Silo sent for the [detail] on screen, else the one
+ * OmniPlay Media: [own], the theme Silo sent for the [detail] on screen, else the one
  * a connected Plex, Emby or Jellyfin server has for the same show or film, else
  * the one YouTube has.
  */
@@ -215,7 +215,7 @@ fun rememberTitleTheme(own: ThemeSelection?, detail: ItemDetail?): TitleTheme {
 private const val SETTLE_MS = 800L
 
 /**
- * Omniplay: plays the theme of the show being searched for. On TV that is the
+ * OmniPlay Media: plays the theme of the show being searched for. On TV that is the
  * highlighted title when there is one ([focused]). Obeys the Theme Music
  * setting, and fades out when the search page leaves the screen.
  */

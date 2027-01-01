@@ -212,7 +212,7 @@ fun ItemDetailScreen(
     val themeMusic = koinInject<ThemeMusicService>()
     val titleTheme = org.siloserver.silo.common.plus.rememberTitleTheme(rememberDetailThemes(state), state.detail)
     DetailThemeMusic(themeMusic, titleTheme.audio)
-    // Omniplay: a theme from YouTube plays in the hero.
+    // OmniPlay Media: a theme from YouTube plays in the hero.
     val themeVideo = org.siloserver.silo.common.plus.rememberThemeVideo(themeMusic, titleTheme.online, tv = false)
     val shuffleLauncher = org.siloserver.silo.android.ui.screens.shuffle.rememberShuffleLauncher(onShuffleStarted)
     val seriesRedirect = remember(state.detail, allowSeriesRedirect) {
@@ -336,7 +336,7 @@ fun ItemDetailScreen(
         mutableStateOf<org.siloserver.silo.model.download.DownloadSizeEstimate?>(null)
     }
     var showDownloadQualityPicker by remember { mutableStateOf(false) }
-    // Omniplay: the version-then-quality download sheet (versions + what to do with the choice).
+    // OmniPlay Media: the version-then-quality download sheet (versions + what to do with the choice).
     var plusDownloadVersions by remember { mutableStateOf<List<FileVersion>>(emptyList()) }
     var plusDownloadStart by remember { mutableStateOf<((FileVersion, DownloadQuality) -> Unit)?>(null) }
     val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(
@@ -413,7 +413,7 @@ fun ItemDetailScreen(
     }
 
     /**
-     * Omniplay: a fresh download asks which version and which quality: each
+     * OmniPlay Media: a fresh download asks which version and which quality: each
      * version's original, then only the smaller copies below it. With one
      * version and nothing to transcode to, it starts straight away.
      */
@@ -496,7 +496,7 @@ fun ItemDetailScreen(
             state.error != null -> "error"
             else -> "loading"
         }
-        // Omniplay: "Missing metadata" on movie and series pages, for admins.
+        // OmniPlay Media: "Missing metadata" on movie and series pages, for admins.
         val canFixMetadata by produceState(false) { value = org.siloserver.silo.common.plus.MissingMetadata.canUse() }
         val metadataDetail = state.detail
         val fixMetadata: (() -> Unit)? = metadataDetail
@@ -508,7 +508,7 @@ fun ItemDetailScreen(
                     }
                 }
             }
-        // Omniplay: thumbs down hides a movie or series from Home and For You.
+        // OmniPlay Media: thumbs down hides a movie or series from Home and For You.
         val notInterested = metadataDetail?.takeIf { it.type == "movie" || it.type == "series" }?.let { d ->
             val hidden = org.siloserver.silo.common.plus.SiloPlusNotInterested.isHidden(d.contentId)
             NotInterestedAction(hidden) { org.siloserver.silo.common.plus.SiloPlusNotInterested.set(context, d.contentId, d.title, !hidden) }

@@ -53,7 +53,7 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Omniplay: themes for titles that have none on Silo or a connected server.
+ * OmniPlay Media: themes for titles that have none on Silo or a connected server.
  *
  * ThemerrDB (github.com/LizardByte/ThemerrDB) is a community list that maps
  * TMDB IDs to the title's theme on YouTube. It needs no key.
@@ -115,7 +115,7 @@ class ThemeVideo internal constructor(val theme: OnlineTheme, internal val tv: B
 val LocalThemeVideo = compositionLocalOf<ThemeVideo?> { null }
 
 /**
- * Omniplay: [theme] while this page may play it. It ends when the theme does,
+ * OmniPlay Media: [theme] while this page may play it. It ends when the theme does,
  * when the page leaves the screen, and when anything else starts playing.
  */
 @Composable
@@ -134,7 +134,7 @@ fun rememberThemeVideo(service: ThemeMusicService, theme: OnlineTheme?, tv: Bool
 }
 
 /**
- * Omniplay: [video] in YouTube's own player, as part of a title page's banner.
+ * OmniPlay Media: [video] in YouTube's own player, as part of a title page's banner.
  * YouTube requires the player to stay in view, at least 200 by 200, with
  * nothing drawn over it, so the banner gives it a place of its own. On TV it
  * never takes the remote's focus; on a phone it has a way to stop it.

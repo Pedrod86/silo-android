@@ -6,11 +6,11 @@ import org.siloserver.silo.common.emby.MediaServersActivity
 import org.siloserver.silo.common.plugins.PluginAppsActivity
 import org.siloserver.silo.model.navigation.MediaModeCapabilities
 
-/** Omniplay tabs that open their own screen instead of a tab page. */
+/** OmniPlay Media tabs that open their own screen instead of a tab page. */
 val Tab.isPlusScreen: Boolean
     get() = this == Tab.LiveTv || this == Tab.MediaServers
 
-/** Opens a Omniplay screen tab. */
+/** Opens a OmniPlay Media screen tab. */
 fun Tab.openPlusScreen(context: Context) {
     when (this) {
         Tab.LiveTv -> PluginAppsActivity.startLiveTv(context)
@@ -20,7 +20,7 @@ fun Tab.openPlusScreen(context: Context) {
 }
 
 /**
- * Omniplay bottom bar: Home · Libraries · Live TV · Servers. For You,
+ * OmniPlay Media bottom bar: Home · Libraries · Live TV · Servers. For You,
  * Calendar and Downloads move to the profile menu; while one of them is open
  * (or the app starts offline on Downloads) it shows in the bar too, so the
  * bar always has the current page. Live TV can be hidden (Themes & fonts › Menu).

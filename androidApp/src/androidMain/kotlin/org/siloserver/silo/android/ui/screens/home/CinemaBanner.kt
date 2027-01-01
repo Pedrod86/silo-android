@@ -46,7 +46,7 @@ import org.siloserver.silo.common.plus.SiloPlusCinema
 private const val SlideMillis = 7_000L
 
 /**
- * Omniplay: the banner at the top of Home, films in cinemas now and coming
+ * OmniPlay Media: the banner at the top of Home, films in cinemas now and coming
  * soon. It moves on by itself, can be swiped, and a tap plays the trailer.
  */
 @Composable

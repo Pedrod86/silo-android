@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Omniplay "Clear cache": deletes what the app can fetch again (pictures, web
+ * OmniPlay Media "Clear cache": deletes what the app can fetch again (pictures, web
  * page files, opened books, update files). Sign-ins, settings and downloads
  * live elsewhere and are not touched.
  */

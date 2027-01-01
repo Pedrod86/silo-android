@@ -35,7 +35,7 @@ class ThemeMusicCoordinator(
      */
     private val otherAudioActive: () -> Boolean = { false },
     private val timeSource: TimeSource = TimeSource.Monotonic,
-    /** Omniplay: whether a theme comes from another server, so Silo's [capability] has no say in it. */
+    /** OmniPlay Media: whether a theme comes from another server, so Silo's [capability] has no say in it. */
     private val fromOtherServer: (ThemeSelection) -> Boolean = { false },
 ) {
     private var enabled = false

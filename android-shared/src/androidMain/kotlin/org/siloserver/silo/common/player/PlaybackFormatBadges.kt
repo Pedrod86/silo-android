@@ -14,7 +14,7 @@ import org.siloserver.silo.model.playback.PlaybackExecutionPlan
 data class AudioFormatHint(val codec: String?, val description: String)
 
 /**
- * Omniplay: the short labels the players show for what is playing, such as
+ * OmniPlay Media: the short labels the players show for what is playing, such as
  * "4K", "Dolby Vision", "Dolby Atmos" or "Dolby Digital+", "5.1".
  *
  * They describe the stream as it plays, not the file on the server: a Dolby

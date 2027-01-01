@@ -22,7 +22,7 @@ import androidx.compose.ui.graphics.toArgb
 import org.siloserver.silo.common.plus.SiloPlusThemes
 
 /**
- * Omniplay "Media Servers": Emby, Jellyfin and Plex in one place, each with
+ * OmniPlay Media "Media Servers": Emby, Jellyfin and Plex in one place, each with
  * whether you're signed in. Picking one opens it, or its sign-in (server
  * address, username and password; Plex also takes a link code).
  */
@@ -47,7 +47,7 @@ class MediaServersActivity : Activity() {
         }
         col.addView(text(if (isTv) 28f else 24f, bold = true).apply { text = "Media Servers" })
         col.addView(text(14f, muted = true).apply {
-            text = "Your Silo servers, Emby, Jellyfin, Plex and Tofa, and network shares, all in Omniplay. Add as many Silo servers as you like and switch between them here."
+            text = "Your Silo servers, Emby, Jellyfin, Plex and Tofa, and network shares, all in OmniPlay Media. Add as many Silo servers as you like and switch between them here."
             setPadding(0, dp(6), 0, dp(16))
         })
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -65,7 +65,7 @@ class MediaServersActivity : Activity() {
         val focusKind = (currentFocus?.tag as? String) ?: intent.getStringExtra(EXTRA_KIND)
         list.removeAllViews()
         var toFocus: View? = null
-        // Omniplay "Silo servers": every saved Silo server, switched to in one tap.
+        // OmniPlay Media "Silo servers": every saved Silo server, switched to in one tap.
         list.addView(sectionLabel("Silo servers"))
         org.siloserver.silo.common.plus.SiloPlusSiloServers.rows().forEach { silo ->
             val tagId = "silo-${silo.server.id}"
@@ -91,7 +91,7 @@ class MediaServersActivity : Activity() {
                 setTextColor(p.primary.toArgb())
             },
             title = "Add a Silo server",
-            subtitle = "Keep several Silo servers in Omniplay and switch between them here",
+            subtitle = "Keep several Silo servers in OmniPlay Media and switch between them here",
             action = "Add  ›",
         ) { org.siloserver.silo.common.plus.SiloPlusSiloServers.add(this) }
         list.addView(addSilo, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(18) })
@@ -147,7 +147,7 @@ class MediaServersActivity : Activity() {
             }
             if (kind == focusKind) toFocus = row
         }
-        // Omniplay network shares: films and shows straight off a NAS or computer.
+        // OmniPlay Media network shares: films and shows straight off a NAS or computer.
         val shares = org.siloserver.silo.common.plus.shares.RemoteLocations.all(this).size
         val sharesRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

@@ -162,7 +162,7 @@ fun TvWatchlistScreen(
     )
 }
 
-/** Omniplay: the Watchlist or Favorites section of the Movies and TV Shows tabs, only that kind of title. */
+/** OmniPlay Media: the Watchlist or Favorites section of the Movies and TV Shows tabs, only that kind of title. */
 @Composable
 internal fun TvLibraryPersonalGrid(
     favorites: Boolean,
@@ -369,7 +369,7 @@ private fun PersonalGrid(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     onInitialContentFocus: () -> Unit,
-    /** Omniplay: films not out yet that the viewer saved from Home; shown above the grid. */
+    /** OmniPlay Media: films not out yet that the viewer saved from Home; shown above the grid. */
     cinemaFilms: List<SiloPlusCinema.Movie> = emptyList(),
 ) {
     val startPadding = tvPageStartPadding()
@@ -690,7 +690,7 @@ private fun PersonalControlHeader(
             onClearFilters = onClearFilters,
             sortPillFocusRequester = sortPillFocusRequester,
         )
-        // Omniplay: the viewer's own folders (Christmas movies and so on).
+        // OmniPlay Media: the viewer's own folders (Christmas movies and so on).
         val context = androidx.compose.ui.platform.LocalContext.current
         TvFilterChip(
             text = "Folders",
@@ -721,7 +721,7 @@ private fun PersonalControlHeader(
     }
 }
 
-/** Omniplay: the active profile's saved cinema films; child and age-limited profiles get none. */
+/** OmniPlay Media: the active profile's saved cinema films; child and age-limited profiles get none. */
 @Composable
 private fun rememberCinemaWatchlist(): List<SiloPlusCinema.Movie> {
     val profiles: ActiveProfileStore = koinInject()

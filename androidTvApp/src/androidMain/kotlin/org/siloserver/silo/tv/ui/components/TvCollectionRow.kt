@@ -106,7 +106,7 @@ internal fun SectionCollectionCard.tvMarqueeItem(): SectionItem = SectionItem(
     contentId = TvCollectionMarqueeIdPrefix + rowKey,
     type = "collection",
     title = title,
-    // Omniplay: a cinema film says when it is out and what it is about.
+    // OmniPlay Media: a cinema film says when it is out and what it is about.
     overview = SiloPlusCinema.description(this),
     posterUrl = posterUrl?.takeIf { it.isNotBlank() },
     posterThumbhash = posterThumbhash?.takeIf { it.isNotBlank() },
@@ -153,7 +153,7 @@ internal fun TvCollectionRow(
     showHeader: Boolean = true,
     /** Up from any card, as [TvMediaRow]'s: return true to consume it. */
     onDirectionUp: (() -> Boolean)? = null,
-    /** Omniplay: a card's second line, in place of its count. */
+    /** OmniPlay Media: a card's second line, in place of its count. */
     subtitleFor: (SectionCollectionCard) -> String? = { null },
 ) {
     if (collections.isEmpty()) return
@@ -246,7 +246,7 @@ internal fun TvCollectionRow(
                         subtitle = subtitle,
                         width = posterWidth,
                         onClick = { onCollectionClick(card, index) },
-                        // Omniplay: a cinema film offers its trailer or the Watchlist.
+                        // OmniPlay Media: a cinema film offers its trailer or the Watchlist.
                         menu = if (SiloPlusCinema.isCard(card)) {
                             TvMediaCardActions(
                                 onPlay = { onCollectionClick(card, index) },

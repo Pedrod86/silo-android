@@ -1,15 +1,15 @@
-name: Sync Omniplay with Silo
+name: Sync OmniPlay Media with Silo
 
 # Every Monday (or from the Actions tab), merge Silo's latest Android code
-# into the silo-plus branch so Omniplay keeps every upstream fix, then publish
-# a new Omniplay release (next patch version), which the apps offer as an
+# into the silo-plus branch so OmniPlay Media keeps every upstream fix, then publish
+# a new OmniPlay Media release (next patch version), which the apps offer as an
 # in-app update.
 #
 # GitHub runs schedules, and shows the Run button, only for workflows on the
 # default branch. The copy on main is therefore the one that runs; keep the
 # copy on silo-plus the same.
 #
-# If the merge conflicts with Omniplay's own changes, nothing is pushed: the
+# If the merge conflicts with OmniPlay Media's own changes, nothing is pushed: the
 # run fails and lists the files, so the conflict can be fixed by hand.
 #
 # Optional: a SYNC_TOKEN secret (a personal access token with "repo" and
@@ -49,14 +49,14 @@ jobs:
       - name: Merge Silo's latest code
         id: merge
         run: |
-          git config user.name "Omniplay sync"
+          git config user.name "OmniPlay Media sync"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git remote add upstream https://github.com/Silo-Server/silo-android.git
           git fetch --no-tags upstream main
           before=$(git rev-parse HEAD)
           upstream=$(git rev-parse --short upstream/main)
           if git merge-base --is-ancestor upstream/main HEAD; then
-            echo "Omniplay already has Silo $upstream."
+            echo "OmniPlay Media already has Silo $upstream."
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -71,14 +71,14 @@ jobs:
             files=$(git diff --name-only --diff-filter=U)
             git merge --abort
             {
-              echo "### Silo $upstream conflicts with Omniplay"
+              echo "### Silo $upstream conflicts with OmniPlay Media"
               echo
               echo "These files changed in both. Merge them by hand on the silo-plus branch:"
               echo
               echo "$files" | sed 's/^/- `/; s/$/`/'
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "::error::Silo's latest code conflicts with Omniplay in: $(echo $files | tr '\n' ' ')"
-            gh issue create --title "Omniplay sync: conflict with Silo $upstream" \
+            echo "::error::Silo's latest code conflicts with OmniPlay Media in: $(echo $files | tr '\n' ' ')"
+            gh issue create --title "OmniPlay Media sync: conflict with Silo $upstream" \
               --body "$(printf "The weekly sync couldn't merge Silo's latest code. Files changed in both:\n\n%s\n" "$files")" 2>/dev/null || true
             exit 1
           fi
@@ -96,7 +96,7 @@ jobs:
             exit 1
           fi
 
-      - name: Publish the next Omniplay release
+      - name: Publish the next OmniPlay Media release
         if: steps.merge.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.release != 'false')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -106,6 +106,6 @@ jobs:
           [ -z "$latest" ] && latest=1.0.0
           IFS=. read -r major minor patch <<< "$latest"
           next="$major.$minor.$((patch + 1))"
-          echo "Publishing Omniplay $next"
+          echo "Publishing OmniPlay Media $next"
           gh workflow run silo-plus.yml --ref silo-plus -f release="$next"
-          echo "Started the Omniplay $next build." >> "$GITHUB_STEP_SUMMARY"
+          echo "Started the OmniPlay Media $next build." >> "$GITHUB_STEP_SUMMARY"

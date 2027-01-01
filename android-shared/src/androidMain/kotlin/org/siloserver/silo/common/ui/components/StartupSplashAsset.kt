@@ -24,7 +24,7 @@ import org.siloserver.silo.common.plus.SiloPlusSeasons
  */
 @RawRes
 fun startupSplashRes(context: Context, portrait: Boolean = false): Int {
-    // Omniplay: at Christmas the logo wears a Santa hat (same timing).
+    // OmniPlay Media: at Christmas the logo wears a Santa hat (same timing).
     val christmas = !startupSplashFillsScreen(context)
     return when {
         portrait && !christmas -> R.raw.startup_splash_portrait
@@ -34,7 +34,7 @@ fun startupSplashRes(context: Context, portrait: Boolean = false): Int {
 }
 
 /**
- * Omniplay: the server hall splash is a full scene, so it fills the screen. The
+ * OmniPlay Media: the server hall splash is a full scene, so it fills the screen. The
  * Christmas one is a logo on black, made for the small centred box.
  */
 fun startupSplashFillsScreen(context: Context): Boolean {

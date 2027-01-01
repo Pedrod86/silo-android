@@ -106,7 +106,7 @@ fun TvHomeScreen(
     val normalizedSections = remember(state.sections, homeCollectionLibraryIds) {
         state.sections.normalizeTvHomeSections().withTvShownCollections(homeCollectionLibraryIds)
     }
-    // Omniplay: recently watched live channels and Continue watching on your
+    // OmniPlay Media: recently watched live channels and Continue watching on your
     // media servers lead Home; both follow you across devices.
     val liveTvContext = androidx.compose.ui.platform.LocalContext.current
     val liveRecents by remember(liveTvContext) {
@@ -120,7 +120,7 @@ fun TvHomeScreen(
         onPauseOrDispose { }
     }
     val showLiveTv = org.siloserver.silo.common.plus.SiloPlusThemes.showLiveTv
-    // Omniplay: films in cinemas lead Home, so they fill the big picture at the top.
+    // OmniPlay Media: films in cinemas lead Home, so they fill the big picture at the top.
     val cinemaMovies by remember(liveTvContext) {
         org.siloserver.silo.common.plus.SiloPlusCinema.flow(liveTvContext)
     }.collectAsState()

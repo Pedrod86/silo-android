@@ -21,7 +21,7 @@ import androidx.tv.material3.darkColorScheme
 import org.siloserver.silo.common.plus.SiloPlusThemes
 import org.siloserver.silo.common.ui.components.LocalDefaultArtworkMarkMaxSize
 
-/** Built from the colour tokens, so it follows the Omniplay theme. */
+/** Built from the colour tokens, so it follows the OmniPlay Media theme. */
 private fun siloTvDarkColorScheme() = darkColorScheme(
     primary = SiloPrimary,
     onPrimary = DarkOnPrimary,
@@ -96,7 +96,7 @@ fun SiloTvTheme(
             LocalDensity provides tvDensity,
             LocalDefaultArtworkMarkMaxSize provides TvDefaultArtworkMarkMaxSize,
         ) {
-            // Omniplay screen fit: keep everything inside the part of the
+            // OmniPlay Media screen fit: keep everything inside the part of the
             // screen the TV shows (Themes & fonts → Screen fit).
             val inset = SiloPlusThemes.insetFraction
             if (inset <= 0f) {

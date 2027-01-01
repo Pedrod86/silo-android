@@ -851,7 +851,7 @@ data class NextEpisodeState(
  * offered.
  */
 data class TvShuffleUiState(
-    /** Omniplay: one of the viewer's own channels rather than a shuffle. */
+    /** OmniPlay Media: one of the viewer's own channels rather than a shuffle. */
     val isChannel: Boolean = false,
     /** Null until the shuffle has been read. */
     val scopeLabel: String? = null,
@@ -2902,7 +2902,7 @@ class TvPlayerViewModel(
         finalPositionScope = null
         val loadStartPlayIntentRevision = playIntentRevision
         viewModelScope.launch {
-            // Omniplay: a channel leaves no resume point.
+            // OmniPlay Media: a channel leaves no resume point.
             finalPositionScope = if (shufflePlayback?.isChannel == true) null else finalPlaybackPositionWriter.captureScope()
             val unpublishedReadySession =
                 TvUnpublishedLoadSessionOwnership(::rollbackUnpublishedTvLoadSession)

@@ -9,13 +9,13 @@ import android.net.Uri
 import android.widget.Toast
 
 /**
- * Omniplay: which player Emby, Jellyfin and Plex titles play in.
+ * OmniPlay Media: which player Emby, Jellyfin and Plex titles play in.
  *
  * - Emby / Plex player: the server converts the audio to AAC while the video
  *   is copied untouched, the same thing the Emby and Plex apps do when a
  *   device can't handle a format. This fixes E-AC3 (Dolby Digital Plus),
  *   TrueHD and DTS problems on Fire TV. Default on Fire TV.
- * - Omniplay player: the original file, every track, bitstream per the Audio settings.
+ * - OmniPlay Media player: the original file, every track, bitstream per the Audio settings.
  * - Another app: hands the stream to an installed player (VLC, Kodi, MX Player, Just Player…).
  *
  * The Emby and Plex apps themselves can't be handed a stream by another app;
@@ -35,7 +35,7 @@ object SiloPlusPlayer {
     fun set(context: Context, v: String) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, v).apply()
 
-    /** The player actually used: Auto means the Emby / Plex player on Fire TV, Omniplay elsewhere. */
+    /** The player actually used: Auto means the Emby / Plex player on Fire TV, OmniPlay Media elsewhere. */
     fun mode(context: Context): String = when (val v = setting(context)) {
         AUTO -> if (SiloPlusAudio.isFireTv) SERVER else SILO
         else -> v
@@ -43,7 +43,7 @@ object SiloPlusPlayer {
 
     fun label(v: String, context: Context? = null): String = when (v) {
         SERVER -> "Emby / Plex player (server converts audio)"
-        SILO -> "Omniplay player (original file)"
+        SILO -> "OmniPlay Media player (original file)"
         EXTERNAL -> "Another app (VLC, Kodi, MX Player…)"
         else -> "Auto" + (context?.let { " – " + label(mode(it)).substringBefore(" (") } ?: "")
     }

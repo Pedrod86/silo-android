@@ -354,7 +354,7 @@ fun TvMainShell(
         showAudiobooksTab = runCatching { tvLibraryScopeStore.getShowAudiobooksTab() }.getOrDefault(false)
         showAudiobooksTabResolved = true
     }
-    // Omniplay: For You and Calendar only when switched on in Themes & fonts.
+    // OmniPlay Media: For You and Calendar only when switched on in Themes & fonts.
     val plusShowExtraTabs = org.siloserver.silo.common.plus.SiloPlusThemes.showForYouCalendar
     val plusSideMenu = org.siloserver.silo.common.plus.SiloPlusThemes.tvMenu == "side"
     val visibleRoots = remember(libraries, showAudiobooksTab, plusShowExtraTabs) {
@@ -1286,7 +1286,7 @@ fun TvMainShell(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // Omniplay sidebar menu: leave its strip free on the left.
+                // OmniPlay Media sidebar menu: leave its strip free on the left.
                 .padding(start = if (plusSideMenu) TvPlusRailWidth else 0.dp)
                 .nestedScroll(nestedScrollConnection)
                 .onFocusChanged { contentHasFocus = it.hasFocus }
@@ -1779,7 +1779,7 @@ fun TvMainShell(
                 .zIndex(1f),
         )
 
-        // Omniplay: the menu as a sidebar (Themes & fonts → Menu → Sidebar).
+        // OmniPlay Media: the menu as a sidebar (Themes & fonts → Menu → Sidebar).
         if (plusSideMenu && currentRoute != TvMainRoute.Settings.route && currentRoute != TvMainRoute.RequestDetail.ROUTE) {
             TvPlusSideRail(
                 destinations = visibleRoots,
@@ -1826,7 +1826,7 @@ fun TvMainShell(
         // a collapsed panel is just the library list and it grows rightward when
         // the flyout opens, instead of a fixed slab with dead space.
         val maxPanelWidthDp = TvCascadeSelectorMaxPanelWidth
-        // Omniplay: Live TV's dropdown, persistently composed like For You's.
+        // OmniPlay Media: Live TV's dropdown, persistently composed like For You's.
         run {
             val panel = TvTopMenuPanel.LiveTv
             val active = focusState.openPanel == panel
@@ -2298,7 +2298,7 @@ private fun TvProfileDropdown(
         }
         // The server's plugin pages (Apps), shown in a WebView.
         val appsContext = LocalContext.current
-        // Omniplay: who's playing and server numbers. Admins only, as the server says.
+        // OmniPlay Media: who's playing and server numbers. Admins only, as the server says.
         if (org.siloserver.silo.common.plus.DashboardAccess.allowed()) {
             ProfileDropdownRow(
                 label = "Dashboard",
@@ -2325,7 +2325,7 @@ private fun TvProfileDropdown(
                 PluginAppsActivity.start(appsContext)
             },
         )
-        // Omniplay: always-on channels made from the viewer's own library.
+        // OmniPlay Media: always-on channels made from the viewer's own library.
         ProfileDropdownRow(
             label = "My Channels",
             icon = Icons.Filled.LiveTv,
@@ -2335,7 +2335,7 @@ private fun TvProfileDropdown(
             },
         )
         ProfileDropdownRow(
-            label = "About Omniplay",
+            label = "About OmniPlay Media",
             icon = Icons.Filled.Info,
             onClick = {
                 onDismiss()
@@ -2343,7 +2343,7 @@ private fun TvProfileDropdown(
             },
         )
         ProfileDropdownRow(
-            label = "Omniplay updates",
+            label = "OmniPlay Media updates",
             icon = Icons.Filled.SystemUpdate,
             onClick = {
                 onDismiss()

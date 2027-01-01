@@ -45,9 +45,9 @@ import java.text.Collator
 import java.util.concurrent.Executors
 
 /**
- * Omniplay network shares, as in Infuse: browse a NAS or computer over SMB, FTP,
+ * OmniPlay Media network shares, as in Infuse: browse a NAS or computer over SMB, FTP,
  * SFTP or WebDAV, see films and episodes with their posters, names and
- * descriptions, and play them in the Omniplay player straight off the share,
+ * descriptions, and play them in the OmniPlay Media player straight off the share,
  * with resume points, Up Next through the folder, and subtitle files beside
  * the videos.
  *
@@ -172,7 +172,7 @@ class SharesActivity : Activity() {
         content.addView(text(if (isTv) 28f else 24f, bold = true).apply { text = "Network shares" })
         content.addView(text(14f, muted = true).apply {
             text = "Play films and shows straight from a NAS or computer (Windows / SMB, FTP, SFTP, WebDAV). " +
-                "Omniplay finds their posters and descriptions, remembers where you stopped, and picks up subtitle files next to them."
+                "OmniPlay Media finds their posters and descriptions, remembers where you stopped, and picks up subtitle files next to them."
             setPadding(0, dp(6), 0, dp(16))
         })
         val locs = RemoteLocations.all(this)

@@ -282,7 +282,7 @@ fun TvItemDetailScreen(
     val themeMusic: org.siloserver.silo.common.thememusic.ThemeMusicService = org.koin.compose.koinInject()
     val titleTheme = org.siloserver.silo.common.plus.rememberTitleTheme(rememberTvDetailThemes(state), state.detail)
     org.siloserver.silo.common.thememusic.DetailThemeMusic(themeMusic, titleTheme.audio)
-    // Omniplay: a theme from YouTube plays in the hero.
+    // OmniPlay Media: a theme from YouTube plays in the hero.
     val themeVideo = org.siloserver.silo.common.plus.rememberThemeVideo(themeMusic, titleTheme.online, tv = true)
     val shuffleLauncher = org.siloserver.silo.common.ui.rememberShuffleLauncher(
         org.koin.compose.koinInject(),
@@ -2005,7 +2005,7 @@ private fun HeroActionRow(
     // higher-frequency Watchlist toggle is visible in the stable action row.
     val hasSeriesNavigation = detail.type in setOf("episode", "season") && detail.seriesId != null
     val hasOverflowNavigation = hasSeriesNavigation
-    // Omniplay: "Missing metadata" in More, for admins, on movies and series.
+    // OmniPlay Media: "Missing metadata" in More, for admins, on movies and series.
     val canFixMetadata by androidx.compose.runtime.produceState(false) {
         value = org.siloserver.silo.common.plus.MissingMetadata.canUse()
     }
@@ -2367,7 +2367,7 @@ private fun HeroActionRow(
                     },
                 ),
             )
-            // Omniplay: thumbs down hides it from Home and For You.
+            // OmniPlay Media: thumbs down hides it from Home and For You.
             if (detail.type == "movie" || detail.type == "series") {
                 add(
                     TvDialogOption(

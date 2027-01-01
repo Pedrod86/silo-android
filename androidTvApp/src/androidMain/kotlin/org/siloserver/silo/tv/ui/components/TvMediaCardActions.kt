@@ -82,7 +82,7 @@ data class TvMediaCardActions(
     val onRemoveFromHome: (() -> Unit)? = null,
     /** Null shows "Remove from Continue Watching". */
     val removeFromHomeLabel: String? = null,
-    /** Omniplay: more rows after the others, such as picking several titles. */
+    /** OmniPlay Media: more rows after the others, such as picking several titles. */
     val extras: List<TvMenuExtra> = emptyList(),
 ) {
     val isEmpty: Boolean
@@ -94,7 +94,7 @@ data class TvMediaCardActions(
             extras.isEmpty()
 }
 
-/** A Omniplay row in the card menu. */
+/** A OmniPlay Media row in the card menu. */
 data class TvMenuExtra(val text: String, val icon: ImageVector, val onClick: () -> Unit)
 
 /**

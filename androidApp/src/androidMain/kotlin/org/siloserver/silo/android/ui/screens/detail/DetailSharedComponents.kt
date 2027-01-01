@@ -491,7 +491,7 @@ private fun ExpandedDetailHero(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Omniplay: text and buttons cover this hero's artwork, so a
+                // OmniPlay Media: text and buttons cover this hero's artwork, so a
                 // theme's video goes directly under it.
                 LocalThemeVideo.current?.let { ThemeVideoPlayer(it, Modifier.widthIn(max = 520.dp)) }
                 if (reserveOverviewSpace || !overviewText.isNullOrBlank()) {
@@ -773,7 +773,7 @@ fun DetailHero(
     }
 }
 
-/** Omniplay: room for the title under a theme's video, enough for an episode's two-part title. */
+/** OmniPlay Media: room for the title under a theme's video, enough for an episode's two-part title. */
 private val ThemeVideoTitleSpace = 150.dp
 
 /** Shared artwork frame keeps loading and loaded crops, height, and fades identical. */
@@ -794,7 +794,7 @@ internal fun DetailHeroArtwork(
     title: @Composable () -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        // Omniplay: a theme's video sits in the artwork, clear of the back
+        // OmniPlay Media: a theme's video sits in the artwork, clear of the back
         // button above it and of the title below it.
         val themeVideo = LocalThemeVideo.current
         val themeVideoTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + DetailHeaderBarHeight
@@ -1623,10 +1623,10 @@ fun VersionPillButton(
     }
 }
 
-/** Omniplay: the detail page's "Missing metadata" action; null hides the button. */
+/** OmniPlay Media: the detail page's "Missing metadata" action; null hides the button. */
 val LocalMissingMetadata = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
 
-/** Omniplay: the detail page's "Not interested" toggle; null hides the button. */
+/** OmniPlay Media: the detail page's "Not interested" toggle; null hides the button. */
 class NotInterestedAction(val hidden: Boolean, val toggle: () -> Unit)
 val LocalNotInterested = androidx.compose.runtime.staticCompositionLocalOf<NotInterestedAction?> { null }
 

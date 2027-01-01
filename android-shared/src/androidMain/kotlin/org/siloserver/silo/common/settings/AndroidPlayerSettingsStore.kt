@@ -312,7 +312,7 @@ class AndroidPlayerSettingsStore(
         profileScopedFlow(true) { p, s -> p.boolFor(s, PlaybackSettingsKeys.AutoPlayNext, true) }
 
     override val themeMusicEnabledFlow: Flow<Boolean> =
-        // Omniplay: on until someone turns it off (Silo has it off).
+        // OmniPlay Media: on until someone turns it off (Silo has it off).
         profileScopedFlow(true) { p, s -> p.boolFor(s, PlaybackSettingsKeys.ThemeMusicEnabled, true) }
 
     override val themeMusicLoopFlow: Flow<Boolean> =
@@ -1290,7 +1290,7 @@ class AndroidPlayerSettingsStore(
                     }
                 }
                 if (key == PlaybackSettingsKeys.ThemeMusicEnabled && entry.source == EffectiveSettingValue.SOURCE_DEFAULT) {
-                    // Omniplay: nobody chose, so Omniplay's own default (on)
+                    // OmniPlay Media: nobody chose, so OmniPlay Media's own default (on)
                     // applies rather than the contract's.
                     removeLocalValue(prefs, scope, key)
                     overrides -= key

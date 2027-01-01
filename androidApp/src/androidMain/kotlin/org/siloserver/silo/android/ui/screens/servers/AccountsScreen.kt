@@ -125,7 +125,7 @@ fun AccountsScreen(
                 )
             }
         }
-        // Omniplay: sign in to Emby, Jellyfin and Plex from here too.
+        // OmniPlay Media: sign in to Emby, Jellyfin and Plex from here too.
         item(key = "media-servers") {
             val context = androidx.compose.ui.platform.LocalContext.current
             val changes = org.siloserver.silo.common.emby.EmbyClient.changes.intValue

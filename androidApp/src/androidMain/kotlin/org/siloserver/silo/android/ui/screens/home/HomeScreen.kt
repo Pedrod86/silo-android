@@ -113,7 +113,7 @@ private data class WarmedSeriesArtwork(
 /**
  * Phone Home screen.
  *
- * Mirrors iOS `HomeView.swift` (phone): the fixed charcoal page canvas, Omniplay's
+ * Mirrors iOS `HomeView.swift` (phone): the fixed charcoal page canvas, OmniPlay Media's
  * [CinemaBanner] on top (the library itself has no hero —
  * a `featured` section renders as an ordinary row in its server order; the
  * phone apps have no hero surface at all), a runway spacer that
@@ -161,7 +161,7 @@ fun HomeScreen(
     val populatedServerSections = remember(sections) { sections.filter { it.hasCards } }
     // No hero billboard on phone (matches iOS): a `featured` section is just
     // another row, rendered in the order the server configured it.
-    // Omniplay: recently watched live channels and Continue watching on your
+    // OmniPlay Media: recently watched live channels and Continue watching on your
     // media servers lead Home; both follow you across devices.
     val context = LocalContext.current
     val liveRecents by remember(context) {
@@ -399,7 +399,7 @@ fun HomeScreen(
                                     SiloWordmark()
                                 }
                             }
-                            // Omniplay: films in cinemas and coming soon. Kept in
+                            // OmniPlay Media: films in cinemas and coming soon. Kept in
                             // this item so the rows below keep their positions.
                             CinemaBanner(cinemaMovies, Modifier.padding(top = 8.dp))
                             }

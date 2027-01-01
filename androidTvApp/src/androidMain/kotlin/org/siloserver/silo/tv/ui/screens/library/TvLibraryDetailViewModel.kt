@@ -56,7 +56,7 @@ enum class TvLibraryTab {
     Authors,
     Series,
 
-    /** Omniplay: the profile's saved titles of this kind, loaded by their own ViewModels. */
+    /** OmniPlay Media: the profile's saved titles of this kind, loaded by their own ViewModels. */
     Watchlist,
     Favorites,
 }

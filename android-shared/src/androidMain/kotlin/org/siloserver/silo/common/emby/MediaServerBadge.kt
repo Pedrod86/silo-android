@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
 /**
- * Omniplay's marks for the media servers it can sign in to: a rounded square in
+ * OmniPlay Media's marks for the media servers it can sign in to: a rounded square in
  * the service's colour with its initial. Simple letter marks, not the
  * services' own logos.
  */

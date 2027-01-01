@@ -423,7 +423,7 @@ internal enum class TvSettingsCategory(
  * may not manage diagnostics (a kids profile, or a server that hides it).
  */
 internal fun tvSettingsVisibleCategories(diagnosticsEligible: Boolean): List<TvSettingsCategory> =
-    // Omniplay: no Diagnostics category.
+    // OmniPlay Media: no Diagnostics category.
     TvSettingsCategory.entries.filter { it != TvSettingsCategory.Diagnostics }
 
 /**
@@ -1155,7 +1155,7 @@ private fun TvGeneralSettingsPane(
             }
         }
         item {
-            // Omniplay: the clock and the cache, both for this TV only.
+            // OmniPlay Media: the clock and the cache, both for this TV only.
             val context = androidx.compose.ui.platform.LocalContext.current
             SettingsGroup(title = "This TV") {
                 SettingsToggleRow(
@@ -2436,7 +2436,7 @@ private fun TvServerSettingsPane(
                 )
             }
         }
-        // Omniplay: sign in to Emby, Jellyfin and Plex from here (address,
+        // OmniPlay Media: sign in to Emby, Jellyfin and Plex from here (address,
         // username and password; Plex also takes a link code).
         item {
             val context = androidx.compose.ui.platform.LocalContext.current
@@ -2444,7 +2444,7 @@ private fun TvServerSettingsPane(
             @Suppress("UNUSED_VARIABLE")
             val changes = org.siloserver.silo.common.emby.EmbyClient.changes.intValue
             SettingsGroup(title = "Media Servers") {
-                // Omniplay: every saved Silo server, switched to from the hub.
+                // OmniPlay Media: every saved Silo server, switched to from the hub.
                 val siloCount = org.siloserver.silo.common.plus.SiloPlusSiloServers.rows().size
                 SettingsValueRow(
                     label = "Silo servers",
@@ -2472,7 +2472,7 @@ private fun TvServerSettingsPane(
                 }
             }
         }
-        // Omniplay VPN: account, WireGuard/OpenVPN servers and the connection.
+        // OmniPlay Media VPN: account, WireGuard/OpenVPN servers and the connection.
         item {
             val context = androidx.compose.ui.platform.LocalContext.current
             val vpnChanges = org.siloserver.silo.common.vpn.SiloVpn.changes.intValue

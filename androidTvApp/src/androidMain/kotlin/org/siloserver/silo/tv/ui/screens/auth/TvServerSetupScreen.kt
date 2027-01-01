@@ -116,7 +116,7 @@ fun TvServerSetupScreen(
     serverRegistry: org.siloserver.silo.network.ServerRegistry = koinInject(),
 ) {
     val state by viewModel.uiState.collectAsState()
-    // Omniplay: no Silo server here but a media server signed in, so open that.
+    // OmniPlay Media: no Silo server here but a media server signed in, so open that.
     val siloServers by serverRegistry.entries.collectAsState()
     org.siloserver.silo.common.plus.PlusOtherServers.AutoOpenWithoutSilo(hasSiloServer = siloServers.isNotEmpty())
     // Silo servers on this network, listed on both pages while setup is on screen.
@@ -334,7 +334,7 @@ private fun PhoneFirst(
                     modifier = Modifier.onFocusChanged { enterAddressFocused = it.isFocused },
                 )
             }
-            // Omniplay: Emby, Jellyfin and Plex work without a Silo server.
+            // OmniPlay Media: Emby, Jellyfin and Plex work without a Silo server.
             TvPlusOtherServers(Modifier.padding(top = 24.dp))
         },
         card = { TvMarqueeSetupSteps() },

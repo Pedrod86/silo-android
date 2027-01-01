@@ -31,9 +31,9 @@ data class MediaCardActions(
     val onRemoveFromHome: (() -> Unit)? = null,
     /** Null names Continue Watching. */
     val removeFromHomeLabel: String? = null,
-    /** Omniplay: starts picking several titles in the grid, starting with this one. */
+    /** OmniPlay Media: starts picking several titles in the grid, starting with this one. */
     val onSelectSeveral: (() -> Unit)? = null,
-    /** Omniplay: hides the title from Home and For You. */
+    /** OmniPlay Media: hides the title from Home and For You. */
     val onNotInterested: (() -> Unit)? = null,
 ) {
     val isEmpty: Boolean

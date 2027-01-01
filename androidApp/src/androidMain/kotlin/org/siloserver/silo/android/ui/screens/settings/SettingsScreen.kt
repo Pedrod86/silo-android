@@ -137,7 +137,7 @@ fun SettingsScreen(
     val search = SettingsSearch(query)
     val versionLabel = clientVersionLabel(BuildConfig.VERSION_NAME, BuildConfig.BUILD_NUMBER)
     val serverLabel = state.serverName.ifBlank { serverHost(state.serverUrl) ?: stringResource(CommonR.string.settings_overview_notConnected) }
-    // Omniplay: no Diagnostics in settings.
+    // OmniPlay Media: no Diagnostics in settings.
     val showDiagnostics = false &&
         shouldShowDiagnosticsEntry(diagnosticsState) &&
         search.matches(*searchTerms(CommonR.string.settings_search_terms_diagnostics, "diagnostics", "support", "reports", "debug", "crash"))
@@ -225,10 +225,10 @@ fun SettingsScreen(
             }
 
             val siloPlusQuery = query.trim().lowercase()
-            if (siloPlusQuery.isEmpty() || listOf("theme", "css", "colour", "color", "Omniplay", "update", "version", "menu", "sidebar", "side bar", "bottom bar", "vpn", "wireguard", "openvpn", "clock", "time", "cache", "clean", "clear", "storage").any { it.contains(siloPlusQuery) || siloPlusQuery.contains(it) }) {
+            if (siloPlusQuery.isEmpty() || listOf("theme", "css", "colour", "color", "OmniPlay Media", "update", "version", "menu", "sidebar", "side bar", "bottom bar", "vpn", "wireguard", "openvpn", "clock", "time", "cache", "clean", "clear", "storage").any { it.contains(siloPlusQuery) || siloPlusQuery.contains(it) }) {
                 item(key = "silo-plus") {
                     val ctx = androidx.compose.ui.platform.LocalContext.current
-                    SettingsSection(title = "Omniplay") {
+                    SettingsSection(title = "OmniPlay Media") {
                         SettingsNavigationRow(
                             label = "Themes, fonts & CSS",
                             icon = Icons.Filled.Palette,
@@ -236,7 +236,7 @@ fun SettingsScreen(
                                 .firstOrNull { it.id == SiloPlusThemes.themeId }?.name,
                             onClick = { ThemeSettingsActivity.start(ctx) },
                         )
-                        // Omniplay VPN: account, WireGuard/OpenVPN servers and the connection.
+                        // OmniPlay Media VPN: account, WireGuard/OpenVPN servers and the connection.
                         val vpnChanges = org.siloserver.silo.common.vpn.SiloVpn.changes.intValue
                         SettingsNavigationRow(
                             label = "VPN",
@@ -277,7 +277,7 @@ fun SettingsScreen(
                             },
                         )
                         SettingsNavigationRow(
-                            label = "About Omniplay",
+                            label = "About OmniPlay Media",
                             icon = Icons.Filled.Info,
                             value = "by Pedrod86",
                             onClick = { org.siloserver.silo.common.plus.SiloPlusAbout.show(ctx) },
@@ -410,7 +410,7 @@ fun SettingsScreen(
                             )
                         }
                         if (matchesServer) {
-                            // Omniplay: Emby, Jellyfin and Plex in one folder.
+                            // OmniPlay Media: Emby, Jellyfin and Plex in one folder.
                             val ctx = androidx.compose.ui.platform.LocalContext.current
                             val changes = org.siloserver.silo.common.emby.EmbyClient.changes.intValue
                             val signedIn = remember(changes) {

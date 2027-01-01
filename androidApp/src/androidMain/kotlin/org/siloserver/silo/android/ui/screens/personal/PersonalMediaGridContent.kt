@@ -109,7 +109,7 @@ fun FavoritesGridContent(
     header: (@Composable (PersonalListUiState) -> Unit)? = null,
     /** Sort/filter to fetch with; null keeps whatever the ViewModel has. */
     query: PersonalListQuery? = null,
-    /** Omniplay: "movie" or "series" shows only those, without the Movies / TV shows switch. */
+    /** OmniPlay Media: "movie" or "series" shows only those, without the Movies / TV shows switch. */
     mediaScope: String? = null,
     viewModel: FavoritesViewModel = koinViewModel(),
 ) {
@@ -153,7 +153,7 @@ fun WatchlistGridContent(
     header: (@Composable (PersonalListUiState) -> Unit)? = null,
     /** Sort/filter to fetch with; null keeps whatever the ViewModel has. */
     query: PersonalListQuery? = null,
-    /** Omniplay: "movie" or "series" shows only those, without the Movies / TV shows switch. */
+    /** OmniPlay Media: "movie" or "series" shows only those, without the Movies / TV shows switch. */
     mediaScope: String? = null,
     viewModel: WatchlistViewModel = koinViewModel(),
 ) {
@@ -189,7 +189,7 @@ fun WatchlistGridContent(
     )
 }
 
-/** Omniplay: the Watchlist or Favorites page of a Movies or TV Shows library. */
+/** OmniPlay Media: the Watchlist or Favorites page of a Movies or TV Shows library. */
 @Composable
 internal fun LibraryPersonalContent(
     favorites: Boolean,

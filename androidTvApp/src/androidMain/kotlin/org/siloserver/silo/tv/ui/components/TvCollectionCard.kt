@@ -57,7 +57,7 @@ internal fun TvCollectionCard(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     width: Dp? = null,
-    /** Omniplay: pressing or holding OK opens this menu instead of the card. */
+    /** OmniPlay Media: pressing or holding OK opens this menu instead of the card. */
     menu: TvMediaCardActions? = null,
     menuInWatchlist: Boolean = false,
 ) {

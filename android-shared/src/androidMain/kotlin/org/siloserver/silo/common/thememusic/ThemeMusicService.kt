@@ -73,7 +73,7 @@ class ThemeMusicService(
 
     private val mutableInterruptions = MutableSharedFlow<Unit>()
 
-    /** Omniplay: emits when a video or an audiobook starts, for themes that play outside this service. */
+    /** OmniPlay Media: emits when a video or an audiobook starts, for themes that play outside this service. */
     val interruptions: SharedFlow<Unit> = mutableInterruptions.asSharedFlow()
 
     private val coordinator = ThemeMusicCoordinator(
@@ -100,7 +100,7 @@ class ThemeMusicService(
         }
     }
 
-    /** Omniplay: whether the device is already playing audio, which no theme starts over. */
+    /** OmniPlay Media: whether the device is already playing audio, which no theme starts over. */
     fun otherAudioActive(): Boolean = audioManager?.isMusicActive == true
 
     /** [page] is on screen with [selection] loaded. Main thread. */
@@ -117,7 +117,7 @@ class ThemeMusicService(
     }
 
     private suspend fun grant(ownerId: String, themeId: String): ThemeGrant? {
-        // Omniplay: a connected Plex, Emby or Jellyfin server plays its own.
+        // OmniPlay Media: a connected Plex, Emby or Jellyfin server plays its own.
         if (ShowThemes.isMediaServer(ownerId)) return ShowThemes.url(ownerId)?.let { ThemeGrant(it, converted = false) }
         val scope = tokens.snapshotCurrentScope()?.takeIf { !it.profileId.isNullOrBlank() } ?: return null
         return when (val result = api.grant(ownerId, themeId, acceptedFormats, scope)) {

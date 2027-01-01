@@ -184,8 +184,8 @@ android {
         // collide with the phone module.
         // Silo Plus: a separate app ID so this build installs next to the
         // official Silo app instead of replacing it.
-        applicationId = "org.siloserver.silo.plus"
-        resValue("string", "app_name", "Omniplay")
+        applicationId = "com.omniplaymedia.app"
+        resValue("string", "app_name", "OmniPlay Media")
         minSdk = 24
         targetSdk = 36
         // Two artifacts under one listing need distinct versionCodes: phone =

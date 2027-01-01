@@ -400,7 +400,7 @@ fun LoginScreen(
                 )
             }
 
-            // Omniplay: Emby, Jellyfin and Plex work without a Silo account.
+            // OmniPlay Media: Emby, Jellyfin and Plex work without a Silo account.
             org.siloserver.silo.common.plus.PlusOtherServers.PhoneSection(Modifier.padding(top = 24.dp))
         }
     }

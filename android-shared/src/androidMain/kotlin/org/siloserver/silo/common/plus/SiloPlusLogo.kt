@@ -48,7 +48,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Omniplay: the logo in the app's top bar. The Omniplay wordmark, one of a few
+ * OmniPlay Media: the logo in the app's top bar. The OmniPlay Media wordmark, one of a few
  * text logos (drawn in the theme's colours), or your own picture from a file
  * or a link. Kept on the device.
  */
@@ -60,7 +60,7 @@ object SiloPlusLogo {
     const val CUSTOM = "custom"
 
     val choices = listOf(
-        Choice(SILO, "Omniplay"),
+        Choice(SILO, "OmniPlay Media"),
         Choice("plus", "Wordmark"),
         Choice("outline", "Outline"),
         Choice("gradient", "Gradient"),
@@ -105,7 +105,7 @@ object SiloPlusLogo {
         ensureLoaded(context)
     }
 
-    fun name(id: String = logoId) = choices.firstOrNull { it.id == id }?.name ?: "Omniplay"
+    fun name(id: String = logoId) = choices.firstOrNull { it.id == id }?.name ?: "OmniPlay Media"
 
     fun select(context: Context, id: String) {
         if (id == CUSTOM && !customFile(context).exists()) return
@@ -142,11 +142,11 @@ object SiloPlusLogo {
     private suspend fun save(context: Context, bytes: ByteArray) {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("That isn't a picture Omniplay can read")
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IOException("That isn't a picture OmniPlay Media can read")
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_SIDE * 2) sample *= 2
         var bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: throw IOException("That isn't a picture Omniplay can read")
+            ?: throw IOException("That isn't a picture OmniPlay Media can read")
         val side = maxOf(bmp.width, bmp.height)
         if (side > MAX_SIDE) {
             val f = MAX_SIDE.toFloat() / side
@@ -196,7 +196,7 @@ fun SiloPlusLogoImage(
     }
 }
 
-/** The Omniplay logos, drawn as text in the theme's colours so they suit every theme. */
+/** The OmniPlay Media logos, drawn as text in the theme's colours so they suit every theme. */
 @Composable
 private fun DrawnLogo(id: String, modifier: Modifier) {
     val p = SiloPlusThemes.p
@@ -240,7 +240,7 @@ private fun DrawnLogo(id: String, modifier: Modifier) {
                 )
             }
             "gradient" -> BasicText(
-                text = "Omniplay",
+                text = "OmniPlay Media",
                 style = TextStyle(
                     brush = Brush.linearGradient(listOf(p.primary, Color(0xFF6EC6FF), p.text)),
                     fontSize = size,

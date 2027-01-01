@@ -1,6 +1,6 @@
-name: Omniplay APKs
+name: OmniPlay Media APKs
 
-# Builds the Omniplay phone and TV APKs (app ID org.siloserver.silo.plus) from
+# Builds the OmniPlay Media phone and TV APKs (app ID com.omniplaymedia.app) from
 # the silo-plus branch. Run it from the Actions tab with a version, or push a tag named
 # plus-vX.Y.Z, to publish a GitHub release; pushes to silo-plus just build.
 #
@@ -94,7 +94,7 @@ jobs:
           mkdir apks
           cp androidApp/build/outputs/apk/release/androidApp-universal-release.apk "apks/omniplay-phone-${VERSION}.apk"
           cp androidTvApp/build/outputs/apk/release/androidTvApp-universal-release.apk "apks/omniplay-tv-${VERSION}.apk"
-          # Omniplay 2.41 and older look for their update under the old names, so
+          # OmniPlay Media 2.41 and older look for their update under the old names, so
           # each release carries the same two files under those names as well.
           # Dropping them would leave those installs without in-app updates.
           cp "apks/omniplay-phone-${VERSION}.apk" "apks/silo-plus-phone-${VERSION}.apk"
@@ -112,7 +112,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: plus-v${{ env.VERSION }}
-          name: Omniplay ${{ env.VERSION }}
+          name: OmniPlay Media ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
             **Theme music now plays in the hero banner:** the pop-up player is gone. When a film or show has no theme on your servers, its theme from YouTube plays as part of the banner at the top of its page, without YouTube's buttons.

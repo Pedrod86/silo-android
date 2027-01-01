@@ -198,7 +198,7 @@ enum class LibrariesSubtab {
     Recommended,
     Browse,
     Collections,
-    /** Omniplay: the profile's Watchlist and Favorites, only this library's kind of title. */
+    /** OmniPlay Media: the profile's Watchlist and Favorites, only this library's kind of title. */
     Watchlist,
     Favorites,
 }
