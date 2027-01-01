@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -209,10 +210,9 @@ fun ItemDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsState()
-    DetailThemeMusic(
-        koinInject<ThemeMusicService>(),
-        org.siloserver.silo.common.plus.rememberThemeOrServers(rememberDetailThemes(state), state.detail),
-    )
+    val themeMusic = koinInject<ThemeMusicService>()
+    val titleTheme = org.siloserver.silo.common.plus.rememberTitleTheme(rememberDetailThemes(state), state.detail)
+    DetailThemeMusic(themeMusic, titleTheme.audio)
     val shuffleLauncher = org.siloserver.silo.android.ui.screens.shuffle.rememberShuffleLauncher(onShuffleStarted)
     val seriesRedirect = remember(state.detail, allowSeriesRedirect) {
         state.detail?.takeIf { allowSeriesRedirect }?.let(::seriesDetailRedirect)
@@ -1375,6 +1375,13 @@ fun ItemDetailScreen(
                     )
                 }
             },
+        )
+        // Omniplay: a theme from YouTube, whose player has to stay in view.
+        org.siloserver.silo.common.plus.OnlineThemePlayer(
+            themeMusic,
+            titleTheme.online,
+            tv = false,
+            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp),
         )
     }
 }

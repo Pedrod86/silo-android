@@ -40,6 +40,10 @@ data class ThemeTarget(
     val serverIds: Map<String, String> = emptyMap(),
     /** [title] is what was typed, not a title: any show it starts will do. */
     val typed: Boolean = false,
+    /** The title's own TMDB ID, when its page has it. */
+    val tmdbId: String? = null,
+    /** The show's Silo ID, when the page is a season or an episode: their TMDB IDs are not the show's. */
+    val showId: String? = null,
 )
 
 /**
@@ -98,11 +102,15 @@ object ShowThemes {
 
     /** The show or film [detail] is, or is part of, by name: Silo's own themes are already on it. */
     internal fun ofDetail(detail: ItemDetail): ThemeTarget? = when (detail.type.lowercase()) {
-        "series" -> ThemeTarget(detail.title, detail.year)
-        "season", "episode" -> detail.seriesTitle?.takeIf { it.isNotBlank() }?.let { ThemeTarget(it) }
-        "movie" -> ThemeTarget(detail.title, detail.year, show = false)
+        "series" -> ThemeTarget(detail.title, detail.year, tmdbId = detail.tmdbId)
+        "season", "episode" -> detail.seriesTitle?.takeIf { it.isNotBlank() }?.let { ThemeTarget(it, showId = detail.seriesId) }
+        "movie" -> ThemeTarget(detail.title, detail.year, show = false, tmdbId = detail.tmdbId)
         else -> null
     }
+
+    /** The TMDB ID of the film or show [target] is, or is part of. */
+    internal suspend fun tmdbId(catalog: CatalogRepository, target: ThemeTarget): String? =
+        target.tmdbId ?: target.showId?.let { (catalog.warmItemDetail(it) as? ApiResult.Success)?.data?.tmdbId }
 
     /** [target]'s theme, or null when nothing has one or nothing answered. */
     suspend fun find(context: Context, catalog: CatalogRepository, target: ThemeTarget): ThemeSelection? {
@@ -169,23 +177,38 @@ object ShowThemes {
 @Composable
 private inline fun <reified T : Any> app(): T = remember { GlobalContext.get().get<T>() }
 
+/** A theme on YouTube (see [OnlineThemes]). */
+data class OnlineTheme(val videoId: String, val title: String, val loop: Boolean)
+
+/** What a title's page plays: [audio] in the background, else [online] in YouTube's player. */
+data class TitleTheme(val audio: ThemeSelection? = null, val online: OnlineTheme? = null)
+
 /**
  * Omniplay: [own], the theme Silo sent for the [detail] on screen, else the one
- * a connected Plex, Emby or Jellyfin server has for the same show or film.
+ * a connected Plex, Emby or Jellyfin server has for the same show or film, else
+ * the one YouTube has.
  */
 @Composable
-fun rememberThemeOrServers(own: ThemeSelection?, detail: ItemDetail?): ThemeSelection? {
+fun rememberTitleTheme(own: ThemeSelection?, detail: ItemDetail?): TitleTheme {
     val catalog: CatalogRepository = app()
     val settings: PlayerSettingsStore = app()
     val context = LocalContext.current.applicationContext
     val enabled by settings.themeMusicEnabledFlow.collectAsState(initial = false)
+    val loop by settings.themeMusicLoopFlow.collectAsState(initial = false)
     val target = remember(detail) { detail?.let(ShowThemes::ofDetail) }
-    var fromServer by remember { mutableStateOf<ThemeSelection?>(null) }
+    var found by remember { mutableStateOf(TitleTheme()) }
     val hasOwn = own != null && own.items.isNotEmpty()
-    LaunchedEffect(enabled, target, hasOwn) {
-        fromServer = if (enabled && target != null && !hasOwn) ShowThemes.find(context, catalog, target) else null
+    LaunchedEffect(enabled, loop, target, hasOwn) {
+        found = TitleTheme()
+        if (!enabled || target == null || hasOwn) return@LaunchedEffect
+        val fromServer = ShowThemes.find(context, catalog, target)
+        found = if (fromServer != null) {
+            TitleTheme(audio = fromServer)
+        } else {
+            TitleTheme(online = ShowThemes.tmdbId(catalog, target)?.let { OnlineThemes.find(target.show, it) }?.let { OnlineTheme(it, target.title, loop) })
+        }
     }
-    return if (hasOwn) own else fromServer
+    return if (hasOwn) TitleTheme(audio = own) else found
 }
 
 /** How long a search or a highlighted title must hold still before its theme plays. */

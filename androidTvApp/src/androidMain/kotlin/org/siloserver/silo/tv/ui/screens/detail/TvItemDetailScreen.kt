@@ -279,10 +279,9 @@ fun TvItemDetailScreen(
     ),
 ) {
     val state by viewModel.uiState.collectAsState()
-    org.siloserver.silo.common.thememusic.DetailThemeMusic(
-        org.koin.compose.koinInject(),
-        org.siloserver.silo.common.plus.rememberThemeOrServers(rememberTvDetailThemes(state), state.detail),
-    )
+    val themeMusic: org.siloserver.silo.common.thememusic.ThemeMusicService = org.koin.compose.koinInject()
+    val titleTheme = org.siloserver.silo.common.plus.rememberTitleTheme(rememberTvDetailThemes(state), state.detail)
+    org.siloserver.silo.common.thememusic.DetailThemeMusic(themeMusic, titleTheme.audio)
     val shuffleLauncher = org.siloserver.silo.common.ui.rememberShuffleLauncher(
         org.koin.compose.koinInject(),
         onShuffleStarted,
@@ -404,27 +403,36 @@ fun TvItemDetailScreen(
         seriesRedirect != null && !seriesRedirectFailed -> TvLoadingScreen(
             modifier = Modifier.background(MaterialTheme.colorScheme.background),
         )
-        state.detail != null -> TvDetailContent(
-            detail = state.detail!!,
-            state = state,
-            initialSeasonNumber = seasonNumber,
-            initialEpisodeContentId = initialEpisodeContentId,
-            viewModel = viewModel,
-            libraryId = libraryId,
-            onPlay = guardedOnPlay,
-            onItemDetail = onItemDetail,
-            onSimilarItemDetail = onSimilarItemDetail,
-            onItemDetailReplace = onItemDetailReplace,
-            onSeriesClick = onSeriesClick,
-            onSeasonClick = onSeasonClick,
-            onWatchParty = onWatchParty,
-            onOpenPerson = onOpenPerson,
-            onOpenBoxSet = onOpenBoxSet,
-            onBoxSetMovie = onBoxSetMovie,
-            onOpenCollection = onOpenCollection,
-            onCollectionItem = onCollectionItem,
-            shuffleLauncher = shuffleLauncher,
-        )
+        state.detail != null -> Box(Modifier.fillMaxSize()) {
+            TvDetailContent(
+                detail = state.detail!!,
+                state = state,
+                initialSeasonNumber = seasonNumber,
+                initialEpisodeContentId = initialEpisodeContentId,
+                viewModel = viewModel,
+                libraryId = libraryId,
+                onPlay = guardedOnPlay,
+                onItemDetail = onItemDetail,
+                onSimilarItemDetail = onSimilarItemDetail,
+                onItemDetailReplace = onItemDetailReplace,
+                onSeriesClick = onSeriesClick,
+                onSeasonClick = onSeasonClick,
+                onWatchParty = onWatchParty,
+                onOpenPerson = onOpenPerson,
+                onOpenBoxSet = onOpenBoxSet,
+                onBoxSetMovie = onBoxSetMovie,
+                onOpenCollection = onOpenCollection,
+                onCollectionItem = onCollectionItem,
+                shuffleLauncher = shuffleLauncher,
+            )
+            // Omniplay: a theme from YouTube, whose player has to stay in view.
+            org.siloserver.silo.common.plus.OnlineThemePlayer(
+                themeMusic,
+                titleTheme.online,
+                tv = true,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 48.dp),
+            )
+        }
     }
 }
 

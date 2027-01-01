@@ -22,7 +22,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
@@ -68,11 +71,16 @@ class ThemeMusicService(
     /** What this device decodes, probed once; the server converts the rest to AAC. */
     private val acceptedFormats: List<ThemeAudioFormatV2> by lazy { probeAcceptedFormats() }
 
+    private val mutableInterruptions = MutableSharedFlow<Unit>()
+
+    /** Omniplay: emits when a video or an audiobook starts, for themes that play outside this service. */
+    val interruptions: SharedFlow<Unit> = mutableInterruptions.asSharedFlow()
+
     private val coordinator = ThemeMusicCoordinator(
         scope = scope,
         player = ThemeMusicPlayer(scope, ::grant, ::createAudio),
         capability = ::readCapability,
-        otherAudioActive = { audioManager?.isMusicActive == true },
+        otherAudioActive = ::otherAudioActive,
         fromOtherServer = { ShowThemes.isMediaServer(it.ownerId) },
     )
 
@@ -84,8 +92,16 @@ class ThemeMusicService(
         scope.launch { identityChanges.collect { coordinator.reset() } }
         // A paused theme holds no audio focus, so the session's focus request
         // alone would not end it.
-        scope.launch { playbackStarts.collect { coordinator.interrupt() } }
+        scope.launch {
+            playbackStarts.collect {
+                coordinator.interrupt()
+                mutableInterruptions.emit(Unit)
+            }
+        }
     }
+
+    /** Omniplay: whether the device is already playing audio, which no theme starts over. */
+    fun otherAudioActive(): Boolean = audioManager?.isMusicActive == true
 
     /** [page] is on screen with [selection] loaded. Main thread. */
     fun show(page: Any, selection: ThemeSelection) = coordinator.show(page, selection)
