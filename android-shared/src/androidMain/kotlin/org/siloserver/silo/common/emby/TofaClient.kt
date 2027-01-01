@@ -21,9 +21,9 @@ import org.json.JSONObject
 import org.siloserver.silo.common.emby.EmbyClient.Account
 
 /**
- * Omniplay Tofa: signs in with a code approved in the viewer's Tofa account,
+ * OmniPlay Media Tofa: signs in with a code approved in the viewer's Tofa account,
  * finds the account's servers, and talks to the server's public API
- * (docs.tofa.tv). Titles are turned into the shape Emby uses, so the Omniplay
+ * (docs.tofa.tv). Titles are turned into the shape Emby uses, so the OmniPlay Media
  * screens show every server the same way.
  *
  * Every profile of a server shares one sign-in, kept here rather than in the
@@ -129,7 +129,7 @@ object TofaClient {
             // A sign-in token must not follow a redirect to another host.
             con.instanceFollowRedirects = false
             con.setRequestProperty("Accept", "application/json")
-            con.setRequestProperty("User-Agent", "Omniplay/${version(c)}")
+            con.setRequestProperty("User-Agent", "OmniPlay Media/${version(c)}")
             headers.forEach { (k, v) -> con.setRequestProperty(k, v) }
             val body = json?.toString() ?: form
             if (body != null) {
@@ -169,7 +169,7 @@ object TofaClient {
             val s = session(c)
             val headers = HashMap(bearer(s.optString("access")))
             headers["X-Tofa-Device-Id"] = EmbyClient.deviceId(c)
-            headers["X-Tofa-Client"] = "Omniplay"
+            headers["X-Tofa-Client"] = "OmniPlay Media"
             headers["X-Tofa-Client-Version"] = version(c)
             headers["X-Tofa-Platform"] = "android"
             headers["X-Tofa-Device-Name"] = (android.os.Build.MODEL ?: "Android").filter { it.code in 32..126 }
@@ -182,7 +182,7 @@ object TofaClient {
         } catch (t: IOException) {
             when {
                 t is HttpError && t.code in setOf(401, 403) && needsPin(c, profileId) ->
-                    throw TofaException("This Tofa profile is locked. Open Tofa in Omniplay and enter its PIN.")
+                    throw TofaException("This Tofa profile is locked. Open Tofa in OmniPlay Media and enter its PIN.")
                 t is HttpError && t.code == 401 -> {
                     renew(c, force = true)
                     send()
@@ -270,7 +270,7 @@ object TofaClient {
 
     /** A code to approve at Tofa's site, signed in to the viewer's own account. */
     suspend fun newCode(c: Context): Code = withContext(Dispatchers.IO) {
-        val name = "Omniplay on " + (android.os.Build.MODEL ?: "Android")
+        val name = "OmniPlay Media on " + (android.os.Build.MODEL ?: "Android")
         val r = http(c, "POST", "$cloud/device/code", json = JSONObject().put("client_name", name).put("client_type", "android")) as? JSONObject
             ?: throw TofaException("Tofa didn't give a code")
         Code(r.getString("device_code"), r.getString("user_code"), r.getString("verification_uri"), r.optInt("expires_in", 600), r.optInt("interval", 5))
@@ -493,7 +493,7 @@ object TofaClient {
         api(c, a.userId, "PUT", path, body)
     }
 
-    // ---------- Tofa → the shape the Omniplay screens use ----------
+    // ---------- Tofa → the shape the OmniPlay Media screens use ----------
 
     /** (kind, title id, episode or season id); kind is empty for a film or show. */
     private fun parts(id: String): Triple<String, String, String> {
@@ -688,7 +688,7 @@ object TofaClient {
         val url = r.optString("stream_url")
         if (r.optString("play_method") != "DirectPlay" || url.isEmpty()) {
             stop(c, spec)
-            throw TofaException("Tofa will only send this one converted, which Omniplay can't play yet")
+            throw TofaException("Tofa will only send this one converted, which OmniPlay Media can't play yet")
         }
         return if (url.startsWith("http")) url else base(c) + "/" + url.trimStart('/')
     }

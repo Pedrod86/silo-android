@@ -11,7 +11,7 @@ import org.siloserver.silo.model.section.ResolvedSection
 import org.siloserver.silo.model.section.SectionCollectionCard
 
 /**
- * Omniplay's own rows at the top of Home on phone and TV: Live TV · Recently
+ * OmniPlay Media's own rows at the top of Home on phone and TV: Live TV · Recently
  * watched, then Continue watching on your Emby, Jellyfin and Plex servers.
  */
 object SiloPlusHome {
@@ -39,7 +39,7 @@ object SiloPlusHome {
     /** Cards that show no item count. */
     fun isCardSource(source: String): Boolean = source == LiveTvRecents.SOURCE || source == MediaServerResume.SOURCE || source == SiloPlusCinema.SOURCE
 
-    /** Opens a Omniplay card; false when it's one of Silo's own. */
+    /** Opens a OmniPlay Media card; false when it's one of Silo's own. */
     fun open(context: Context, card: SectionCollectionCard): Boolean = when {
         LiveTvRecents.isRecentCard(card) -> { LiveTvRecents.open(context, card); true }
         MediaServerResume.isCard(card) -> { MediaServerResume.open(context, card); true }

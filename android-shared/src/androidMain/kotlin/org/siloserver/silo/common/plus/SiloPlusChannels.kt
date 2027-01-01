@@ -74,7 +74,7 @@ import org.siloserver.silo.repository.CollectionRepository
 import org.siloserver.silo.viewmodel.HiddenTitles
 
 /**
- * Omniplay My Channels: always-on channels made from the viewer's own library
+ * OmniPlay Media My Channels: always-on channels made from the viewer's own library
  * ([LocalChannel]). Off until switched on, up to [LocalChannel.MAX_CHANNELS]
  * per profile, and kept on this device.
  */

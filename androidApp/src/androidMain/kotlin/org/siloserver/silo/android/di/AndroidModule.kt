@@ -239,7 +239,7 @@ val androidModule = module {
     // every collaborator that reports client identity (headers, playback
     // context, diagnostics) resolves this rather than deriving its own answer.
     single { SiloClientBuildIdentity(BuildConfig.BUILD_NUMBER, BuildConfig.RELEASE_CHANNEL) }
-    // Watch Party is removed from Omniplay: every way into it reads this.
+    // Watch Party is removed from OmniPlay Media: every way into it reads this.
     single<org.siloserver.silo.model.feature.WatchPartyExposure> {
         org.siloserver.silo.common.watchparty.WatchPartyRemoved
     }

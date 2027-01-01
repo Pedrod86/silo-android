@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into both apps unless the build is the Google Play one (see
+     omniplayVpn in android-shared/build.gradle.kts). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <queries>
+        <!-- OmniPlay Media VPN: OpenVPN for Android runs OpenVPN servers for OmniPlay Media. -->
+        <package android:name="de.blinkt.openvpn" />
+    </queries>
+
+    <application>
+        <!-- OmniPlay Media VPN: VPN account, WireGuard/OpenVPN server files and the connection. -->
+        <activity
+            android:name="org.siloserver.silo.common.vpn.VpnActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
+            android:label="VPN"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <!-- WireGuard's tunnel service (from its library; declared here too, as the AAR is a local file). -->
+        <service
+            android:name="com.wireguard.android.backend.GoBackend$VpnService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

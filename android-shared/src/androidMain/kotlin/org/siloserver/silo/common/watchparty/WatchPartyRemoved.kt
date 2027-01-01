@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.siloserver.silo.model.feature.WatchPartyExposure
 
-/** Omniplay has no Watch Party: no menu entry, title action, invitation or setting. */
+/** OmniPlay Media has no Watch Party: no menu entry, title action, invitation or setting. */
 object WatchPartyRemoved : WatchPartyExposure {
     override val enabled: StateFlow<Boolean> = MutableStateFlow(false).asStateFlow()
 }

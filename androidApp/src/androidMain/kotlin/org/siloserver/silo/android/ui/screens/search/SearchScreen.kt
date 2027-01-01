@@ -111,7 +111,7 @@ fun SearchScreen(
         viewModel.selectInitialMediaType(initialMediaType)
     }
 
-    // Omniplay: the theme music of the show being searched for.
+    // OmniPlay Media: the theme music of the show being searched for.
     val themeTitles = remember(state.results) {
         state.results.map { org.siloserver.silo.common.emby.SiloTitle(it.contentId, it.title, it.year, it.type, null) }
     }
@@ -133,7 +133,7 @@ fun SearchScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            // Omniplay: remember searches that found something.
+            // OmniPlay Media: remember searches that found something.
             org.siloserver.silo.common.plus.SiloPlusSearchHistory.ensureLoaded(androidx.compose.ui.platform.LocalContext.current)
             org.siloserver.silo.common.plus.RememberSearch(state.query, found = state.results.isNotEmpty() || state.people.isNotEmpty() || state.boxSets.isNotEmpty())
             SearchBar(
@@ -214,7 +214,7 @@ fun SearchScreen(
             @Composable
             fun RequestSearchFooter() {
                 Column {
-                // Omniplay: the same search on every connected Emby and Jellyfin server.
+                // OmniPlay Media: the same search on every connected Emby and Jellyfin server.
                 org.siloserver.silo.common.emby.MediaServerSearchSection(
                     query = state.query,
                     tv = false,
@@ -260,7 +260,7 @@ fun SearchScreen(
                     }
                 }
                 !state.hasSearched && state.query.isBlank() && org.siloserver.silo.common.plus.SiloPlusSearchHistory.items.isNotEmpty() -> {
-                    // Omniplay: recent searches, tap one to search it again.
+                    // OmniPlay Media: recent searches, tap one to search it again.
                     org.siloserver.silo.common.plus.RecentSearches(
                         onPick = { viewModel.onQueryChanged(it) },
                         tv = false,

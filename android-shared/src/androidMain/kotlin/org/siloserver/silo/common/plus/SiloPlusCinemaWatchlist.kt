@@ -12,7 +12,7 @@ import org.siloserver.silo.model.server.AccountEntry
 import org.siloserver.silo.network.ServerRegistry
 
 /**
- * Omniplay: films from Home's cinema row that a profile saved to its Watchlist.
+ * OmniPlay Media: films from Home's cinema row that a profile saved to its Watchlist.
  *
  * The server's Watchlist only takes titles in its library, and these films are
  * not in it yet, so they are kept on this device, one list per profile. The

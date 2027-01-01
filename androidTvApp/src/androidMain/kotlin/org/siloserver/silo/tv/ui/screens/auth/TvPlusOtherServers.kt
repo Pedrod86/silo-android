@@ -19,7 +19,7 @@ import org.siloserver.silo.tv.ui.components.marquee.TvMarqueeButton
 import org.siloserver.silo.tv.ui.components.marquee.TvMarqueeButtonKind
 
 /**
- * Omniplay on TV sign-in: Emby, Jellyfin and Plex buttons, for using the app
+ * OmniPlay Media on TV sign-in: Emby, Jellyfin and Plex buttons, for using the app
  * without a Silo server. Each opens that server, or its sign-in.
  */
 @Composable
@@ -62,18 +62,20 @@ internal fun TvPlusOtherServers(modifier: Modifier = Modifier) {
                     )
                 }
             }
-            // Omniplay VPN: sign in to the VPN before (or without) Silo.
-            TvMarqueeButton(
-                onClick = { org.siloserver.silo.common.vpn.VpnActivity.start(context) },
-                kind = TvMarqueeButtonKind.Glass,
-                compact = true,
-            ) { ink ->
-                PlusOtherServers.VpnBadge(18.dp)
-                Text(
-                    if (org.siloserver.silo.common.vpn.SiloVpn.phase == org.siloserver.silo.common.vpn.SiloVpn.Phase.CONNECTED) "VPN on" else "VPN",
-                    color = ink,
-                    maxLines = 1,
-                )
+            // OmniPlay Media VPN: sign in to the VPN before (or without) Silo.
+            if (org.siloserver.silo.common.vpn.SiloVpn.available) {
+                TvMarqueeButton(
+                    onClick = { org.siloserver.silo.common.vpn.VpnActivity.start(context) },
+                    kind = TvMarqueeButtonKind.Glass,
+                    compact = true,
+                ) { ink ->
+                    PlusOtherServers.VpnBadge(18.dp)
+                    Text(
+                        if (org.siloserver.silo.common.vpn.SiloVpn.phase == org.siloserver.silo.common.vpn.SiloVpn.Phase.CONNECTED) "VPN on" else "VPN",
+                        color = ink,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

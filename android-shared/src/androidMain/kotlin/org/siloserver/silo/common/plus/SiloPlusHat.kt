@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.TextLayoutResult
 
 /**
- * Omniplay: a Santa hat on the S of the logo at Christmas (while the Christmas
+ * OmniPlay Media: a Santa hat on the S of the logo at Christmas (while the Christmas
  * decorations are showing). The same shape is baked into the Christmas
  * startup splash (res/raw/startup_splash_christmas*.mp4).
  *
@@ -60,7 +60,7 @@ object SiloPlusHat {
     }
 
     /**
-     * The hat on the Omniplay wordmark (a 764×400 canvas with the mark at
+     * The hat on the OmniPlay Media wordmark (a 764×400 canvas with the mark at
      * x 19–190, top 115), drawn with ContentScale.Fit, centred.
      */
     fun Modifier.santaHatOnWordmark(): Modifier = drawWithContent {

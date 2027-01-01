@@ -5,7 +5,7 @@ import org.json.JSONObject
 import org.siloserver.silo.common.emby.EmbyClient.Account
 
 /**
- * What the Omniplay server screens ask of a server, answered by Emby, Jellyfin
+ * What the OmniPlay Media server screens ask of a server, answered by Emby, Jellyfin
  * (one API), Plex or Tofa. Items always come back in Emby's shape.
  */
 object MediaApi {
@@ -93,7 +93,7 @@ object MediaApi {
      * say so per item (CanDelete, for an administrator or a user allowed to
      * delete in that library); Plex only when the server's owner has turned on
      * Allow media deletion (Settings › Library), and only the owner's account;
-     * Tofa never, since Omniplay doesn't offer it there.
+     * Tofa never, since OmniPlay Media doesn't offer it there.
      */
     suspend fun canDelete(c: Context, a: Account, item: JSONObject): Boolean =
         if (plex(a)) PlexClient.allowsDeletion(c, a) else item.optBoolean("CanDelete")
@@ -273,7 +273,7 @@ object MediaApi {
         }
 
     /**
-     * Omniplay "Emby / Plex player": the server copies the video and converts the
+     * OmniPlay Media "Emby / Plex player": the server copies the video and converts the
      * audio to AAC (up to 5.1) over HLS, as the Emby and Plex apps do when a
      * device can't play the audio. Fixes E-AC3, TrueHD and DTS on Fire TV.
      */
@@ -288,7 +288,7 @@ object MediaApi {
                 "&mediaIndex=${versionIndex.coerceAtLeast(0)}&partIndex=0&protocol=hls&fastSeek=1" +
                 "&directPlay=0&directStream=1&directStreamAudio=0&videoQuality=100&maxVideoBitrate=200000&videoResolution=3840x2160" +
                 "&audioBoost=100&subtitles=none&session=$session&X-Plex-Session-Identifier=$session" +
-                "&X-Plex-Client-Identifier=${EmbyClient.enc(device)}&X-Plex-Product=${EmbyClient.enc("Omniplay")}&X-Plex-Platform=Android" +
+                "&X-Plex-Client-Identifier=${EmbyClient.enc(device)}&X-Plex-Product=${EmbyClient.enc("OmniPlay Media")}&X-Plex-Platform=Android" +
                 "&X-Plex-Device=${EmbyClient.enc(android.os.Build.MODEL ?: "Android")}" +
                 "&X-Plex-Client-Profile-Extra=${EmbyClient.enc(profile)}&X-Plex-Token=${EmbyClient.enc(a.token)}"
         } else {

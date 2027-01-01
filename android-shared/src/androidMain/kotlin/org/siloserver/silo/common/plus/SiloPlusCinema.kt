@@ -26,7 +26,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Omniplay: Home's banner. It shows films in cinemas now and coming soon, from
+ * OmniPlay Media: Home's banner. It shows films in cinemas now and coming soon, from
  * TMDB rather than the library, so it works whichever server is signed in.
  * Opening one plays its trailer; on TV it first offers the trailer or the Watchlist.
  */

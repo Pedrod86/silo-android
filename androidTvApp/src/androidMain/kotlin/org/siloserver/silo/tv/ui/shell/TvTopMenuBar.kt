@@ -413,7 +413,7 @@ fun TvTopMenuBar(
             delay(if (openPanel == null) TopMenuInitialPreviewDelayMillis else TopMenuPanelSwitchDelayMillis)
             onDwell(TvTopMenuPanel.Root(TvRootDestination.ForYou))
         } else if (focus == TvTopMenuFocus.LiveTv) {
-            // Omniplay: Live TV's dropdown shows while the tab is focused.
+            // OmniPlay Media: Live TV's dropdown shows while the tab is focused.
             delay(if (openPanel == null) TopMenuInitialPreviewDelayMillis else TopMenuPanelSwitchDelayMillis)
             onDwell(TvTopMenuPanel.LiveTv)
         } else if (focus == TvTopMenuFocus.Profile) {
@@ -666,7 +666,7 @@ fun TvTopMenuBar(
                 }
             }
 
-            // Omniplay: Live TV. OK opens it; resting on it (or Down) shows its
+            // OmniPlay Media: Live TV. OK opens it; resting on it (or Down) shows its
             // dropdown: Recently watched, Favourites, TV guide.
             if (showLiveTv) {
                 TvTopMenuTab(
@@ -688,7 +688,7 @@ fun TvTopMenuBar(
                 )
             }
 
-            // Omniplay: Emby, Jellyfin and Plex in one Media Servers page.
+            // OmniPlay Media: Emby, Jellyfin and Plex in one Media Servers page.
             TvTopMenuTab(
                 label = "Media Servers",
                 icon = androidx.compose.material.icons.Icons.Rounded.Dns,
@@ -757,7 +757,7 @@ internal fun TvAccountState.shownName(): String =
 /** The Silo brand lockup image, sized to the bar. */
 @Composable
 private fun TvSiloWordmark() {
-    // Omniplay: Silo's wordmark, or the logo picked in Themes & fonts.
+    // OmniPlay Media: Silo's wordmark, or the logo picked in Themes & fonts.
     org.siloserver.silo.common.plus.SiloPlusLogoImage(
         silo = painterResource(id = R.drawable.silo_wordmark),
         contentDescription = stringResource(CommonR.string.app_name),

@@ -172,7 +172,7 @@ internal fun TvDetailHero(
             )
         }
 
-        // Omniplay: a theme's video plays in the artwork's corner. The text
+        // OmniPlay Media: a theme's video plays in the artwork's corner. The text
         // narrows and the actions stay below it, so nothing covers the player.
         val themeVideo = LocalThemeVideo.current
         if (themeVideo != null) {
@@ -618,7 +618,7 @@ private val SERIES_LARGE_CARD_LIFT = 16.dp
 private val HERO_CONTENT_MAX_WIDTH = 540.dp
 private val HERO_CONTENT_SPACING = 9.dp
 
-/** Omniplay: a theme's video in the hero, and the space between it and the text. */
+/** OmniPlay Media: a theme's video in the hero, and the space between it and the text. */
 private val THEME_VIDEO_WIDTH = 410.dp
 private val THEME_VIDEO_GAP = 18.dp
 private val EDITORIAL_SPACING = 7.dp

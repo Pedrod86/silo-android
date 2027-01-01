@@ -109,13 +109,13 @@ class MainActivity : ComponentActivity() {
     companion object {
         // The startup splash plays on a cold launch. This flag survives Activity
         // recreation; a process death resets it, which is itself a cold start.
-        // Omniplay: on phones it also plays when the app is opened again after
+        // OmniPlay Media: on phones it also plays when the app is opened again after
         // Back closed it, or after a while in the background (see
         // [splashReplayObserver]).
         @Volatile
         private var hasShownColdSplash = false
 
-        /** Omniplay: a shorter trip to another app and back shows no splash. */
+        /** OmniPlay Media: a shorter trip to another app and back shows no splash. */
         private const val SPLASH_REPLAY_AFTER_MS = 30_000L
 
         // Profile Selection's launch rule applies once per process; a later
@@ -158,12 +158,12 @@ class MainActivity : ComponentActivity() {
         private const val LAUNCH_PROFILE_LIST_TIMEOUT_MS = 3_000L
     }
 
-    /** Omniplay: the splash is playing over the screen the viewer left. */
+    /** OmniPlay Media: the splash is playing over the screen the viewer left. */
     private var splashReplaying by mutableStateOf(false)
     private var isActivityStarted = false
 
     /**
-     * Omniplay: replays the splash when the whole app comes back after
+     * OmniPlay Media: replays the splash when the whole app comes back after
      * [SPLASH_REPLAY_AFTER_MS] away. It watches the process, not this Activity,
      * so opening the app's own other screens doesn't count as leaving. Turning
      * the screen off doesn't count either, nor does returning to a video.
@@ -212,7 +212,7 @@ class MainActivity : ComponentActivity() {
     private val requestLegacyPublicDownloadPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* fire-and-forget */ }
 
-    /** Omniplay: seasonal decorations over the app's screens (Themes → Decorations). */
+    /** OmniPlay Media: seasonal decorations over the app's screens (Themes → Decorations). */
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
         org.siloserver.silo.common.plus.SiloPlusSeasons.attach(this)
@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         consumedExternalRoute = savedInstanceState?.getString(STATE_CONSUMED_EXTERNAL_ROUTE)
-        // Omniplay: Back closed the app and its icon opened it again.
+        // OmniPlay Media: Back closed the app and its icon opened it again.
         if (savedInstanceState == null && intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true) {
             hasShownColdSplash = false
         }
@@ -229,7 +229,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         maybeRequestNotificationPermission()
         maybeRequestLegacyPublicDownloadPermission()
-        // Omniplay: offer new versions from GitHub releases.
+        // OmniPlay Media: offer new versions from GitHub releases.
         org.siloserver.silo.common.plugins.SiloPlusUpdater.checkOnLaunch(this)
 
         // Recents and a warm return to Silo show a snapshot of its last screen.
@@ -359,7 +359,7 @@ class MainActivity : ComponentActivity() {
                 },
         ) {
             val videoWidth = minOf(maxWidth * 0.6f, 320.dp)
-            // Omniplay: the server hall splash is a full scene and fills the
+            // OmniPlay Media: the server hall splash is a full scene and fills the
             // screen; the Christmas logo keeps the small box.
             val fillsScreen = remember { startupSplashFillsScreen(this@MainActivity) }
             StartupSplashVideo(
@@ -453,7 +453,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // Omniplay: a tapped link or notification goes straight to its screen.
+        // OmniPlay Media: a tapped link or notification goes straight to its screen.
         splashReplaying = false
         // A genuinely new Intent has not been consumed, whatever the old one
         // carried.

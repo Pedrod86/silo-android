@@ -25,7 +25,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Omniplay updates itself from its GitHub releases
+ * OmniPlay Media updates itself from its GitHub releases
  * (github.com/Pedrod86/silo-android, tags `plus-vX.Y.Z`).
  *
  * On launch (at most every 6 hours) it checks the latest release; if it is
@@ -44,6 +44,8 @@ object SiloPlusUpdater {
 
     /** Called from the main activities: checks quietly now and then. */
     fun checkOnLaunch(activity: Activity) {
+        // Google Play updates its own installs; never offer a GitHub APK there.
+        if (installedFromStore(activity)) return
         val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (now - prefs.getLong("last_check", 0L) < CHECK_EVERY_MS) return
@@ -53,7 +55,11 @@ object SiloPlusUpdater {
 
     /** From Settings: always checks and says when it's up to date. */
     fun checkNow(activity: Activity) {
-        Toast.makeText(activity, "Checking for Omniplay updates…", Toast.LENGTH_SHORT).show()
+        if (installedFromStore(activity)) {
+            Toast.makeText(activity, "OmniPlay Media updates come from Google Play", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(activity, "Checking for OmniPlay Media updates…", Toast.LENGTH_SHORT).show()
         check(activity, quiet = false)
     }
 
@@ -62,6 +68,18 @@ object SiloPlusUpdater {
         @Suppress("DEPRECATION")
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull().orEmpty()
+
+    /** True when Google Play installed this copy, so Play is what updates it. */
+    private fun installedFromStore(context: Context): Boolean = runCatching {
+        val packages = context.packageManager
+        val installer = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            packages.getInstallSourceInfo(context.packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            packages.getInstallerPackageName(context.packageName)
+        }
+        installer == "com.android.vending"
+    }.getOrDefault(false)
 
     private fun isTv(context: Context): Boolean =
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
@@ -79,7 +97,7 @@ object SiloPlusUpdater {
                     if (quiet && skipped == release.version) return@launch
                     offer(activity, release, current)
                 }
-                else -> if (!quiet) Toast.makeText(activity, "Omniplay is up to date ($current)", Toast.LENGTH_SHORT).show()
+                else -> if (!quiet) Toast.makeText(activity, "OmniPlay Media is up to date ($current)", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -158,7 +176,7 @@ object SiloPlusUpdater {
         val notes = release.notes.lineSequence().filter { it.isNotBlank() }.take(8).joinToString("\n").take(600)
         val mb = if (release.size > 0) " (${release.size / (1024 * 1024)} MB)" else ""
         AlertDialog.Builder(activity)
-            .setTitle("Omniplay ${release.version} is available")
+            .setTitle("OmniPlay Media ${release.version} is available")
             .setMessage("You have $current.$mb\n\n$notes")
             .setPositiveButton("Update") { _, _ -> download(activity, release) }
             .setNeutralButton("Skip this version") { _, _ ->
@@ -171,7 +189,7 @@ object SiloPlusUpdater {
     private fun download(activity: Activity, release: Release) {
         val pad = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 24f, activity.resources.displayMetrics).toInt()
         val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        val label = TextView(activity).apply { text = "Downloading Omniplay ${release.version}…" }
+        val label = TextView(activity).apply { text = "Downloading OmniPlay Media ${release.version}…" }
         val box = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad / 2)
@@ -320,7 +338,7 @@ object SiloPlusUpdater {
                     // Try Android's own install screen with the same file before giving up.
                     if (openSystemInstaller(context)) return
                     val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
-                    Toast.makeText(context, "Omniplay update didn't install. $msg".trim(), Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "OmniPlay Media update didn't install. $msg".trim(), Toast.LENGTH_LONG).show()
                 }
             }
         }

@@ -128,7 +128,7 @@ fun TvBrowseControlRow(
     sortPillFocusRequester: FocusRequester? = null,
     /** Starts a shuffle of what the grid browses; null where nothing can shuffle. */
     onShuffle: (() -> Unit)? = null,
-    /** Omniplay: saves the filtered grid as a Home row; null where it can't be. */
+    /** OmniPlay Media: saves the filtered grid as a Home row; null where it can't be. */
     onSaveToHome: (() -> Unit)? = null,
 ) {
     // Clearing removes the Clear pill from composition; focus must hop to the

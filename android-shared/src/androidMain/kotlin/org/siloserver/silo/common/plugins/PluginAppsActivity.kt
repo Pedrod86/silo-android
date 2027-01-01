@@ -55,7 +55,7 @@ import org.json.JSONObject
 import org.koin.java.KoinJavaComponent
 
 /**
- * Omniplay Tools: the app's own tools (themes, multi view, YouTube, speed test,
+ * OmniPlay Media Tools: the app's own tools (themes, multi view, YouTube, speed test,
  * set up a TV) and the server's plugin pages, opened inside the app.
  *
  * Lists every enabled plugin route the server marks navigable for users
@@ -145,7 +145,7 @@ class PluginAppsActivity : Activity() {
         window.decorView.setBackgroundColor(BG)
         buildList()
         setContentView(root)
-        // Omniplay screen fit (overscan) on TV, as set in Themes & fonts.
+        // OmniPlay Media screen fit (overscan) on TV, as set in Themes & fonts.
         if (isTv) {
             org.siloserver.silo.common.plus.SiloPlusThemes.ensureLoaded(this)
             val f = org.siloserver.silo.common.plus.SiloPlusThemes.insetFraction
@@ -247,7 +247,7 @@ class PluginAppsActivity : Activity() {
         }
     }
 
-    /** Omniplay's own tools, listed above the server's plugins. */
+    /** OmniPlay Media's own tools, listed above the server's plugins. */
     private fun tools(): List<Pair<String, () -> Unit>> = listOf(
         "Themes & fonts" to { openOwn(if (isTv) "org.siloserver.silo.tv.plus.TvThemesActivity" else "org.siloserver.silo.android.ui.screens.settings.ThemeSettingsActivity") },
         "Multi view" to { MultiViewActivity.start(this) },
@@ -356,7 +356,7 @@ class PluginAppsActivity : Activity() {
         return out.sortedBy { it.first }.map { it.second }
     }
 
-    /** Omniplay lists only these plugins, in this order; -1 for the rest, which stay on the server. */
+    /** OmniPlay Media lists only these plugins, in this order; -1 for the rest, which stay on the server. */
     private fun listedOrder(path: String, pluginId: String): Int = when {
         path == AI_ROUTE -> 0
         path == AIOSTREAMS_ROUTE -> 1
@@ -463,7 +463,7 @@ class PluginAppsActivity : Activity() {
         return wv
     }
 
-    /** Omniplay (phone): the chosen theme's colours and the custom CSS from Settings → Themes & CSS. */
+    /** OmniPlay Media (phone): the chosen theme's colours and the custom CSS from Settings → Themes & CSS. */
     private fun injectCustomCss(view: WebView) {
         val css = getSharedPreferences("silo_plus_theme", Context.MODE_PRIVATE).getString("plugin_css", "").orEmpty()
         if (css.isBlank()) return
@@ -548,7 +548,7 @@ class PluginAppsActivity : Activity() {
     }
 
     companion object {
-        // Omniplay: the list follows the theme picked in Themes & fonts.
+        // OmniPlay Media: the list follows the theme picked in Themes & fonts.
         private val theme get() = org.siloserver.silo.common.plus.SiloPlusThemes.p
         private val BG get() = theme.page.toArgb()
         private val ROW get() = theme.surfaceElevated.toArgb()
@@ -594,7 +594,7 @@ class PluginAppsActivity : Activity() {
             if (spec != null) LiveTvPlayerActivity.start(context, spec) else startLiveTv(context)
         }
 
-        /** Live TV › Favourites: your favourite channels; the page's Favourites tab until Omniplay has them. */
+        /** Live TV › Favourites: your favourite channels; the page's Favourites tab until OmniPlay Media has them. */
         fun startLiveTvFavourites(context: Context) {
             val spec = MultiViewActivity.favouritesSpec(context)
             if (spec != null) {
@@ -628,7 +628,7 @@ class PluginAppsActivity : Activity() {
         fun startLiveTv(context: Context) {
             // A channel already playing (full screen or in PiP) comes back to the front.
             if (LiveTvPlayerActivity.resumeIfRunning(context)) return
-            // Omniplay: straight into Live TV (the last channel list, the last
+            // OmniPlay Media: straight into Live TV (the last channel list, the last
             // channel, with the TV guide open). The plugin page only opens the
             // first time, before there is a list; it stays under Tools.
             val spec = MultiViewActivity.liveTvSpec(context)

@@ -180,7 +180,7 @@ val androidTvModule = module {
     // androidModule for why every identity reporter resolves this instead of
     // deriving its own answer.
     single { SiloClientBuildIdentity(BuildConfig.BUILD_NUMBER, BuildConfig.RELEASE_CHANNEL) }
-    // Watch Party is removed from Omniplay: every way into it reads this.
+    // Watch Party is removed from OmniPlay Media: every way into it reads this.
     single<org.siloserver.silo.model.feature.WatchPartyExposure> {
         org.siloserver.silo.common.watchparty.WatchPartyRemoved
     }

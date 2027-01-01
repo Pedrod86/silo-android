@@ -23,7 +23,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Omniplay on TV: pick a colour theme and a font with the remote. Themes on the
+ * OmniPlay Media on TV: pick a colour theme and a font with the remote. Themes on the
  * left, fonts on the right, a preview at the top. Changes apply at once.
  * Custom CSS stays on the phone, where there's a keyboard.
  */
@@ -74,7 +74,7 @@ class TvThemesActivity : Activity() {
         }
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         previewTitle = text(26f, bold = true).apply { text = "Movies · TV · Live" }
-        previewBody = text(15f).apply { text = "The quick brown fox watched the big match on Omniplay. 1 2 3 4 5" }
+        previewBody = text(15f).apply { text = "The quick brown fox watched the big match on OmniPlay Media. 1 2 3 4 5" }
         words.addView(previewTitle)
         words.addView(previewBody)
         preview.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -135,7 +135,7 @@ class TvThemesActivity : Activity() {
                 .show()
         }
         menuRow.addView(decoButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12) })
-        menuRow.addView(fitButton("  About Omniplay  ") { org.siloserver.silo.common.plus.SiloPlusAbout.show(this) },
+        menuRow.addView(fitButton("  About OmniPlay Media  ") { org.siloserver.silo.common.plus.SiloPlusAbout.show(this) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(12) })
         // Scrolls sideways: the row has more buttons than a narrow screen fits.
         root.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(menuRow) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(14) })
@@ -163,7 +163,7 @@ class TvThemesActivity : Activity() {
         themeColumn.getChildAt(SiloPlusThemes.all.indexOfFirst { it.id == SiloPlusThemes.themeId }.coerceAtLeast(0))?.requestFocus()
     }
 
-    /** Omniplay: the top-bar logo. A built-in one, or your own picture from a link or a file. */
+    /** OmniPlay Media: the top-bar logo. A built-in one, or your own picture from a link or a file. */
     private fun chooseLogo() {
         val logo = org.siloserver.silo.common.plus.SiloPlusLogo
         val built = logo.choices.filter { it.id != logo.CUSTOM || logo.hasCustom(this) }

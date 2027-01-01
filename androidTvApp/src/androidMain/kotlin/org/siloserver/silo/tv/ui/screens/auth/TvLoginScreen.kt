@@ -484,7 +484,7 @@ fun TvLoginScreen(
                         onChangeServer = changeServer,
                         modifier = Modifier.padding(top = 24.dp),
                     )
-                    // Omniplay: Emby, Jellyfin and Plex work without a Silo account.
+                    // OmniPlay Media: Emby, Jellyfin and Plex work without a Silo account.
                     TvPlusOtherServers(Modifier.padding(top = 24.dp))
                 },
                 card = { TvMarqueeCard { CodeCard(device = device, serverHost = state.serverHost.orEmpty()) } },

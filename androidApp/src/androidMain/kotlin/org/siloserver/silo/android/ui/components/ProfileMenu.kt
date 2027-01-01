@@ -120,7 +120,7 @@ fun ProfileMenu(
     // In the tab shell, Live TV, Servers and Media are on the bottom bar and
     // For You, Calendar and Downloads live here instead.
     val openTab = LocalOpenTab.current
-    // Omniplay: admins only, as the server says.
+    // OmniPlay Media: admins only, as the server says.
     val showDashboard = org.siloserver.silo.common.plus.DashboardAccess.allowed()
 
     SiloDropdownMenu(

@@ -16,7 +16,7 @@ import androidx.core.content.res.ResourcesCompat
 import org.siloserver.silo.common.R
 
 /**
- * Omniplay (phone and TV): colour themes, fonts and custom CSS.
+ * OmniPlay Media (phone and TV): colour themes, fonts and custom CSS.
  *
  * The phone app is native, not a web page, so CSS can't restyle it directly.
  * Instead a theme is a [Palette] that backs the app's colour constants
@@ -172,7 +172,7 @@ object SiloPlusThemes {
     val all: List<Palette> = listOf(
         Default,
         tinted("oled", "OLED Black", 0xFF000000, 0xFF101010, 0xFFFFFFFF, font = "space"),
-        tinted("purple", "Omniplay Purple", 0xFF0B0A1E, 0xFF1B1840, 0xFFB7A4FF, deep = 0xFF05040F, font = "poppins"),
+        tinted("purple", "OmniPlay Media Purple", 0xFF0B0A1E, 0xFF1B1840, 0xFFB7A4FF, deep = 0xFF05040F, font = "poppins"),
         tinted("midnight", "Midnight Blue", 0xFF081226, 0xFF13234A, 0xFF8EC5FF, deep = 0xFF030814, font = "montserrat"),
         tinted("ocean", "Ocean", 0xFF061A1F, 0xFF0F3038, 0xFF5EEAD4, deep = 0xFF020C0F, font = "nunito"),
         tinted("forest", "Forest", 0xFF0A1A10, 0xFF16301F, 0xFF86EFAC, deep = 0xFF040C07, font = "lexend"),
@@ -428,7 +428,7 @@ object SiloPlusThemes {
     }
 
     /**
-     * What plugin pages get: the theme's colours as the variables Omniplay's
+     * What plugin pages get: the theme's colours as the variables OmniPlay Media's
      * plugin pages use, then the custom CSS.
      */
     private fun pluginCss(t: Palette, css: String): String {

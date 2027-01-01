@@ -23,7 +23,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Omniplay Emby: one signed-in Emby (or Jellyfin) account.
+ * OmniPlay Media Emby: one signed-in Emby (or Jellyfin) account.
  *
  * Sign-in is the server's own username/password login
  * (`POST /Users/AuthenticateByName`). The password is never stored; the access
@@ -64,7 +64,7 @@ object EmbyClient {
 
     private const val PREFS = "silo_plus_emby"
     private const val KEY_ALIAS = "silo_plus_emby"
-    private const val CLIENT = "Omniplay"
+    private const val CLIENT = "OmniPlay Media"
 
     /** Emby keeps the keys it had before Jellyfin was added, so it stays signed in. */
     private fun k(kind: String, name: String) = if (kind == EMBY) name else "${kind}_$name"
@@ -90,7 +90,7 @@ object EmbyClient {
         acc
     }
 
-    /** Every server Omniplay is signed in to. */
+    /** Every server OmniPlay Media is signed in to. */
     fun accounts(context: Context): List<Account> = KINDS.mapNotNull { account(context, it) }
 
     /** The last server address typed in, to fill the form after signing out. */
@@ -179,7 +179,7 @@ object EmbyClient {
             .putString(k(kind, "api"), acc.api).putString(k(kind, "server_name"), acc.serverName).putString(k(kind, "server_id"), acc.serverId)
             .putString(k(kind, "user_id"), acc.userId).putString(k(kind, "user_name"), acc.userName).putString(k(kind, "token"), stored)
             .putString(k(kind, "typed"), typed).apply()
-        // If the keystore failed, the account still works until Omniplay closes.
+        // If the keystore failed, the account still works until OmniPlay Media closes.
         synchronized(cached) { cached[kind] = acc }
         changes.intValue++
     }
@@ -233,7 +233,7 @@ object EmbyClient {
     fun imageUrl(acc: Account, itemId: String, type: String = "Primary", tag: String = "", maxHeight: Int = 360): String =
         "${acc.api}/Items/$itemId/Images/$type?maxHeight=$maxHeight&quality=85" + (if (tag.isNotEmpty()) "&tag=$tag" else "")
 
-    /** The original file, untouched: the Omniplay player handles MKV, HEVC and every track. */
+    /** The original file, untouched: the OmniPlay Media player handles MKV, HEVC and every track. */
     fun streamUrl(context: Context, acc: Account, itemId: String, sourceId: String, container: String): String {
         val ext = container.substringBefore(',').trim().lowercase().takeIf { it.isNotEmpty() && it.all(Char::isLetterOrDigit) }
         return "${acc.api}/Videos/$itemId/stream" + (ext?.let { ".$it" } ?: "") +
@@ -271,7 +271,7 @@ object EmbyClient {
     /** What the player needs to report one item: put in the player spec as "emby". */
     fun reportSpec(acc: Account, itemId: String, sourceId: String): JSONObject =
         JSONObject().put("api", acc.api).put("token", acc.token).put("item", itemId).put("source", sourceId)
-            // Omniplay player extras (skip markers, chapters, subtitles) ask the server as this user.
+            // OmniPlay Media player extras (skip markers, chapters, subtitles) ask the server as this user.
             .put("kind", acc.kind).put("user", acc.userId)
 
     fun reportStart(context: Context, spec: JSONObject, positionMs: Long) = report(context, spec, "/Sessions/Playing", positionMs, false, null)
@@ -281,7 +281,7 @@ object EmbyClient {
 
     private fun report(context: Context, spec: JSONObject, path: String, positionMs: Long, paused: Boolean, event: String?) {
         val app = context.applicationContext
-        // Omniplay network shares: no server, so this device keeps the resume point.
+        // OmniPlay Media network shares: no server, so this device keeps the resume point.
         if (spec.optString("kind") == org.siloserver.silo.common.plus.shares.ShareResume.KIND) {
             org.siloserver.silo.common.plus.shares.ShareResume.report(app, spec, positionMs)
             return
@@ -350,7 +350,7 @@ object EmbyClient {
 
     // ---------- token encryption ----------
 
-    /** Encrypts a token for storage elsewhere (Omniplay profiles), with the same keystore key. */
+    /** Encrypts a token for storage elsewhere (OmniPlay Media profiles), with the same keystore key. */
     internal fun seal(plain: String): String = if (plain.isEmpty()) "" else runCatching { encrypt(plain) }.getOrDefault("")
     internal fun unseal(stored: String): String = decrypt(stored)
 

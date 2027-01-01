@@ -557,7 +557,7 @@ private fun LibraryGrid(
     onSaveToHome: (() -> Unit)? = null,
 ) {
     var attachedRestoreItemId by remember { mutableStateOf<String?>(null) }
-    // Omniplay: picking several titles; a new filter or sort starts afresh.
+    // OmniPlay Media: picking several titles; a new filter or sort starts afresh.
     val selection = remember(state.browseFilter) { org.siloserver.silo.common.plus.CatalogSelection() }
     val nearEnd by remember(
         gridState,

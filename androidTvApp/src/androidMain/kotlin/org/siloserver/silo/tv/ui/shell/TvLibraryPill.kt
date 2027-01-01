@@ -34,7 +34,7 @@ enum class TvLibraryPill {
     Authors,
     Series,
 
-    /** Omniplay: the profile's saved titles of this kind. */
+    /** OmniPlay Media: the profile's saved titles of this kind. */
     Watchlist,
     Favorites;
 
@@ -73,7 +73,7 @@ enum class TvLibraryPill {
         /**
          * Sections offered for [type]. Movies/Series mirror tvOS's compact
          * Recommended / Browse / Collections set, plus
-         * Omniplay's Watchlist and Favorites; audiobooks expose only
+         * OmniPlay Media's Watchlist and Favorites; audiobooks expose only
          * audiobook-safe destinations. Music is intentionally conservative
          * until the server exposes native album/artist/playlist grouping.
          */

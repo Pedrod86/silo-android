@@ -70,7 +70,7 @@ fun StartupSplashVideo(
     val player = remember(context, splashRes) {
         ExoPlayer.Builder(context).build().apply {
             repeatMode = Player.REPEAT_MODE_OFF
-            // Omniplay: the splash has sound. It never takes audio focus, so it
+            // OmniPlay Media: the splash has sound. It never takes audio focus, so it
             // can't stop what another app is playing; see [splashVolume].
             volume = splashVolume(context)
             setMediaItem(
@@ -117,7 +117,7 @@ fun StartupSplashVideo(
                 }
             }
 
-            // Omniplay: the display cap counts from the first picture, so a slow
+            // OmniPlay Media: the display cap counts from the first picture, so a slow
             // start doesn't cut off the name, which is only complete near the end.
             override fun onRenderedFirstFrame() {
                 if (firstFrameShown) return
@@ -125,7 +125,7 @@ fun StartupSplashVideo(
                 playbackVisibleStartedAt = SystemClock.elapsedRealtime()
             }
 
-            // Omniplay: a phone that can't decode the tall video gets the
+            // OmniPlay Media: a phone that can't decode the tall video gets the
             // smallest one instead of no splash.
             override fun onPlayerError(error: PlaybackException) {
                 if (fallbackTried || splashRes == R.raw.startup_splash) {
@@ -210,7 +210,7 @@ private fun StartupSplashResizeMode.toPlayerViewResizeMode(): Int =
     }
 
 /**
- * Omniplay: full, or silent when another app is playing or a phone is on silent
+ * OmniPlay Media: full, or silent when another app is playing or a phone is on silent
  * or vibrate. The box's or phone's own media volume sets how loud it is.
  */
 private fun splashVolume(context: Context): Float {

@@ -56,7 +56,7 @@ import org.siloserver.silo.network.ServerRegistry
 import org.siloserver.silo.network.resolveArtworkUrl
 
 /**
- * Who may open the Omniplay [DashboardActivity], and how much of it. An admin on
+ * Who may open the OmniPlay Media [DashboardActivity], and how much of it. An admin on
  * their main profile sees the whole server. Anyone else on their account's main
  * profile sees only their own account's profiles. The server decides both, so
  * the menus ask it once per account and profile and remember the answer.
@@ -116,7 +116,7 @@ object DashboardAccess {
 }
 
 /**
- * Omniplay Dashboard (phone and TV): who is playing what right now, and for an
+ * OmniPlay Media Dashboard (phone and TV): who is playing what right now, and for an
  * admin the server's headline numbers, from the same admin API as the web
  * dashboard. Without admin it covers the account's own profiles only. Read-only. Streams refresh every [SESSIONS_EVERY_MS] while the
  * screen is showing, and nothing is fetched while it isn't.

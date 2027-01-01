@@ -8,6 +8,11 @@ plugins {
     alias(libs.plugins.androidx.room)
 }
 
+// The Google Play build passes -PomniplayVpn=false (omniplay-play.yml): Play
+// allows VpnService only in apps whose main purpose is a VPN. That build leaves
+// out the VPN's code, its manifest entries and the WireGuard library.
+val omniplayVpn = providers.gradleProperty("omniplayVpn").map(String::toBooleanStrict).getOrElse(true)
+
 kotlin {
     androidTarget {
         compilations.all {
@@ -18,6 +23,9 @@ kotlin {
     }
 
     sourceSets {
+        androidMain {
+            kotlin.srcDir(if (omniplayVpn) "src/vpn/kotlin" else "src/noVpn/kotlin")
+        }
         androidMain.dependencies {
             implementation(project(":shared"))
             // Public player constructors accept LibassBridge, so downstream
@@ -68,17 +76,17 @@ kotlin {
             // Reproducibly built JNI bridge for client-side Dolby Vision
             // Profile 7 RPU conversion. See scripts/build-dovi-aar.sh.
             implementation(files("libs/silo-dovi-bridge-2.3.1.aar"))
-            // Omniplay network locations, from Maven Central:
+            // OmniPlay Media network locations, from Maven Central:
             // smbj 0.13.0 + asn-one 0.6.0 + mbassador 1.3.2 (Windows/NAS shares,
             // Apache-2.0/MIT) and JSch 2.28.9 by mwiede (SFTP, BSD; its
             // META-INF/versions entries removed). SLF4J and BouncyCastle,
             // which smbj needs, are already in the app.
             implementation(files("libs/smbj-0.13.0.jar", "libs/asn-one-0.6.0.jar", "libs/mbassador-1.3.2.jar", "libs/jsch-2.28.9.jar"))
-            // Omniplay VPN: WireGuard's own Android tunnel library 1.0.20260102
+            // OmniPlay Media VPN: WireGuard's own Android tunnel library 1.0.20260102
             // (Apache-2.0, com.wireguard.android:tunnel from Maven Central,
             // sha256 2b9c16db026496123e4db695d26d03d1958a201096c7c4c89b21077dc70f3119):
             // GoBackend and its VpnService, with wireguard-go for every ABI.
-            implementation(files("libs/wireguard-tunnel-1.0.20260102.aar"))
+            if (omniplayVpn) implementation(files("libs/wireguard-tunnel-1.0.20260102.aar"))
 
             // Coroutines
             implementation(libs.kotlinx.coroutines.android)
@@ -148,6 +156,8 @@ android {
     compileSdk = 36
     // Room migration schemas are local-test fixtures shared by both build variants.
     sourceSets.getByName("test").assets.srcDir("$projectDir/schemas")
+    // The VPN's activity, service and package query, for both apps.
+    if (omniplayVpn) sourceSets.getByName("main").manifest.srcFile("src/vpn/AndroidManifest.xml")
     defaultConfig {
         minSdk = 24
         // Gate for preferring FFmpeg audio decoders over platform decoders.

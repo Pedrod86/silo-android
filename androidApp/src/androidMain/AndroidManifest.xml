@@ -20,8 +20,6 @@
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>
-        <!-- Omniplay VPN: OpenVPN for Android runs OpenVPN servers for Omniplay. -->
-        <package android:name="de.blinkt.openvpn" />
     </queries>
 
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -58,18 +56,18 @@
         <receiver
             android:name=".cast.SiloCastMediaIntentReceiver"
             android:exported="false" />
-        <!-- Omniplay themes and custom CSS (phone only). -->
+        <!-- OmniPlay Media themes and custom CSS (phone only). -->
         <activity
             android:name=".ui.screens.settings.ThemeSettingsActivity"
             android:exported="false"
             android:label="Themes &amp; CSS"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Omniplay Live TV home-screen widget (phone only). -->
+        <!-- OmniPlay Media Live TV home-screen widget (phone only). -->
         <receiver
             android:name=".widget.LiveTvWidget"
             android:exported="true"
-            android:label="Omniplay Live TV">
+            android:label="OmniPlay Media Live TV">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="org.siloserver.silo.plus.LIVE_RECENTS_CHANGED" />
@@ -79,12 +77,12 @@
                 android:resource="@xml/silo_plus_live_widget_info" />
         </receiver>
 
-        <!-- Omniplay in-app updates: the package installer reports back here. -->
+        <!-- OmniPlay Media in-app updates: the package installer reports back here. -->
         <receiver
             android:name="org.siloserver.silo.common.plugins.SiloPlusUpdater$UpdateStatusReceiver"
             android:exported="false" />
 
-        <!-- Omniplay native player for the Xtream IPTV plugin. -->
+        <!-- OmniPlay Media native player for the Xtream IPTV plugin. -->
         <activity
             android:name="org.siloserver.silo.common.plugins.LiveTvPlayerActivity"
             android:exported="false"
@@ -235,7 +233,7 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
-        <!-- Omniplay updates: hands the downloaded APK to Android's installer. -->
+        <!-- OmniPlay Media updates: hands the downloaded APK to Android's installer. -->
         <provider
             android:name="org.siloserver.silo.common.plugins.SiloPlusUpdateProvider"
             android:authorities="${applicationId}.plusupdate"
@@ -245,7 +243,7 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/silo_plus_update_paths" />
         </provider>
-        <!-- Omniplay Multi view: up to four live channels, films and episodes at once. -->
+        <!-- OmniPlay Media Multi view: up to four live channels, films and episodes at once. -->
         <activity
             android:name="org.siloserver.silo.common.plugins.MultiViewActivity"
             android:exported="false"
@@ -253,24 +251,7 @@
             android:label="Multi view"
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
-        <!-- Omniplay VPN: VPN account, WireGuard/OpenVPN server files and the connection. -->
-        <activity
-            android:name="org.siloserver.silo.common.vpn.VpnActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
-            android:label="VPN"
-            android:windowSoftInputMode="adjustResize"
-            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- WireGuard's tunnel service (from its library; declared here too, as the AAR is a local file). -->
-        <service
-            android:name="com.wireguard.android.backend.GoBackend$VpnService"
-            android:exported="false"
-            android:permission="android.permission.BIND_VPN_SERVICE">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-        </service>
-        <!-- Omniplay YouTube: play YouTube live streams, videos and playlists. -->
+        <!-- OmniPlay Media YouTube: play YouTube live streams, videos and playlists. -->
         <activity
             android:name="org.siloserver.silo.common.plus.YouTubeActivity"
             android:exported="true"
@@ -278,8 +259,8 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="YouTube"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-            <!-- Share a video from the YouTube app (or any link) to Omniplay. -->
-            <intent-filter android:label="Play in Omniplay">
+            <!-- Share a video from the YouTube app (or any link) to OmniPlay Media. -->
+            <intent-filter android:label="Play in OmniPlay Media">
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
@@ -292,28 +273,28 @@
             android:label="YouTube"
             android:screenOrientation="sensorLandscape"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
-        <!-- Omniplay Speed test: ping, jitter and download speed to the Silo server. -->
+        <!-- OmniPlay Media Speed test: ping, jitter and download speed to the Silo server. -->
         <activity
             android:name="org.siloserver.silo.common.plus.SpeedTestActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="Speed test"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Omniplay Dashboard: who's playing and server numbers, for admins. -->
+        <!-- OmniPlay Media Dashboard: who's playing and server numbers, for admins. -->
         <activity
             android:name="org.siloserver.silo.common.plus.DashboardActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="Dashboard"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Omniplay My Channels: always-on channels from the library. -->
+        <!-- OmniPlay Media My Channels: always-on channels from the library. -->
         <activity
             android:name="org.siloserver.silo.common.plus.ChannelsActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="My Channels"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Omniplay Set up a TV (phone) and Set up from phone (TV): copies Omniplay settings over the Wi-Fi. -->
+        <!-- OmniPlay Media Set up a TV (phone) and Set up from phone (TV): copies OmniPlay Media settings over the Wi-Fi. -->
         <activity
             android:name="org.siloserver.silo.common.plus.SetupTvActivity"
             android:exported="false"
@@ -326,21 +307,21 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="Set up from phone"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Omniplay Media Servers: Emby, Jellyfin and Plex in one place. -->
+        <!-- OmniPlay Media Media Servers: Emby, Jellyfin and Plex in one place. -->
         <activity
             android:name="org.siloserver.silo.common.emby.MediaServersActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="Media Servers"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Omniplay network shares: videos straight off a NAS or computer (SMB, FTP, SFTP, WebDAV). -->
+        <!-- OmniPlay Media network shares: videos straight off a NAS or computer (SMB, FTP, SFTP, WebDAV). -->
         <activity
             android:name="org.siloserver.silo.common.plus.shares.SharesActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|locale|layoutDirection"
             android:label="Network shares"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
-        <!-- Omniplay media servers (Emby, Jellyfin, Plex) and the title page with every source of a search result. -->
+        <!-- OmniPlay Media media servers (Emby, Jellyfin, Plex) and the title page with every source of a search result. -->
         <activity
             android:name="org.siloserver.silo.common.emby.EmbyActivity"
             android:exported="false"

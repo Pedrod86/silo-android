@@ -131,10 +131,10 @@ class MainTvActivity : ComponentActivity() {
         TvFocusLog.d { "window focus ${if (hasFocus) "GAINED" else "LOST"}" }
     }
 
-    /** The Omniplay theme this screen was built with; see [onStart]. */
+    /** The OmniPlay Media theme this screen was built with; see [onStart]. */
     private var plusThemeVersion = -1
 
-    /** Omniplay: seasonal decorations over the app's screens (Themes → Decorations). */
+    /** OmniPlay Media: seasonal decorations over the app's screens (Themes → Decorations). */
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
         org.siloserver.silo.common.plus.SiloPlusSeasons.attach(this)
@@ -156,7 +156,7 @@ class MainTvActivity : ComponentActivity() {
         // the navigation collector observes it as soon as it subscribes.
         handleIntent(intent)
 
-        // Omniplay: offer new versions from GitHub releases.
+        // OmniPlay Media: offer new versions from GitHub releases.
         org.siloserver.silo.common.plugins.SiloPlusUpdater.checkOnLaunch(this)
 
         // Recents and a warm return to Silo show a snapshot of its last screen.
@@ -269,7 +269,7 @@ class MainTvActivity : ComponentActivity() {
                                 // full-bleed (full-bleed rendered the logo 4x too
                                 // large; QA 2026-07-08).
                                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                    // Omniplay: the wordmark is wider than Silo's mark, so the box is larger.
+                                    // OmniPlay Media: the wordmark is wider than Silo's mark, so the box is larger.
                                     // The server hall splash is a full scene and fills the screen instead.
                                     val videoWidth = minOf(maxWidth * 0.45f, 560.dp)
                                     val fillsScreen = remember { startupSplashFillsScreen(this@MainTvActivity) }
@@ -304,7 +304,7 @@ class MainTvActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        // Omniplay: back from Themes & fonts with a new theme or font. Parts of the
+        // OmniPlay Media: back from Themes & fonts with a new theme or font. Parts of the
         // home screen keep the colours they were built with, so rebuild it.
         val plusVersion = org.siloserver.silo.common.plus.SiloPlusThemes.version
         if (plusThemeVersion != -1 && plusThemeVersion != plusVersion && !isInPictureInPictureMode) {

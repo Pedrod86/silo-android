@@ -92,7 +92,7 @@ fun PersonalListControlsRow(
 
     val context = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.foundation.layout.Column(modifier = modifier) {
-        // Omniplay: the viewer's own folders (Christmas movies and so on).
+        // OmniPlay Media: the viewer's own folders (Christmas movies and so on).
         androidx.compose.foundation.layout.Row(
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
         ) {

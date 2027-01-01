@@ -535,7 +535,7 @@ fun PlayerOverlay(
                 ?.takeIf { state.selectedAudioIndex == 0 },
         )
 
-        // Omniplay clock (top-center), below the top bar while the controls show.
+        // OmniPlay Media clock (top-center), below the top bar while the controls show.
         if (!state.showUpNext) {
             val clockTop by animateDpAsState(if (controlsShown) 68.dp else 10.dp, label = "clockTop")
             org.siloserver.silo.common.plus.SiloPlusClock(

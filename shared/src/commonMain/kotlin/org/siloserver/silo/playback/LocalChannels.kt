@@ -29,7 +29,7 @@ data class ChannelProgramme(
 data class ChannelAiring(val index: Int, val programme: ChannelProgramme, val start: Long, val stop: Long)
 
 /**
- * Omniplay My Channels: a channel made from the viewer's own library. It is a
+ * OmniPlay Media My Channels: a channel made from the viewer's own library. It is a
  * loop of programmes that has been running since [anchor] (epoch seconds), so
  * what is on now follows from the clock alone and nothing has to keep running.
  */

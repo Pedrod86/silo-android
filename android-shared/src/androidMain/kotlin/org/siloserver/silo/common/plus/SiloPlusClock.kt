@@ -18,7 +18,7 @@ import kotlinx.coroutines.delay
 import java.util.Date
 
 /**
- * Omniplay: the time of day, while Settings › Clock is on. It follows the
+ * OmniPlay Media: the time of day, while Settings › Clock is on. It follows the
  * device's 12 or 24 hour setting and draws nothing while the setting is off.
  */
 @Composable

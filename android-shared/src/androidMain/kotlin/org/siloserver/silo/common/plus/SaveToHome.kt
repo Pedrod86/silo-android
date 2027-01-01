@@ -15,7 +15,7 @@ import org.siloserver.silo.network.apiv2.HomeRowQuery
 import org.siloserver.silo.repository.SectionRepository
 
 /**
- * Omniplay: names a filtered library view and saves it as a Home row on the
+ * OmniPlay Media: names a filtered library view and saves it as a Home row on the
  * Silo server, so it shows on every device the profile uses. Phone and TV draw
  * their own dialog while [row] is set.
  */

@@ -1118,7 +1118,7 @@ data class StartParams(
      * session's.
      */
     val allowAlternateVersions: Boolean? = null,
-    /** Omniplay: false for My Channels. A same-session adoption keeps the session's. */
+    /** OmniPlay Media: false for My Channels. A same-session adoption keeps the session's. */
     val savesProgress: Boolean = true,
 )
 

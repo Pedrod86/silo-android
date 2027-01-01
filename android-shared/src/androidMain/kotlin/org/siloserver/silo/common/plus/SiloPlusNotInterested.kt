@@ -20,7 +20,7 @@ import org.siloserver.silo.repository.CollectionRepository
 import org.siloserver.silo.viewmodel.HiddenTitles
 
 /**
- * Omniplay thumbs down: hides a movie or series from Home and For You.
+ * OmniPlay Media thumbs down: hides a movie or series from Home and For You.
  *
  * The list is a folder of the profile's own called [FOLDER], so it reaches
  * every device, and taking a title out of that folder brings it back. The last
