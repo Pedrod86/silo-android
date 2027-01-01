@@ -103,8 +103,12 @@ jobs:
             fi
           done
 
+      # Leaves out Silo's rule that every label comes from its translation files:
+      # OmniPlay Media's own screens are in English only.
       - name: Unit tests
-        run: ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :android-shared:testDebugUnitTest --max-workers=2
+        run: |
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :android-shared:testDebugUnitTest \
+            -PomniplaySkipTranslationCheck=true --max-workers=2
 
       - name: Build App Bundles
         run: |

@@ -164,10 +164,12 @@ object TofaClient {
 
     /** One call to the server as [profileId], renewing the sign-in and changing address when needed. */
     private suspend fun api(c: Context, profileId: String, method: String, path: String, json: JSONObject? = null): Any? = withContext(Dispatchers.IO) {
-        renew(c, force = false)
+        renew(c)
+        var sent = ""
         fun send(): Any? {
             val s = session(c)
-            val headers = HashMap(bearer(s.optString("access")))
+            sent = s.optString("access")
+            val headers = HashMap(bearer(sent))
             headers["X-Tofa-Device-Id"] = EmbyClient.deviceId(c)
             headers["X-Tofa-Client"] = "OmniPlay Media"
             headers["X-Tofa-Client-Version"] = version(c)
@@ -184,7 +186,7 @@ object TofaClient {
                 t is HttpError && t.code in setOf(401, 403) && needsPin(c, profileId) ->
                     throw TofaException("This Tofa profile is locked. Open Tofa in OmniPlay Media and enter its PIN.")
                 t is HttpError && t.code == 401 -> {
-                    renew(c, force = true)
+                    renew(c, refused = sent)
                     send()
                 }
                 unreachable(t) -> {
@@ -207,10 +209,13 @@ object TofaClient {
         else -> emptyList()
     }
 
-    private suspend fun renew(c: Context, force: Boolean) {
+    /** Renews the sign-in when it is due, or when the server refused the access token [refused]. */
+    private suspend fun renew(c: Context, refused: String? = null) {
+        val force = refused != null
         fun due(s: JSONObject): Boolean =
             System.currentTimeMillis() > s.optLong("expires") - minOf(7 * DAY_MS, s.optLong("life") / 2)
-        val seen = session(c).optString("access")
+        // The token that was refused, not the newest: another call may have renewed it since.
+        val seen = refused ?: session(c).optString("access")
         if (!force && !due(session(c))) return
         refreshLock.withLock {
             val s = session(c)
@@ -224,10 +229,10 @@ object TofaClient {
                 ) as? JSONObject ?: throw TofaException("Tofa didn't renew the sign-in")
                 saveTokens(c, granted)
             } catch (t: IOException) {
-                val refused = t is HttpError && t.code in setOf(400, 401, 403)
+                val ended = t is HttpError && t.code in setOf(400, 401, 403)
                 // Tofa's own service being unreachable doesn't end a sign-in that still works.
-                if (!refused && !force && s.optLong("expires") > System.currentTimeMillis()) return
-                throw if (refused) HttpError(401, "signed_out", "") else t
+                if (!ended && !force && s.optLong("expires") > System.currentTimeMillis()) return
+                throw if (ended) HttpError(401, "signed_out", "") else t
             }
         }
     }

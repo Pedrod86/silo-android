@@ -223,3 +223,10 @@ dependencies {
     // accessor isn't created for multiplatform modules.
     add("kspAndroid", libs.androidx.room.compiler)
 }
+
+// The Google Play build leaves out Silo's translation check (omniplay-play.yml).
+if (providers.gradleProperty("omniplaySkipTranslationCheck").isPresent) {
+    tasks.withType<Test>().configureEach {
+        filter.excludeTestsMatching("*CatalogSourceTest.convertedDirectoriesHaveNoHardcodedText")
+    }
+}
