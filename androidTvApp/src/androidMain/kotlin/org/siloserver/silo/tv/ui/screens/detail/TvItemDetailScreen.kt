@@ -282,6 +282,8 @@ fun TvItemDetailScreen(
     val themeMusic: org.siloserver.silo.common.thememusic.ThemeMusicService = org.koin.compose.koinInject()
     val titleTheme = org.siloserver.silo.common.plus.rememberTitleTheme(rememberTvDetailThemes(state), state.detail)
     org.siloserver.silo.common.thememusic.DetailThemeMusic(themeMusic, titleTheme.audio)
+    // Omniplay: a theme from YouTube plays in the hero.
+    val themeVideo = org.siloserver.silo.common.plus.rememberThemeVideo(themeMusic, titleTheme.online, tv = true)
     val shuffleLauncher = org.siloserver.silo.common.ui.rememberShuffleLauncher(
         org.koin.compose.koinInject(),
         onShuffleStarted,
@@ -403,7 +405,7 @@ fun TvItemDetailScreen(
         seriesRedirect != null && !seriesRedirectFailed -> TvLoadingScreen(
             modifier = Modifier.background(MaterialTheme.colorScheme.background),
         )
-        state.detail != null -> Box(Modifier.fillMaxSize()) {
+        state.detail != null -> CompositionLocalProvider(org.siloserver.silo.common.plus.LocalThemeVideo provides themeVideo) {
             TvDetailContent(
                 detail = state.detail!!,
                 state = state,
@@ -424,13 +426,6 @@ fun TvItemDetailScreen(
                 onOpenCollection = onOpenCollection,
                 onCollectionItem = onCollectionItem,
                 shuffleLauncher = shuffleLauncher,
-            )
-            // Omniplay: a theme from YouTube, whose player has to stay in view.
-            org.siloserver.silo.common.plus.OnlineThemePlayer(
-                themeMusic,
-                titleTheme.online,
-                tv = true,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 27.dp, end = 48.dp),
             )
         }
     }

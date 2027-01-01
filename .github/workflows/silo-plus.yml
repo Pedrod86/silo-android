@@ -72,7 +72,7 @@ jobs:
           VERSION="${{ inputs.release }}"
           VERSION="${VERSION#v}"
           if [[ -z "$VERSION" && "$GITHUB_REF" == refs/tags/plus-v* ]]; then VERSION="${GITHUB_REF_NAME#plus-v}"; fi
-          if [[ -z "$VERSION" ]]; then VERSION="2.44.0"; fi
+          if [[ -z "$VERSION" ]]; then VERSION="2.45.0"; fi
           # Rises with every run, so each build installs over the last one.
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
@@ -115,9 +115,9 @@ jobs:
           name: Omniplay ${{ env.VERSION }}
           target_commitish: ${{ github.sha }}
           body: |
-            **Theme music for far more titles:** when a film or show has no theme on your servers, its page now plays one from YouTube if there is one online (about 5,400 films and 2,500 shows so far). No key or setup needed.
-            It plays in a small YouTube player in the corner, which goes away when the theme ends, when you play something or when you leave the page. On a phone you can also close it with the ✕.
-            Your own themes still come first: a `theme.mp3` in Silo, then your connected Plex, Emby or Jellyfin server.
+            **Theme music now plays in the hero banner:** the pop-up player is gone. When a film or show has no theme on your servers, its theme from YouTube plays as part of the banner at the top of its page, without YouTube's buttons.
+            It pauses when you scroll past the banner and carries on when you come back. It ends with the theme, when you play something, or when you leave. On a phone you can also tap **Stop theme**.
+            Your own themes still come first and play as sound only: a `theme.mp3` in Silo, then your connected Plex, Emby or Jellyfin server.
             Turn it off, or make it loop, under Theme Music in Settings. Themes are found through the community list ThemerrDB.
 
             Phone/tablet: `omniplay-phone-${{ env.VERSION }}.apk`. Android TV / Google TV / Fire TV: `omniplay-tv-${{ env.VERSION }}.apk`.

@@ -5861,7 +5861,7 @@
     <!-- Android phone: switch on Settings → Interface that plays a title's theme music on its page. -->
     <string name="settings_themeMusic_enabled">Theme Music</string>
     <!-- Android phone and TV. Phone: footer under Theme Music on Settings → Interface. TV: Settings > General > Theme Music: help text under the two theme music switches. -->
-    <string name="settings_themeMusic_footer">Play a title\'s theme music while its page is open. If your servers have none, a small YouTube player plays one when there is one online. Loop repeats it until you leave the page.</string>
+    <string name="settings_themeMusic_footer">Play a title\'s theme music while its page is open. If your servers have none, its banner plays the one on YouTube, when there is one. Loop repeats it until you leave the page.</string>
     <!-- Heading at the top of the Settings screen. Shown on Roku, as the Android large title and collapsed top bar, and on Apple as the navigation title on iPhone, iPad and Mac and as the Apple TV rail heading. -->
     <string name="settings_title">Settings</string>
     <!-- Android TV Settings > General > Title Pages: footer while Apply to all devices is on and title art is hidden. Quotes the switch name Apply to all devices. -->

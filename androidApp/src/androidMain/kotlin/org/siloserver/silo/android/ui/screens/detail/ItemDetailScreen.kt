@@ -36,7 +36,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -213,6 +212,8 @@ fun ItemDetailScreen(
     val themeMusic = koinInject<ThemeMusicService>()
     val titleTheme = org.siloserver.silo.common.plus.rememberTitleTheme(rememberDetailThemes(state), state.detail)
     DetailThemeMusic(themeMusic, titleTheme.audio)
+    // Omniplay: a theme from YouTube plays in the hero.
+    val themeVideo = org.siloserver.silo.common.plus.rememberThemeVideo(themeMusic, titleTheme.online, tv = false)
     val shuffleLauncher = org.siloserver.silo.android.ui.screens.shuffle.rememberShuffleLauncher(onShuffleStarted)
     val seriesRedirect = remember(state.detail, allowSeriesRedirect) {
         state.detail?.takeIf { allowSeriesRedirect }?.let(::seriesDetailRedirect)
@@ -480,6 +481,7 @@ fun ItemDetailScreen(
         CompositionLocalProvider(
             LocalDetailScrollState provides detailScroll,
             LocalDetailActionsReady provides !state.isProvisional,
+            org.siloserver.silo.common.plus.LocalThemeVideo provides themeVideo,
         ) {
         // Only the initial branch change dissolves; metadata refreshes keep
         // the current detail mounted. Loading shares the loaded hero frame.
@@ -1375,13 +1377,6 @@ fun ItemDetailScreen(
                     )
                 }
             },
-        )
-        // Omniplay: a theme from YouTube, whose player has to stay in view.
-        org.siloserver.silo.common.plus.OnlineThemePlayer(
-            themeMusic,
-            titleTheme.online,
-            tv = false,
-            modifier = Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(12.dp),
         )
     }
 }

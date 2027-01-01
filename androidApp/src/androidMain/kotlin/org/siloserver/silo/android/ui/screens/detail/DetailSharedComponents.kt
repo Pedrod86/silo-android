@@ -1,5 +1,8 @@
 package org.siloserver.silo.android.ui.screens.detail
 
+import org.siloserver.silo.common.plus.LocalThemeVideo
+import org.siloserver.silo.common.plus.ThemeVideoPlayer
+import org.siloserver.silo.common.plus.themeVideoHeight
 import org.siloserver.silo.common.i18n.LocaleFormat
 import org.siloserver.silo.common.i18n.displayUppercase
 import org.siloserver.silo.common.i18n.localizedResources
@@ -28,10 +31,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -484,6 +491,9 @@ private fun ExpandedDetailHero(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                // Omniplay: text and buttons cover this hero's artwork, so a
+                // theme's video goes directly under it.
+                LocalThemeVideo.current?.let { ThemeVideoPlayer(it, Modifier.widthIn(max = 520.dp)) }
                 if (reserveOverviewSpace || !overviewText.isNullOrBlank()) {
                     OverviewBlock(
                         text = overviewText.orEmpty(),
@@ -763,6 +773,9 @@ fun DetailHero(
     }
 }
 
+/** Omniplay: room for the title under a theme's video, enough for an episode's two-part title. */
+private val ThemeVideoTitleSpace = 150.dp
+
 /** Shared artwork frame keeps loading and loaded crops, height, and fades identical. */
 @Composable
 internal fun DetailHeroArtwork(
@@ -781,7 +794,12 @@ internal fun DetailHeroArtwork(
     title: @Composable () -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val artworkHeight = (maxWidth * 1.18f).coerceIn(430.dp, 540.dp) * heightFactor
+        // Omniplay: a theme's video sits in the artwork, clear of the back
+        // button above it and of the title below it.
+        val themeVideo = LocalThemeVideo.current
+        val themeVideoTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + DetailHeaderBarHeight
+        val artworkHeight = ((maxWidth * 1.18f).coerceIn(430.dp, 540.dp) * heightFactor)
+            .coerceAtLeast(if (themeVideo == null) 0.dp else themeVideoTop + themeVideoHeight(maxWidth, tv = false) + ThemeVideoTitleSpace)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -876,9 +894,13 @@ internal fun DetailHeroArtwork(
                         ),
                     ),
             )
+            if (themeVideo != null) {
+                ThemeVideoPlayer(themeVideo, Modifier.align(Alignment.TopCenter).padding(top = themeVideoTop).fillMaxWidth())
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(if (themeVideo == null) Modifier else Modifier.heightIn(max = ThemeVideoTitleSpace).clipToBounds())
                     .padding(horizontal = 28.dp, vertical = 6.dp),
                 contentAlignment = Alignment.BottomCenter,
             ) {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -38,12 +39,16 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import org.siloserver.silo.common.plus.LocalThemeVideo
+import org.siloserver.silo.common.plus.ThemeVideoPlayer
+import org.siloserver.silo.common.plus.themeVideoHeight
 import org.siloserver.silo.common.cards.LocalCardPresentation
 import org.siloserver.silo.model.settings.CardPosterSize
 import org.siloserver.silo.common.settings.titleLogoUrl
@@ -119,6 +124,7 @@ internal fun TvDetailHero(
             .height(heroHeight)
             .then(if (compactSeries) Modifier else Modifier.clipToBounds()),
     ) {
+        val pageWidth = maxWidth
         val artworkWidth = maxWidth * ARTWORK_WIDTH_FRACTION
         val artworkHeight = maxWidth * 9f / 16f * ARTWORK_HEIGHT_FRACTION
 
@@ -166,6 +172,18 @@ internal fun TvDetailHero(
             )
         }
 
+        // Omniplay: a theme's video plays in the artwork's corner. The text
+        // narrows and the actions stay below it, so nothing covers the player.
+        val themeVideo = LocalThemeVideo.current
+        if (themeVideo != null) {
+            ThemeVideoPlayer(themeVideo, Modifier.align(Alignment.TopEnd).width(THEME_VIDEO_WIDTH))
+        }
+        val editorialMinHeight = if (themeVideo == null) {
+            0.dp
+        } else {
+            themeVideoHeight(THEME_VIDEO_WIDTH, tv = true) - (HERO_TOP_INSET - seriesLift)
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -183,7 +201,12 @@ internal fun TvDetailHero(
                 tagline = tagline,
                 factsLine = factsLine,
                 directorText = directorText,
-                contentMaxWidth = HERO_CONTENT_MAX_WIDTH,
+                contentMaxWidth = if (themeVideo == null) {
+                    HERO_CONTENT_MAX_WIDTH
+                } else {
+                    HERO_CONTENT_MAX_WIDTH.coerceAtMost(pageWidth - THEME_VIDEO_WIDTH - TvDetailHorizontalInset - THEME_VIDEO_GAP)
+                },
+                minHeight = editorialMinHeight,
                 verticalSpacing = EDITORIAL_SPACING,
                 collapsedSynopsisLines = 3,
                 compactSeries = compactSeries,
@@ -232,6 +255,7 @@ private fun EditorialColumn(
     factsLine: List<TvHeroFactToken>,
     directorText: String?,
     contentMaxWidth: androidx.compose.ui.unit.Dp,
+    minHeight: androidx.compose.ui.unit.Dp,
     verticalSpacing: androidx.compose.ui.unit.Dp,
     collapsedSynopsisLines: Int,
     compactSeries: Boolean,
@@ -245,7 +269,7 @@ private fun EditorialColumn(
     Column(
         modifier = Modifier.widthIn(max = contentMaxWidth)
             // tvOS reserves 435pt for Series editorial content and its disclosure block.
-            .then(if (compactSeries) Modifier.height(217.5.dp) else Modifier),
+            .then(if (compactSeries) Modifier.height(217.5.dp) else Modifier.heightIn(min = minHeight)),
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.spacedBy(if (compactSeries) 2.dp else verticalSpacing),
     ) {
@@ -593,6 +617,10 @@ private val HERO_TOP_INSET = 58.dp
 private val SERIES_LARGE_CARD_LIFT = 16.dp
 private val HERO_CONTENT_MAX_WIDTH = 540.dp
 private val HERO_CONTENT_SPACING = 9.dp
+
+/** Omniplay: a theme's video in the hero, and the space between it and the text. */
+private val THEME_VIDEO_WIDTH = 410.dp
+private val THEME_VIDEO_GAP = 18.dp
 private val EDITORIAL_SPACING = 7.dp
 private val SERIES_METADATA_SLOT_HEIGHT = 18.dp
 private val SERIES_EPISODE_SYNOPSIS_HEIGHT = 56.dp

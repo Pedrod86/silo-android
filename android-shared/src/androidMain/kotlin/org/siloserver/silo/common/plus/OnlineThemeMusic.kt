@@ -13,33 +13,31 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -105,60 +103,76 @@ object OnlineThemes {
     }
 }
 
+/** A theme playing in a title page's banner (see [ThemeVideoPlayer]). */
+@Stable
+class ThemeVideo internal constructor(val theme: OnlineTheme, internal val tv: Boolean, internal val onDone: () -> Unit) {
+    /** How far it has played, so it carries on when the banner scrolls back into view. */
+    @Volatile
+    internal var seconds = 0
+}
+
+/** The theme the title page's banner should play; null on pages without one. */
+val LocalThemeVideo = compositionLocalOf<ThemeVideo?> { null }
+
 /**
- * Omniplay: plays [theme] in YouTube's own player, in a corner of a title's
- * page. YouTube requires the player to stay visible and at least 200 by 200,
- * with nothing drawn over it. It goes away when the theme ends, when the page
- * leaves the screen, and when anything else starts playing. On TV it never
- * takes the remote's focus.
+ * Omniplay: [theme] while this page may play it. It ends when the theme does,
+ * when the page leaves the screen, and when anything else starts playing.
  */
 @Composable
-fun OnlineThemePlayer(service: ThemeMusicService, theme: OnlineTheme?, tv: Boolean, modifier: Modifier = Modifier) {
+fun rememberThemeVideo(service: ThemeMusicService, theme: OnlineTheme?, tv: Boolean): ThemeVideo? {
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val visible = state.isAtLeast(Lifecycle.State.STARTED)
-    var playing by remember { mutableStateOf<OnlineTheme?>(null) }
+    var playing by remember { mutableStateOf<ThemeVideo?>(null) }
     LaunchedEffect(visible, theme) {
+        if (theme != null && visible && playing?.theme == theme) return@LaunchedEffect
         // Like every theme, it never starts over audio that is already playing.
-        playing = theme?.takeIf { visible && (playing?.videoId == it.videoId || !service.otherAudioActive()) }
+        val start = theme != null && visible && (playing?.theme?.videoId == theme.videoId || !service.otherAudioActive())
+        playing = if (start) ThemeVideo(theme!!, tv) { playing = null } else null
     }
     LaunchedEffect(service) { service.interruptions.collect { playing = null } }
-    val current = playing ?: return
+    return playing
+}
 
-    Column(
-        modifier
-            .width(if (tv) 300.dp else 320.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF16181D)),
-    ) {
-        Row(Modifier.height(if (tv) 28.dp else 40.dp), verticalAlignment = Alignment.CenterVertically) {
-            BasicText(
-                "♪  ${current.title}",
-                Modifier.weight(1f).padding(horizontal = 12.dp),
-                style = TextStyle(color = Color.White, fontSize = if (tv) 11.sp else 13.sp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!tv) {
-                Box(
-                    Modifier.size(40.dp).clickable { playing = null }.semantics { contentDescription = "Stop theme music" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText("✕", style = TextStyle(color = Color.White, fontSize = 15.sp))
-                }
+/**
+ * Omniplay: [video] in YouTube's own player, as part of a title page's banner.
+ * YouTube requires the player to stay in view, at least 200 by 200, with
+ * nothing drawn over it, so the banner gives it a place of its own. On TV it
+ * never takes the remote's focus; on a phone it has a way to stop it.
+ */
+@Composable
+fun ThemeVideoPlayer(video: ThemeVideo, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            key(video) { ThemeWebPlayer(video, Modifier.fillMaxWidth().height((maxWidth * 9f / 16f).coerceAtLeast(200.dp))) }
+        }
+        if (!video.tv) {
+            Box(
+                Modifier.height(THEME_STOP_HEIGHT).clickable { video.onDone() }.padding(horizontal = 14.dp)
+                    .semantics { contentDescription = "Stop theme music" },
+                contentAlignment = Alignment.Center,
+            ) {
+                BasicText("✕  Stop theme", style = TextStyle(color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp))
             }
         }
-        key(current) { ThemeWebPlayer(current, tv) { playing = null } }
     }
 }
 
+/** The height a [ThemeVideoPlayer] of [width] takes up, its stop button included. */
+fun themeVideoHeight(width: Dp, tv: Boolean): Dp = (width * 9f / 16f).coerceAtLeast(200.dp) + if (tv) 0.dp else THEME_STOP_HEIGHT
+
+private val THEME_STOP_HEIGHT = 36.dp
+
 @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
 @Composable
-private fun ThemeWebPlayer(theme: OnlineTheme, tv: Boolean, onDone: () -> Unit) {
-    val done by rememberUpdatedState(onDone)
+private fun ThemeWebPlayer(video: ThemeVideo, modifier: Modifier) {
+    val tv = video.tv
     AndroidView(
-        modifier = Modifier.width(320.dp).height(200.dp),
+        modifier = modifier,
         factory = { context ->
-            val frame = FrameLayout(context).apply { setBackgroundColor(AndroidColor.BLACK) }
+            // Chromium must not keep a drag from the page: it still has to scroll.
+            val frame = object : FrameLayout(context) {
+                override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) = Unit
+            }.apply { setBackgroundColor(AndroidColor.BLACK) }
             val main = Handler(Looper.getMainLooper())
             // A device without a working WebView simply has no online themes.
             runCatching {
@@ -180,7 +194,12 @@ private fun ThemeWebPlayer(theme: OnlineTheme, tv: Boolean, onDone: () -> Unit) 
                         object {
                             @JavascriptInterface
                             fun onDone() {
-                                main.post { done() }
+                                main.post { video.onDone() }
+                            }
+
+                            @JavascriptInterface
+                            fun onTime(seconds: Int) {
+                                video.seconds = seconds
                             }
                         },
                         "OmniplayTheme",
@@ -195,8 +214,8 @@ private fun ThemeWebPlayer(theme: OnlineTheme, tv: Boolean, onDone: () -> Unit) 
                 frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 // YouTube refuses embeds that do not say which app they are in.
                 val origin = "https://${context.packageName}"
-                web.loadDataWithBaseURL("$origin/", themePlayerHtml(theme, origin), "text/html", "UTF-8", null)
-            }.onFailure { main.post { done() } }
+                web.loadDataWithBaseURL("$origin/", themePlayerHtml(video.theme, origin, video.seconds), "text/html", "UTF-8", null)
+            }.onFailure { main.post { video.onDone() } }
             frame
         },
         onRelease = { frame ->
@@ -211,7 +230,7 @@ private fun ThemeWebPlayer(theme: OnlineTheme, tv: Boolean, onDone: () -> Unit) 
 /** About as loud as a title's own theme (ThemeMusicPlayer.TARGET_VOLUME). */
 private const val VOLUME_PERCENT = 35
 
-internal fun themePlayerHtml(theme: OnlineTheme, origin: String): String = """
+internal fun themePlayerHtml(theme: OnlineTheme, origin: String, startSeconds: Int = 0): String = """
     <!DOCTYPE html>
     <html><head>
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -219,13 +238,16 @@ internal fun themePlayerHtml(theme: OnlineTheme, origin: String): String = """
     <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
     iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
     </head><body>
-    <iframe id="p" src="https://www.youtube.com/embed/${theme.videoId}?autoplay=1&playsinline=1&enablejsapi=1&rel=0&fs=0&origin=$origin${if (theme.loop) "&loop=1&playlist=${theme.videoId}" else ""}"
+    <iframe id="p" src="https://www.youtube.com/embed/${theme.videoId}?autoplay=1&playsinline=1&enablejsapi=1&controls=0&disablekb=1&iv_load_policy=3&rel=0&fs=0&origin=$origin${if (startSeconds > 0) "&start=$startSeconds" else ""}${if (theme.loop) "&loop=1&playlist=${theme.videoId}" else ""}"
       allow="autoplay; encrypted-media"></iframe>
     <script>
       var loop = ${theme.loop};
       function onYouTubeIframeAPIReady() {
         new YT.Player('p', { events: {
-          onReady: function(e) { e.target.setVolume($VOLUME_PERCENT); e.target.playVideo(); },
+          onReady: function(e) {
+            e.target.setVolume($VOLUME_PERCENT); e.target.playVideo();
+            setInterval(function() { OmniplayTheme.onTime(Math.floor(e.target.getCurrentTime() || 0)); }, 1000);
+          },
           onStateChange: function(e) {
             // A looping video starts over by itself (loop and playlist above).
             if (e.data === YT.PlayerState.ENDED && !loop) OmniplayTheme.onDone();

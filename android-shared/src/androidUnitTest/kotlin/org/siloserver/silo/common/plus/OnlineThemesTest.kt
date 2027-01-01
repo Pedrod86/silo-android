@@ -23,6 +23,7 @@ class OnlineThemesTest {
     fun aThemeRepeatsOnlyWhenLoopIsOn() {
         fun html(loop: Boolean) = themePlayerHtml(OnlineTheme("ilfYnhXD-bE", "Breaking Bad", loop), "https://app")
         assertTrue("&loop=1&playlist=ilfYnhXD-bE\"" in html(true) && "var loop = true;" in html(true))
-        assertFalse("&loop=1" in html(false))
+        assertFalse("&loop=1" in html(false) || "&start=" in html(false))
+        assertTrue("&controls=0" in html(false))
     }
 }
