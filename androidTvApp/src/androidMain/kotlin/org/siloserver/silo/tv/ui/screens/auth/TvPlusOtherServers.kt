@@ -63,17 +63,19 @@ internal fun TvPlusOtherServers(modifier: Modifier = Modifier) {
                 }
             }
             // OmniPlay Media VPN: sign in to the VPN before (or without) Silo.
-            TvMarqueeButton(
-                onClick = { org.siloserver.silo.common.vpn.VpnActivity.start(context) },
-                kind = TvMarqueeButtonKind.Glass,
-                compact = true,
-            ) { ink ->
-                PlusOtherServers.VpnBadge(18.dp)
-                Text(
-                    if (org.siloserver.silo.common.vpn.SiloVpn.phase == org.siloserver.silo.common.vpn.SiloVpn.Phase.CONNECTED) "VPN on" else "VPN",
-                    color = ink,
-                    maxLines = 1,
-                )
+            if (org.siloserver.silo.common.vpn.SiloVpn.available) {
+                TvMarqueeButton(
+                    onClick = { org.siloserver.silo.common.vpn.VpnActivity.start(context) },
+                    kind = TvMarqueeButtonKind.Glass,
+                    compact = true,
+                ) { ink ->
+                    PlusOtherServers.VpnBadge(18.dp)
+                    Text(
+                        if (org.siloserver.silo.common.vpn.SiloVpn.phase == org.siloserver.silo.common.vpn.SiloVpn.Phase.CONNECTED) "VPN on" else "VPN",
+                        color = ink,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

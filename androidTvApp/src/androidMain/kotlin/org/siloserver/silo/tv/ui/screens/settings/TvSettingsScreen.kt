@@ -2473,7 +2473,7 @@ private fun TvServerSettingsPane(
             }
         }
         // OmniPlay Media VPN: account, WireGuard/OpenVPN servers and the connection.
-        item {
+        if (org.siloserver.silo.common.vpn.SiloVpn.available) item {
             val context = androidx.compose.ui.platform.LocalContext.current
             val vpnChanges = org.siloserver.silo.common.vpn.SiloVpn.changes.intValue
             SettingsGroup(title = "VPN") {

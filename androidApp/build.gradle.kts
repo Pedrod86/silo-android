@@ -203,9 +203,12 @@ android {
     namespace = "org.siloserver.silo.android"
     compileSdk = 36
     defaultConfig {
-        // Silo Plus: a separate app ID so this build installs next to the
-        // official Silo app instead of replacing it.
-        applicationId = "com.omniplaymedia.app"
+        // A separate app ID from the official Silo app. The GitHub APKs keep the
+        // ID they have always had: changing it would make every installed copy's
+        // next update a second app. The Google Play build passes its own ID
+        // (omniplay-play.yml).
+        applicationId = providers.gradleProperty("omniplayApplicationId")
+            .getOrElse("org.siloserver.silo.plus")
         resValue("string", "app_name", "OmniPlay Media")
         minSdk = 24
         targetSdk = 36

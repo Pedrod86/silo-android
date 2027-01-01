@@ -37,6 +37,9 @@ import org.siloserver.silo.common.emby.EmbyClient
  * Files and the password are kept encrypted with this device's keystore key.
  */
 object SiloVpn {
+    /** False in the Google Play build, which has no VPN (src/noVpn). */
+    val available: Boolean get() = true
+
     const val WIREGUARD = "wireguard"
     const val OPENVPN = "openvpn"
 

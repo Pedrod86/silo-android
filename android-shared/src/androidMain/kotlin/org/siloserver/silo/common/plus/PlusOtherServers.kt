@@ -196,7 +196,7 @@ object PlusOtherServers {
                     }
                 }
             }
-            VpnRow(Modifier.padding(top = 12.dp))
+            if (org.siloserver.silo.common.vpn.SiloVpn.available) VpnRow(Modifier.padding(top = 12.dp))
         }
     }
 

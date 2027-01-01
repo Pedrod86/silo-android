@@ -27,6 +27,8 @@ fun startupSplashRes(context: Context, portrait: Boolean = false): Int {
     // OmniPlay Media: at Christmas the logo wears a Santa hat (same timing).
     val christmas = !startupSplashFillsScreen(context)
     return when {
+        // 864x1872: many phone decoders stop at 1920 pixels tall, so a taller
+        // video fails there and the wide one plays instead.
         portrait && !christmas -> R.raw.startup_splash_portrait
         supportsAvc1080p60() -> if (christmas) R.raw.startup_splash_christmas_hd else R.raw.startup_splash_hd
         else -> if (christmas) R.raw.startup_splash_christmas else R.raw.startup_splash

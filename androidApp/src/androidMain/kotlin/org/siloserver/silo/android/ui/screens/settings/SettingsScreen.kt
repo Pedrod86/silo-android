@@ -76,7 +76,7 @@ import org.siloserver.silo.model.settings.QualityChoices
 import org.siloserver.silo.model.settings.SettingKeys
 import org.siloserver.silo.common.plus.SiloPlusThemes
 
-/** Silo's privacy policy, linked from About and from Diagnostics. */
+/** Silo's privacy policy, linked from Diagnostics. */
 internal const val SILO_PRIVACY_POLICY_URL = "https://siloserver.org/privacy"
 
 /**
@@ -237,13 +237,15 @@ fun SettingsScreen(
                             onClick = { ThemeSettingsActivity.start(ctx) },
                         )
                         // OmniPlay Media VPN: account, WireGuard/OpenVPN servers and the connection.
-                        val vpnChanges = org.siloserver.silo.common.vpn.SiloVpn.changes.intValue
-                        SettingsNavigationRow(
-                            label = "VPN",
-                            icon = Icons.Filled.VpnKey,
-                            value = remember(vpnChanges) { org.siloserver.silo.common.vpn.SiloVpn.statusLine(ctx) },
-                            onClick = { org.siloserver.silo.common.vpn.VpnActivity.start(ctx) },
-                        )
+                        if (org.siloserver.silo.common.vpn.SiloVpn.available) {
+                            val vpnChanges = org.siloserver.silo.common.vpn.SiloVpn.changes.intValue
+                            SettingsNavigationRow(
+                                label = "VPN",
+                                icon = Icons.Filled.VpnKey,
+                                value = remember(vpnChanges) { org.siloserver.silo.common.vpn.SiloVpn.statusLine(ctx) },
+                                onClick = { org.siloserver.silo.common.vpn.VpnActivity.start(ctx) },
+                            )
+                        }
                         SettingsNavigationRow(
                             label = "Menu",
                             icon = Icons.Filled.Menu,
@@ -468,7 +470,7 @@ fun SettingsScreen(
                         SettingsNavigationRow(
                             label = stringResource(CommonR.string.settings_about_privacyPolicy),
                             icon = Icons.Filled.PanTool,
-                            onClick = { uriHandler.openUri(SILO_PRIVACY_POLICY_URL) },
+                            onClick = { uriHandler.openUri(org.siloserver.silo.common.plus.SiloPlusAbout.PRIVACY_POLICY_URL) },
                         )
                     }
                 }

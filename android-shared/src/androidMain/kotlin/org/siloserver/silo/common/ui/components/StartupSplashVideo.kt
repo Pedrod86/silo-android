@@ -109,11 +109,20 @@ fun StartupSplashVideo(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             private var fallbackTried = false
+            private var firstFrameShown = false
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     playbackFinished = true
                 }
+            }
+
+            // OmniPlay Media: the display cap counts from the first picture, so a slow
+            // start doesn't cut off the name, which is only complete near the end.
+            override fun onRenderedFirstFrame() {
+                if (firstFrameShown) return
+                firstFrameShown = true
+                playbackVisibleStartedAt = SystemClock.elapsedRealtime()
             }
 
             // OmniPlay Media: a phone that can't decode the tall video gets the
@@ -174,7 +183,14 @@ fun StartupSplashVideo(
                 }
             },
             update = { view ->
-                videoAspectRatio?.let(view::setAspectRatio)
+                videoAspectRatio?.let { ratio ->
+                    // Omniplay: the wide fallback video on an upright phone is
+                    // shown whole; filling the screen would cut off the name.
+                    if (portrait && ratio > 1f) {
+                        view.resizeMode = StartupSplashResizeMode.Fit.toPlayerViewResizeMode()
+                    }
+                    view.setAspectRatio(ratio)
+                }
             },
             modifier = Modifier.fillMaxSize(),
         )
