@@ -1,0 +1,172 @@
+name: OmniPlay Media Google Play bundles
+
+# Builds the signed phone and TV App Bundles (.aab) that Google Play needs for
+# OmniPlay Media (app ID com.omniplaymedia.app). Run it from the Actions tab.
+# The sideload APK workflow (silo-plus.yml) is left as it is, with its own app ID.
+#
+# GitHub shows the Run button only for workflows on the default branch, so this
+# file is on main as well as silo-plus; keep the two the same. It always builds
+# the silo-plus branch, where the app's code is.
+#
+# Signing uses the same repository secrets as the APK workflow:
+#   PLUS_KEYSTORE_B64, PLUS_KEYSTORE_PASSWORD, PLUS_KEY_ALIAS, PLUS_KEY_PASSWORD
+# Optional, only for the automatic upload (after the first manual upload):
+#   PLAY_SERVICE_ACCOUNT_JSON   the Play Console service-account key (JSON text)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version shown in Google Play, e.g. 2.44.0"
+        required: true
+      upload_track:
+        description: "Upload to this Play track as a draft (none = only build the files)"
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - internal
+          - alpha
+          - beta
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omniplay-play
+  cancel-in-progress: false
+
+jobs:
+  bundles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: silo-plus
+          persist-credentials: false
+
+      - uses: actions/setup-java@03ad4de0992f5dab5e18fcb136590ce7c4a0ac95 # v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@3f131e8634966bd73d06cc69884922b02e6faf92 # v6
+
+      - name: Signing key
+        env:
+          PLUS_KEYSTORE_B64: ${{ secrets.PLUS_KEYSTORE_B64 }}
+          PLUS_KEYSTORE_PASSWORD: ${{ secrets.PLUS_KEYSTORE_PASSWORD }}
+          PLUS_KEY_ALIAS: ${{ secrets.PLUS_KEY_ALIAS }}
+          PLUS_KEY_PASSWORD: ${{ secrets.PLUS_KEY_PASSWORD }}
+        run: |
+          # Google Play refuses a bundle signed with a throwaway key, so stop here.
+          if [[ -z "$PLUS_KEYSTORE_B64" || -z "$PLUS_KEYSTORE_PASSWORD" || -z "$PLUS_KEY_ALIAS" ]]; then
+            echo "::error::Signing secrets are missing (PLUS_KEYSTORE_B64, PLUS_KEYSTORE_PASSWORD, PLUS_KEY_ALIAS)."
+            exit 1
+          fi
+          printf '%s' "$PLUS_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/plus.jks"
+          {
+            echo "SILO_RELEASE_KEYSTORE=$RUNNER_TEMP/plus.jks"
+            echo "SILO_RELEASE_KEYSTORE_PASSWORD=$PLUS_KEYSTORE_PASSWORD"
+            echo "SILO_RELEASE_KEY_ALIAS=$PLUS_KEY_ALIAS"
+            echo "SILO_RELEASE_KEY_PASSWORD=$PLUS_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          VERSION="${INPUT_VERSION#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must look like 2.44.0 (got '$VERSION')."
+            exit 1
+          fi
+          # Play needs a code that rises with every upload. 50000 keeps these
+          # above the sideload APK codes; phone = code*2, TV = code*2+1.
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$((50000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+          echo "BUILD=$(( GITHUB_RUN_NUMBER % 1000 ))" >> "$GITHUB_ENV"
+
+      # Google Play updates the app itself. Its policy restricts apps that ask
+      # to install other apps, so the Play copy is built without that
+      # permission. Only this build's working copy changes; the repository and
+      # the sideload APKs keep it.
+      - name: Remove the install-apps permission for the Play build
+        run: |
+          for manifest in androidApp/src/androidMain/AndroidManifest.xml androidTvApp/src/androidMain/AndroidManifest.xml; do
+            sed -i '/android\.permission\.REQUEST_INSTALL_PACKAGES/d' "$manifest"
+            if grep -q REQUEST_INSTALL_PACKAGES "$manifest"; then
+              echo "::error::Could not remove REQUEST_INSTALL_PACKAGES from $manifest."
+              exit 1
+            fi
+          done
+
+      - name: Unit tests
+        run: ./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :android-shared:testDebugUnitTest --max-workers=2
+
+      - name: Build App Bundles
+        run: |
+          ./gradlew \
+            -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" \
+            :androidApp:bundleRelease :androidTvApp:bundleRelease \
+            "-PsiloVersionName=${VERSION}" \
+            "-PsiloBuildNumber=${BUILD}" \
+            "-PsiloVersionCode=${VERSION_CODE}" \
+            -PsiloReleaseChannel=release \
+            -PomniplayApplicationId=com.omniplaymedia.app \
+            -PomniplayVpn=false \
+            --max-workers=2
+
+      # Google Play allows VpnService only in VPN apps, so stop if any of it is left.
+      - name: Check the bundles have no VPN
+        run: |
+          for aab in androidApp/build/outputs/bundle/release/androidApp-release.aab androidTvApp/build/outputs/bundle/release/androidTvApp-release.aab; do
+            if unzip -l "$aab" | grep -q "libwg" ||
+              unzip -p "$aab" base/manifest/AndroidManifest.xml | grep -aqE "VpnService|BIND_VPN_SERVICE|VpnActivity|REQUEST_INSTALL_PACKAGES"; then
+              echo "::error::$aab still has the VPN or the install-apps permission."
+              exit 1
+            fi
+          done
+
+      - name: Collect bundles
+        run: |
+          mkdir bundles
+          cp androidApp/build/outputs/bundle/release/androidApp-release.aab "bundles/omniplay-phone-${VERSION}.aab"
+          cp androidTvApp/build/outputs/bundle/release/androidTvApp-release.aab "bundles/omniplay-tv-${VERSION}.aab"
+          ls -l bundles
+          jarsigner -verify "bundles/omniplay-phone-${VERSION}.aab" | tail -1
+          jarsigner -verify "bundles/omniplay-tv-${VERSION}.aab" | tail -1
+
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: omniplay-play-bundles
+          path: bundles/*.aab
+
+      - uses: ruby/setup-ruby@14594264cd68ce8a2345dd349bc3d138a4ef85c8 # v1
+        if: inputs.upload_track != 'none'
+        with:
+          bundler-cache: true
+
+      # A draft: you review it in Play Console and send it for review yourself.
+      # Google only accepts this after the first bundle was uploaded by hand.
+      - name: Upload to Google Play as a draft
+        if: inputs.upload_track != 'none'
+        env:
+          SUPPLY_JSON_KEY_DATA: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          SUPPLY_PACKAGE_NAME: com.omniplaymedia.app
+          SUPPLY_TRACK: ${{ inputs.upload_track }}
+          SUPPLY_RELEASE_STATUS: draft
+        run: |
+          if [[ -z "$SUPPLY_JSON_KEY_DATA" ]]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON secret is not set. Download the bundles from this run and upload them in Play Console instead."
+            exit 1
+          fi
+          bundle exec fastlane supply \
+            --aab_paths "bundles/omniplay-phone-${VERSION}.aab,bundles/omniplay-tv-${VERSION}.aab" \
+            --skip_upload_apk true \
+            --skip_upload_metadata true \
+            --skip_upload_changelogs true \
+            --skip_upload_images true \
+            --skip_upload_screenshots true
