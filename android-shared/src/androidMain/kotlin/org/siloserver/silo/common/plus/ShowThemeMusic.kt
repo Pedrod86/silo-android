@@ -15,6 +15,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.GlobalContext
+import org.siloserver.silo.common.BuildConfig
+import org.siloserver.silo.common.R
 import org.siloserver.silo.common.emby.EmbyClient
 import org.siloserver.silo.common.emby.MediaApi
 import org.siloserver.silo.common.emby.PlexClient
@@ -180,13 +182,17 @@ private inline fun <reified T : Any> app(): T = remember { GlobalContext.get().g
 /** A theme on YouTube (see [OnlineThemes]). */
 data class OnlineTheme(val videoId: String, val title: String, val loop: Boolean)
 
+/** The line under the Theme Music setting: it mentions YouTube only in builds that use it. */
+val themeMusicFooter: Int
+    get() = if (BuildConfig.ONLINE_THEMES) R.string.settings_themeMusic_footer else R.string.omniplay_themeMusic_footer_servers
+
 /** What a title's page plays: [audio] in the background, else [online] in YouTube's player. */
 data class TitleTheme(val audio: ThemeSelection? = null, val online: OnlineTheme? = null)
 
 /**
  * OmniPlay Media: [own], the theme Silo sent for the [detail] on screen, else the one
  * a connected Plex, Emby or Jellyfin server has for the same show or film, else
- * the one YouTube has.
+ * the one YouTube has (not in the Google Play build).
  */
 @Composable
 fun rememberTitleTheme(own: ThemeSelection?, detail: ItemDetail?): TitleTheme {
@@ -204,6 +210,8 @@ fun rememberTitleTheme(own: ThemeSelection?, detail: ItemDetail?): TitleTheme {
         val fromServer = ShowThemes.find(context, catalog, target)
         found = if (fromServer != null) {
             TitleTheme(audio = fromServer)
+        } else if (!BuildConfig.ONLINE_THEMES) {
+            TitleTheme()
         } else {
             TitleTheme(online = ShowThemes.tmdbId(catalog, target)?.let { OnlineThemes.find(target.show, it) }?.let { OnlineTheme(it, target.title, loop) })
         }

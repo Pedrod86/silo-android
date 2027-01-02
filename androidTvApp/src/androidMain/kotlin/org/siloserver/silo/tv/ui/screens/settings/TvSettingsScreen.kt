@@ -3312,7 +3312,7 @@ private fun TvThemeMusicSettingsGroup(store: PlayerSettingsStore) {
             )
         }
         SettingsFooterText(
-            text = stringResource(CommonR.string.settings_themeMusic_footer),
+            text = stringResource(org.siloserver.silo.common.plus.themeMusicFooter),
         )
     }
 }

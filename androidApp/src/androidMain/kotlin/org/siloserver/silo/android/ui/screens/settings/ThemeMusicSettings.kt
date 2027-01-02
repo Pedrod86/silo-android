@@ -25,7 +25,7 @@ internal fun ThemeMusicSettingsSection(store: PlayerSettingsStore) {
 
     SettingsSection(
         title = stringResource(CommonR.string.settings_section_themeMusic),
-        footer = stringResource(CommonR.string.settings_themeMusic_footer),
+        footer = stringResource(org.siloserver.silo.common.plus.themeMusicFooter),
     ) {
         ProfileLayeredSwitchRow(
             label = stringResource(CommonR.string.settings_themeMusic_enabled),

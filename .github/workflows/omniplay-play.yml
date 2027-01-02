@@ -121,6 +121,7 @@ jobs:
             -PsiloReleaseChannel=release \
             -PomniplayApplicationId=com.omniplaymedia.app \
             -PomniplayVpn=false \
+            -PomniplayOnlineThemes=false \
             --max-workers=2
 
       # Google Play allows VpnService only in VPN apps, so stop if any of it is left.
@@ -130,6 +131,15 @@ jobs:
             if unzip -l "$aab" | grep -q "libwg" ||
               unzip -p "$aab" base/manifest/AndroidManifest.xml | grep -aqE "VpnService|BIND_VPN_SERVICE|VpnActivity|REQUEST_INSTALL_PACKAGES"; then
               echo "::error::$aab still has the VPN or the install-apps permission."
+              exit 1
+            fi
+          done
+
+      - name: Check the bundles have no YouTube theme music
+        run: |
+          for aab in androidApp/build/outputs/bundle/release/androidApp-release.aab androidTvApp/build/outputs/bundle/release/androidTvApp-release.aab; do
+            if unzip -p "$aab" "base/dex/*.dex" | grep -aq "themerr.lizardbyte.dev"; then
+              echo "::error::$aab still looks up theme music on YouTube."
               exit 1
             fi
           done

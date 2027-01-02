@@ -5,4 +5,6 @@
     <string name="plus_tab_media_servers" translatable="false">Servers</string>
     <string name="plus_tab_games" translatable="false">Games</string>
     <string name="plus_tab_media" translatable="false">Media</string>
+    <!-- The Theme Music setting in the Google Play build, which has no themes from YouTube. -->
+    <string name="omniplay_themeMusic_footer_servers" translatable="false">Play a title\'s theme music while its page is open, when one of your servers has it. Loop repeats it until you leave the page.</string>
 </resources>

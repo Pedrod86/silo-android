@@ -168,6 +168,11 @@ android {
         // FFmpeg renderers are not even instantiated, so any FFmpeg-related
         // bug can't manifest regardless of classpath presence.
         buildConfigField("boolean", "FFMPEG_AUDIO_ENABLED", "true")
+        // Themes from YouTube for titles whose servers have none. Off in the
+        // Google Play build (omniplay-play.yml): they play without YouTube's
+        // controls. Themes from the viewer's own servers stay.
+        val onlineThemes = providers.gradleProperty("omniplayOnlineThemes").map(String::toBooleanStrict).getOrElse(true)
+        buildConfigField("boolean", "ONLINE_THEMES", "$onlineThemes")
     }
     buildFeatures {
         compose = true

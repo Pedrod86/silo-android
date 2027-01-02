@@ -1,6 +1,6 @@
 # OmniPlay Media privacy policy
 
-Last updated: 1 January 2027
+Last updated: 2 January 2027
 
 OmniPlay Media is an Android phone and Android TV app that plays media from servers you connect it to. It is made by Pedrod86. This policy covers the app itself.
 
@@ -27,8 +27,8 @@ Android's cloud backup is switched off for the app. Uninstalling the app removes
 | Service | When | What it receives |
 |---|---|---|
 | Plex (plex.tv) and Tofa (api.tofa.tv) | You sign in to them | Your sign-in |
-| YouTube (Google) | You play a YouTube video, or a title's theme music comes from YouTube | The video requested, and what YouTube's own player collects |
-| ThemerrDB | The app looks up a title's theme music | The title's ID |
+| YouTube (Google) | You play a YouTube video. In the GitHub copy, also when a title's theme music comes from YouTube | The video requested, and what YouTube's own player collects |
+| ThemerrDB (GitHub copy only) | The app looks up a title's theme music | The title's ID |
 | The Movie Database, TVmaze, Apple iTunes Search | The app looks up posters and details | The title being looked up |
 | DiceBear | The app shows a built-in profile picture | The picture's preset name |
 | ipify (GitHub copy only) | You open the VPN page, which shows the address websites see | Nothing else |
